@@ -21,7 +21,6 @@ Gabby enables developers to define agent capabilities, enforce tool-use policies
 
 ## About
 
-Gabby is for developers who need a consistent way to configure agent capabilities, govern tool access, and execute agent work. A host application supplies a request and any context or memory it wants the agent to use. Gabby validates the agent definition, applies its configured runtime contracts, executes model and tool calls within the configured bounds, and returns the output and optional trace. Execution state is temporary; persistence remains with the host by default.
 
 To give an agent a requested character, the host defines its instructions and may supply user-scoped preferences or reference material. Gabby places that guidance in the model context while runtime policies enforce tool access and execution limits; the model still generates the response, so guidance alone cannot guarantee its tone or content. Gabby does not train models, modify model weights, or load model adapters.
 
