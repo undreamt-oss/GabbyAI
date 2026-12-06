@@ -1,0 +1,63 @@
+name: Validate client SDKs
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["18", "20", "22", "24"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm ci --prefix sdks/typescript --ignore-scripts
+      - run: npm audit --prefix sdks/typescript --audit-level=high
+      - run: npm test --prefix sdks/typescript
+
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sdks/go/go.mod
+          cache-dependency-path: sdks/go/go.mod
+      - run: go test ./...
+        working-directory: sdks/go
+      - run: go vet ./...
+        working-directory: sdks/go
+      - run: test -z "$(gofmt -l client.go client_test.go)"
+        working-directory: sdks/go
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: clippy
+      - run: cargo install cargo-audit --locked --version 0.22.2
+      - run: cargo audit
+        working-directory: sdks/rust
+      - run: cargo test --locked --all-targets
+        working-directory: sdks/rust
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: sdks/rust

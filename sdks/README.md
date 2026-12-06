@@ -79,3 +79,10 @@ stream error closes that stream; callers should use their language's error path 
 whether to reconnect. HTTP errors preserve Gabby's structured error type when available and also
 surface plain-text `detail` messages from request-body limit responses. The generated Rust lockfile
 is retained when the checked-in SDKs are regenerated.
+
+## Validation
+
+The SDKs are experimental in v0.1.0. CI verifies the TypeScript build and offline HTTP/SSE behavior
+on Node.js 18, 20, 22, and 24; it tests the Go module with Go 1.22 and the Rust crate with stable
+Rust. TypeScript and Rust dependencies are audited from their lockfiles, and CodeQL scans all three
+SDK languages. To run these checks locally, see the [CI and release validation guide](../docs/CI.md).

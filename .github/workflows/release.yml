@@ -80,6 +80,9 @@ jobs:
       - if: runner.os != 'Linux'
         run: uv run --no-sync pytest
 
+  client-sdk-validation:
+    uses: ./.github/workflows/client-sdk-validation.yml
+
   sandbox-live:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -139,7 +142,7 @@ jobs:
       - run: uv run --no-sync pip-audit --skip-editable --progress-spinner off
 
   build:
-    needs: [platform, quality, sandbox-live, deployment-container]
+    needs: [platform, quality, sandbox-live, deployment-container, client-sdk-validation]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -2,6 +2,20 @@
 
 # Live integration acceptance
 
+## Current platform acceptance matrix
+
+| Host and engine | Evidence in v0.1.0 CI | Status |
+|---|---|---|
+| Linux with Docker | CLI and Engine API live sandbox suite on Ubuntu 24.04 | Automated live acceptance |
+| Linux with Podman | CLI and API live sandbox suite on Ubuntu 24.04 | Automated live acceptance |
+| macOS with Docker Desktop | Manual procedure below | Not covered by automated CI |
+| Native Windows Docker with Hyper-V | Manual procedure below; Docker 29.1.4+ | Not covered by automated CI |
+| Windows with Podman | No live acceptance procedure or CI gate | Unverified |
+
+The Python unit and API test matrix runs on Linux, macOS, and Windows, but those tests do not use a
+real sandbox engine. Do not infer live engine support from the Python platform matrix. The
+[CI validation guide](CI.md) lists the full automated quality, packaging, SDK, and security gates.
+
 ## Container sandbox
 
 These checks use a real Docker or Podman Linux runtime and are separate from the ordinary test

@@ -70,6 +70,7 @@ to check before operating it.
 - [Knowledge and evaluation](FEATURES.md#knowledge-retrieval-and-evaluation), [examples](EXAMPLES.md), and [starter bundles](STARTER_BUNDLES.md)
 - [Runtime integrations](INTEGRATIONS.md), [language SDKs](../sdks/README.md), and [host-orchestrated pipelines](HOST_ORCHESTRATED_PIPELINES.md)
 - [Contributing guide](CONTRIBUTING.md) and [architecture decisions](architecture/adr/README.md)
+- [CI and release validation](CI.md) and [release procedure](RELEASING.md)
 - [Build or preview this documentation](BUILDING_DOCS.md)
 
 </div>

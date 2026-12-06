@@ -168,7 +168,9 @@ def test_generated_sdks_match_repository_templates(language: str) -> None:
         path.relative_to(generated_root)
         for path in generated_root.rglob("*")
         if path.is_file()
-        and "target" not in path.relative_to(generated_root).parts
+        and not {"target", "node_modules", "dist"}.intersection(
+            path.relative_to(generated_root).parts
+        )
         and path.name != "Cargo.lock"
     )
     assert generated_files == expected_files

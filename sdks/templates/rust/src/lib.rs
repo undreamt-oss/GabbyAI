@@ -230,3 +230,37 @@ fn parse_sse_block(block: &[u8]) -> Result<Option<StreamEvent>, GabbyError> {
     if event.event_id.is_none() { event.event_id = id; }
     Ok(Some(event))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_api_sse_envelope_and_event_id() {
+        let event = parse_sse_block(
+            b"id: event-7\ndata: {\"type\":\"text_delta\",\"data\":{\"text\":\"hello\"}}\n\n",
+        )
+        .expect("valid event")
+        .expect("event payload");
+
+        assert_eq!(event.event_type, "text_delta");
+        assert_eq!(event.data["text"], "hello");
+        assert_eq!(event.event_id.as_deref(), Some("event-7"));
+    }
+
+    #[test]
+    fn rejects_sse_envelopes_outside_public_schema() {
+        let error = parse_sse_block(b"data: {\"type\":\"\",\"data\":{}}\n\n")
+            .expect_err("empty type");
+        assert!(matches!(error, GabbyError::SseSchema));
+    }
+
+    #[test]
+    fn rejects_http_for_non_loopback_hosts() {
+        let error = match Client::new("http://agents.example.com", "support-agent") {
+            Ok(_) => panic!("remote HTTP must be rejected"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, GabbyError::InvalidUrl(_)));
+    }
+}

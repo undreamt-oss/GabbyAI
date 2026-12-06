@@ -46,7 +46,7 @@ def markdown_files() -> list[Path]:
     return sorted(
         path
         for path in ROOT.rglob("*.md")
-        if not {".git", ".venv", "dist", "build"}.intersection(path.parts)
+        if not {".git", ".venv", "dist", "build", "node_modules"}.intersection(path.parts)
         and path.name != "AGENTS.md"
     )
 

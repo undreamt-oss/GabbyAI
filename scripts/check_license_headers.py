@@ -28,6 +28,7 @@ EXCLUDED_DIRS = {
     ".mypy_cache",
     "build",
     "dist",
+    "node_modules",
     "target",
     "__pycache__",
 }

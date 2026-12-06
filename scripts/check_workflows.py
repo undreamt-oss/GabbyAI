@@ -175,6 +175,28 @@ def main() -> int:
         reusable_workflow = workflow_dir / "container-validation.yml"
         if "uses: ./.github/workflows/container-validation.yml" not in ci_deployment:
             failures.append("CI must call the reusable hosted-container validation workflow.")
+        sdk_validation_path = workflow_dir / "client-sdk-validation.yml"
+        if not sdk_validation_path.is_file():
+            failures.append("A reusable client SDK validation workflow is required.")
+        else:
+            sdk_validation = sdk_validation_path.read_text(encoding="utf-8")
+            for required in (
+                "workflow_call:",
+                "npm ci --prefix sdks/typescript --ignore-scripts",
+                "npm audit --prefix sdks/typescript --audit-level=high",
+                "npm test --prefix sdks/typescript",
+                "go test ./...",
+                "go vet ./...",
+                "gofmt -l client.go client_test.go",
+                "cargo install cargo-audit --locked --version 0.22.2",
+                "cargo audit",
+                "cargo test --locked --all-targets",
+                "cargo clippy --locked --all-targets -- -D warnings",
+            ):
+                if required not in sdk_validation:
+                    failures.append(f"Client SDK validation workflow must include {required!r}.")
+            if "uses: ./.github/workflows/client-sdk-validation.yml" not in ci:
+                failures.append("CI must call the reusable client SDK validation workflow.")
         container_checks = reusable_workflow.read_text(encoding="utf-8")
         compose_config = (ROOT / "deploy" / "compose.yaml").read_text(encoding="utf-8")
         nginx_config = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
@@ -257,12 +279,19 @@ def main() -> int:
         if 'tags: ["v*"]' not in release:
             failures.append("Release workflow must run only for v-prefixed version tags.")
         if (
-            "  build:\n    needs: [platform, quality, sandbox-live, deployment-container]"
+            "  build:\n    needs: [platform, quality, sandbox-live, deployment-container, "
+            "client-sdk-validation]" not in release
+        ):
+            failures.append(
+                "Release distribution build must wait for platform, quality, sandbox, "
+                "container, and SDK gates."
+            )
+        if (
+            "  client-sdk-validation:\n    uses: ./.github/workflows/client-sdk-validation.yml"
             not in release
         ):
             failures.append(
-                "Release distribution build must wait for platform, quality, sandbox, and "
-                "container gates."
+                "Tagged releases must call the reusable client SDK validation workflow."
             )
         release_deployment = release.partition("  deployment-container:\n")[2].partition(
             "  quality:\n"
@@ -440,6 +469,15 @@ def main() -> int:
             if required not in security:
                 failures.append(f"OpenSSF Scorecard workflow must include {required!r}.")
 
+    codeql_path = workflow_dir / "codeql.yml"
+    if not codeql_path.is_file():
+        failures.append("A CodeQL workflow is required.")
+    else:
+        codeql = codeql_path.read_text(encoding="utf-8")
+        for language in ("python", "javascript-typescript", "go", "rust", "actions"):
+            if language not in codeql:
+                failures.append(f"CodeQL must analyze {language} sources.")
+
     if failures:
         for failure in failures:
             print(failure)
@@ -447,7 +485,8 @@ def main() -> int:
     print(
         "Workflow actions are pinned; CI and release platform gates cover Python 3.11–3.14 "
         "on Linux/macOS/Windows with Linux Docker/Podman sandbox acceptance, plus reusable "
-        "Compose and Nginx ingress gates in CI and tagged releases; "
+        "Compose and Nginx ingress gates in CI and tagged releases, plus locked SDK builds/tests "
+        "and CodeQL scans across maintained languages; "
         "tagged PyPI publication is gated by verification and a protected environment."
     )
     return 0

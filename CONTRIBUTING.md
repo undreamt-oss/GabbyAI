@@ -36,6 +36,8 @@ Choose a Python version from the supported 3.11–3.14 range; the repository doe
 interpreter version. On Windows, add `--extra windows-sandbox` to install the optional Docker
 transport dependency. To work on an optional integration, install its matching `mcp`,
 `opentelemetry`, `trace`, or `crewai` extra. CI installs only the common test and runtime extras.
+The SDKs use separate toolchains: Node.js 18+, Go 1.22+, and stable Rust. Their validation
+commands are documented in [CI and release validation](docs/CI.md).
 To install the shared local hooks, install `pre-commit` in your
 developer environment and run `pre-commit install`; run `pre-commit run --all-files` before opening
 a pull request.

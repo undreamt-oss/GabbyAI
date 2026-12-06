@@ -28,11 +28,11 @@ import (
 )
 
 type Request struct {
-	Input       string         `json:"input"`
-	Context     map[string]any `json:"context,omitempty"`
-	Memory      map[string]any `json:"memory,omitempty"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
-	HostContext map[string]any `json:"host_context,omitempty"`
+	Input        string         `json:"input"`
+	Context      map[string]any `json:"context,omitempty"`
+	Memory       map[string]any `json:"memory,omitempty"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
+	HostContext  map[string]any `json:"host_context,omitempty"`
 	IncludeTrace *bool          `json:"include_trace,omitempty"`
 }
 
@@ -119,70 +119,132 @@ func (c *Client) Greeting(ctx context.Context) (*string, error) {
 
 func (c *Client) request(ctx context.Context, action string, body Request) (*http.Request, error) {
 	encoded, err := json.Marshal(body)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(action), bytes.NewReader(encoded))
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
-	for name, values := range c.Headers { for _, value := range values { req.Header.Add(name, value) } }
-	if c.Token != "" { req.Header.Set("Authorization", "Bearer "+c.Token) }
+	for name, values := range c.Headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 	return req, nil
 }
 
 func (c *Client) Run(ctx context.Context, body Request) (Response, error) {
 	req, err := c.request(ctx, "run", body)
-	if err != nil { return Response{}, err }
+	if err != nil {
+		return Response{}, err
+	}
 	response, err := c.HTTP.Do(req)
-	if err != nil { return Response{}, err }
+	if err != nil {
+		return Response{}, err
+	}
 	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 { return Response{}, decodeError(response) }
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return Response{}, decodeError(response)
+	}
 	var result Response
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil { return Response{}, err }
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		return Response{}, err
+	}
 	return result, nil
 }
 
 func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastEventID string) (<-chan Event, <-chan error, error) {
 	req, err := c.request(ctx, "stream", body)
-	if err != nil { return nil, nil, err }
+	if err != nil {
+		return nil, nil, err
+	}
 	req.Header.Set("Accept", "text/event-stream")
-	if idempotencyKey != "" { req.Header.Set("Idempotency-Key", idempotencyKey) }
-	if lastEventID != "" { req.Header.Set("Last-Event-ID", lastEventID) }
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
+	if lastEventID != "" {
+		req.Header.Set("Last-Event-ID", lastEventID)
+	}
 	response, err := c.HTTP.Do(req)
-	if err != nil { return nil, nil, err }
-	if response.StatusCode < 200 || response.StatusCode >= 300 { defer response.Body.Close(); return nil, nil, decodeError(response) }
+	if err != nil {
+		return nil, nil, err
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		defer response.Body.Close()
+		return nil, nil, decodeError(response)
+	}
 	events := make(chan Event)
 	errors := make(chan error, 1)
 	go func() {
-		defer close(events); defer close(errors); defer response.Body.Close()
+		defer close(events)
+		defer close(errors)
+		defer response.Body.Close()
 		scanner := bufio.NewScanner(response.Body)
 		scanner.Buffer(make([]byte, 4096), maxSSELineBytes)
 		var data []string
 		dataBytes := 0
 		var eventID string
 		flush := func() error {
-			if len(data) == 0 { eventID = ""; return nil }
+			if len(data) == 0 {
+				eventID = ""
+				return nil
+			}
 			var event Event
-			if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event); err != nil { return err }
-			if event.Type == "" || event.Data == nil { return fmt.Errorf("invalid Gabby SSE event schema") }
+			if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event); err != nil {
+				return err
+			}
+			if event.Type == "" || event.Data == nil {
+				return fmt.Errorf("invalid Gabby SSE event schema")
+			}
 			event.ID = eventID
-			select { case events <- event: case <-ctx.Done(): return ctx.Err() }
-			data = nil; dataBytes = 0; eventID = ""; return nil
+			select {
+			case events <- event:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			data = nil
+			dataBytes = 0
+			eventID = ""
+			return nil
 		}
 		for scanner.Scan() {
 			line := scanner.Text()
-			if line == "" { if err := flush(); err != nil { errors <- err; return }; continue }
-			if strings.HasPrefix(line, ":") { continue }
+			if line == "" {
+				if err := flush(); err != nil {
+					errors <- err
+					return
+				}
+				continue
+			}
+			if strings.HasPrefix(line, ":") {
+				continue
+			}
 			field, value, _ := strings.Cut(line, ":")
 			value = strings.TrimPrefix(value, " ")
 			switch field {
 			case "data":
 				dataBytes += len(value) + 1
-				if dataBytes > maxSSEEventBytes { errors <- fmt.Errorf("Gabby SSE event exceeded the 4 MiB limit"); return }
+				if dataBytes > maxSSEEventBytes {
+					errors <- fmt.Errorf("Gabby SSE event exceeded the 4 MiB limit")
+					return
+				}
 				data = append(data, value)
-			case "id": eventID = value
+			case "id":
+				eventID = value
 			}
 		}
-		if err := scanner.Err(); err != nil { errors <- err; return }
-		if err := flush(); err != nil { errors <- err }
+		if err := scanner.Err(); err != nil {
+			errors <- err
+			return
+		}
+		if err := flush(); err != nil {
+			errors <- err
+		}
 	}()
 	return events, errors, nil
 }
@@ -190,15 +252,17 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 func decodeError(response *http.Response) error {
 	defer response.Body.Close()
 	var envelope struct {
-		Detail json.RawMessage `json:"detail"`
-		Error string `json:"error"`
-		ErrorType string `json:"error_type"`
+		Detail    json.RawMessage `json:"detail"`
+		Error     string          `json:"error"`
+		ErrorType string          `json:"error_type"`
 	}
 	limited := io.LimitReader(response.Body, 64*1024)
-	if err := json.NewDecoder(limited).Decode(&envelope); err != nil { return &Error{StatusCode: response.StatusCode, ErrorType: "HTTPError", Message: response.Status} }
+	if err := json.NewDecoder(limited).Decode(&envelope); err != nil {
+		return &Error{StatusCode: response.StatusCode, ErrorType: "HTTPError", Message: response.Status}
+	}
 	if len(envelope.Detail) > 0 {
 		var detail struct {
-			Error string `json:"error"`
+			Error     string `json:"error"`
 			ErrorType string `json:"error_type"`
 		}
 		if json.Unmarshal(envelope.Detail, &detail) == nil {
@@ -206,10 +270,16 @@ func decodeError(response *http.Response) error {
 			envelope.ErrorType = detail.ErrorType
 		} else {
 			var message string
-			if json.Unmarshal(envelope.Detail, &message) == nil { envelope.Error = message }
+			if json.Unmarshal(envelope.Detail, &message) == nil {
+				envelope.Error = message
+			}
 		}
 	}
-	if envelope.ErrorType == "" { envelope.ErrorType = "HTTPError" }
-	if envelope.Error == "" { envelope.Error = response.Status }
+	if envelope.ErrorType == "" {
+		envelope.ErrorType = "HTTPError"
+	}
+	if envelope.Error == "" {
+		envelope.Error = response.Status
+	}
 	return &Error{StatusCode: response.StatusCode, ErrorType: envelope.ErrorType, Message: envelope.Error}
 }

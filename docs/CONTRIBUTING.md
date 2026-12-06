@@ -36,6 +36,11 @@ Choose a Python version from the supported 3.11–3.14 range; the repository doe
 interpreter version. On Windows, add `--extra windows-sandbox` to install the optional Docker
 transport dependency. To work on an optional integration, install its matching `mcp`,
 `opentelemetry`, `trace`, or `crewai` extra. CI installs only the common test and runtime extras.
+The SDKs have separate toolchains: Node.js 18+, Go 1.22+, and stable Rust. Install those only when
+changing the corresponding SDK; their build, test, and dependency-audit commands are in the
+[CI and release validation guide](CI.md). Python is tested on Linux, macOS, and Windows; live
+container-engine evidence is currently limited to Linux Docker and Podman. See the
+[live integration guide](INTEGRATION_TESTS.md) for host-specific procedures.
 To install the shared local hooks, install `pre-commit` in your
 developer environment and run `pre-commit install`; run `pre-commit run --all-files` before opening
 a pull request.

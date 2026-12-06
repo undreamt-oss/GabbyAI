@@ -17,6 +17,20 @@ Both are Python pre-releases; package installers may require consumers to opt in
 versions. The final `0.1.0` version remains reserved for a later stable release after beta feedback
 and compatibility decisions are addressed.
 
+## v0.1.0 acceptance gates
+
+Pull requests and version tags run the acceptance matrix in [CI and release validation](CI.md).
+Before publishing, review the run's Python 3.11–3.14 Linux/macOS/Windows matrix, Python quality and
+package checks, Python and SDK dependency audits, TypeScript/Go/Rust SDK tests, CodeQL analysis,
+live Linux Docker/Podman sandbox checks, and hosted Compose/Nginx validation. The tag workflow also
+checks package version alignment, installs and imports the built wheel, inspects both archives,
+generates provenance and SBOM attestations, and gates PyPI publishing on the protected environment.
+
+Automated sandbox evidence covers Linux Docker and Linux Podman. macOS Docker Desktop and native
+Windows Docker acceptance remain manual; they must be recorded as unverified for a release until
+those procedures pass on the corresponding host. A mocked sandbox test is not live acceptance
+evidence.
+
 ## One-time repository setup
 
 1. Create a GitHub environment named `pypi` and require maintainer approval before deployment.
@@ -38,7 +52,7 @@ for configuring the external trust relationship.
 3. Create and push the matching annotated tag, such as `v0.1.0b5`, on that commit. Python
    pre-releases use PEP 440 versions so installers can distinguish them from final releases and
    normally require an explicit pre-release opt-in.
-4. The Release workflow repeats platform tests and quality gates for the tagged source, confirms the
+4. The Release workflow repeats Python platform tests, SDK checks, security and quality gates for the tagged source, confirms the
    tag is on `main` and matches `project.version`, builds wheel and source distribution files,
    creates signed provenance attestations for both distributions, and generates and attests a
    CycloneDX SBOM from the production dependency graph in `uv.lock`.
