@@ -778,6 +778,31 @@ class InMemoryBM25Retriever:
         self._documents = tuple(deepcopy(document) for document in documents)
         self.k1 = float(k1)
         self.b = float(b)
+        metadata_value_indexes: dict[Any, dict[Any, set[int]]] = {}
+        metadata_present_indexes: dict[Any, set[int]] = {}
+        unindexed_metadata_keys: set[Any] = set()
+        max_metadata_values = max(1, min(64, len(self._documents) // 4))
+        for index, document in enumerate(self._documents):
+            for key, value in document.metadata.items():
+                if key in unindexed_metadata_keys:
+                    continue
+                if type(value) not in (str, int, float, bool, type(None)) or (
+                    type(value) is float and math.isnan(value)
+                ):
+                    metadata_value_indexes.pop(key, None)
+                    metadata_present_indexes.pop(key, None)
+                    unindexed_metadata_keys.add(key)
+                    continue
+                value_index = metadata_value_indexes.setdefault(key, {})
+                if value not in value_index and len(value_index) >= max_metadata_values:
+                    metadata_value_indexes.pop(key, None)
+                    metadata_present_indexes.pop(key, None)
+                    unindexed_metadata_keys.add(key)
+                    continue
+                value_index.setdefault(value, set()).add(index)
+                metadata_present_indexes.setdefault(key, set()).add(index)
+        self._metadata_value_indexes = metadata_value_indexes
+        self._metadata_present_indexes = metadata_present_indexes
         self._tokens = tuple(self._tokenize(document.text) for document in self._documents)
         self._term_frequencies = tuple(Counter(tokens) for tokens in self._tokens)
         self._document_frequencies = Counter(
@@ -807,13 +832,40 @@ class InMemoryBM25Retriever:
         if not query_terms:
             return []
 
+        candidate_indexes: set[int] | None = None
+        if filters:
+            for key, value in filters.items():
+                value_index = self._metadata_value_indexes.get(key)
+                if value_index is None or type(value) not in (str, int, float, bool, type(None)):
+                    source_indexes = (
+                        range(len(self._documents))
+                        if candidate_indexes is None
+                        else candidate_indexes
+                    )
+                    candidate_indexes = {
+                        index
+                        for index in source_indexes
+                        if self._documents[index].metadata.get(key) == value
+                    }
+                    continue
+                matching_indexes = set(value_index.get(value, ()))
+                if value is None:
+                    present = self._metadata_present_indexes[key]
+                    matching_indexes.update(
+                        index for index in range(len(self._documents)) if index not in present
+                    )
+                if candidate_indexes is None:
+                    candidate_indexes = matching_indexes
+                else:
+                    candidate_indexes.intersection_update(matching_indexes)
+
         total_documents = len(self._documents)
         matches: list[tuple[float, int, Document]] = []
-        for index, document in enumerate(self._documents):
-            if filters and any(
-                document.metadata.get(key) != value for key, value in filters.items()
-            ):
-                continue
+        selected_indexes = (
+            range(total_documents) if candidate_indexes is None else sorted(candidate_indexes)
+        )
+        for index in selected_indexes:
+            document = self._documents[index]
             frequencies = self._term_frequencies[index]
             document_length = len(self._tokens[index])
             score = 0.0

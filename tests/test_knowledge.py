@@ -84,6 +84,52 @@ async def test_bm25_retriever_indexes_a_snapshot_of_documents() -> None:
     assert await retriever.retrieve("alpha", filters={"team": "one"})
 
 
+@pytest.mark.asyncio
+async def test_bm25_metadata_index_preserves_missing_none_and_complex_filter_semantics() -> None:
+    retriever = InMemoryBM25Retriever(
+        [
+            Document("alpha one", source="missing"),
+            Document("alpha two", source="null", metadata={"team": None}),
+            Document("alpha three", source="complex", metadata={"tags": ["a", "b"]}),
+            Document("alpha four", source="indexed", metadata={"team": "identity"}),
+            Document("alpha five", source="missing-again"),
+            Document("alpha six", source="null-again", metadata={"team": None}),
+            Document("alpha seven", source="complex-again", metadata={"tags": ["a", "b"]}),
+            Document("alpha eight", source="indexed-again", metadata={"team": "identity"}),
+        ]
+    )
+
+    null_results = await retriever.retrieve("alpha", filters={"team": None})
+    complex_results = await retriever.retrieve("alpha", filters={"tags": ["a", "b"]})
+    indexed_results = await retriever.retrieve("alpha", filters={"team": "identity"})
+
+    assert "team" in retriever._metadata_value_indexes
+    assert "tags" not in retriever._metadata_value_indexes
+    assert [document.source for document in null_results] == [
+        "missing",
+        "null",
+        "complex",
+        "missing-again",
+        "null-again",
+    ]
+    assert [document.source for document in complex_results] == ["complex", "complex-again"]
+    assert [document.source for document in indexed_results] == ["indexed", "indexed-again"]
+
+
+@pytest.mark.asyncio
+async def test_bm25_metadata_index_falls_back_for_nan_equality() -> None:
+    nan_value = float("nan")
+    retriever = InMemoryBM25Retriever(
+        [
+            Document("alpha", metadata={"score": nan_value}),
+            *[Document("alpha", metadata={"score": 1.0}) for _ in range(7)],
+        ]
+    )
+
+    assert "score" not in retriever._metadata_value_indexes
+    assert await retriever.retrieve("alpha", filters={"score": nan_value}) == []
+
+
 @pytest.mark.parametrize(
     ("documents", "kwargs", "message"),
     [
