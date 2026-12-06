@@ -2,7 +2,7 @@
 
 # Gabby project scorecard
 
-This scorecard gives a consistent estimate of progress toward the production-grade OSS objective.
+This scorecard preserves a dated estimate against the long-term production-grade OSS objective.
 Keep category weights fixed so reports remain comparable. Update a category only when implementation
 or evidence changes; do not count roadmap items as delivered.
 
@@ -13,7 +13,22 @@ and verified at the stated scope. A prototype or unit test for a narrower case e
 The overall score is the sum of `weight × category score`, divided by 100. The score tracks product
 readiness, not lines of code or test count. Fixed weights, category scores, and evidence summaries
 are maintained in [`project-scorecard.toml`](project-scorecard.toml), the machine-readable source of
-truth. Validate it and this report with `python scripts/check_scorecard.py`; CI runs the same check.
+truth for the **historical** assessment below. Validate it and this report with
+`python scripts/check_scorecard.py`; CI runs the same check. The historical weighted percentage is
+not a current v0.1.0 readiness rating.
+
+## Current v0.1.0 status (2026-12-06)
+
+| Capability class | Evidence on the merged main tree | Remaining release evidence |
+|---|---|---|
+| Core | Stateless runtime, policy-checked tool loop, Python/API contracts, local retrieval, and source skills are implemented. The latest local Linux Python 3.14 coverage run on the Task 6 tree completed with 1,708 passed, 27 skipped, and 90.21% coverage; that tree matches the merged main commit. | Complete the configured Python and OS matrix on the release commit and review failures before tagging. |
+| Optional | Authentication, signing, sandboxing, MCP, tracing, audit, embedded routing, and host extensions have implementations and configuration guides. Starter source packs validate; temporary-key package verification and installation passed locally. | Verify the actual published assets against a separately trusted publisher key; run deployment-specific security and integration acceptance. |
+| Experimental | Generated TypeScript, Go, and Rust SDK sources, warm sandbox pool, starter packs, and public interfaces outside the named beta-supported v0.1.x set are present. CI and tagged-release workflows contain SDK, sandbox, Compose, ingress, and packaging gates. | Record passing hosted runs for the exact release commit and live acceptance for each claimed provider, platform, engine, and deployment. Workflow configuration alone is not execution evidence. |
+| Host-owned | Gabby exposes hooks and reference deployments for authentication, tenant routing, storage, retrieval, approvals, and telemetry. | The application must supply identity, tenant-safe resources, credentials, durable state, fleet-wide quotas, TLS, monitoring, and operational response. |
+
+See the [feature classification](FEATURES.md#capability-classification),
+[v0.1.x contract](API_STABILITY.md), and [roadmap](ROADMAP.md). No current weighted readiness score
+has been assigned; the percentages below remain a dated assessment.
 
 ## Historical snapshot (2026-10-03)
 

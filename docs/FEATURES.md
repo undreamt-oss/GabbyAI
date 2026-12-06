@@ -10,6 +10,25 @@ For a guided setup, start with the [user guide](README_GUIDE.md). For implementa
 the [architecture](ARCHITECTURE.md), [extension contracts](EXTENSION_CONTRACTS.md),
 [threat model](THREAT_MODEL.md), and [readiness scorecard](PROJECT_SCORECARD.md).
 
+## Capability classification
+
+This is an ownership and maturity map for the v0.1.0 target. **Core** means implemented in Gabby;
+it does not mean every public interface is covered by the [v0.1.x compatibility policy](API_STABILITY.md).
+**Optional** means an implemented capability that needs explicit configuration, an extra, or a host
+service. **Experimental** means implemented but outside that named compatibility promise or without
+complete deployment evidence. Some optional capabilities also have experimental public interfaces.
+
+| Classification | Capabilities |
+|---|---|
+| Core | Stateless agent construction and runs; immutable resolved definitions; bounded model/tool loop, declared grants, cancellation, result and trace; versioned source skills and deterministic selection; Python embedding/client; FastAPI run/SSE API; in-memory BM25, local SQLite FTS5/vector retrieval, and bounded UTF-8 text/Markdown ingestion. |
+| Optional | Structured personas and greetings; model-assisted persona drafts; planning, retries, parallel-safe host tools, approvals, output verification, structured output; signed package registry and revocation; JWT/OIDC authentication, request-rate controls, resumable stream journals, embedded fixed tenant/model routes; Docker/Podman sandboxing and warm pool; MCP, OpenTelemetry, LF TRACE, signed audit, orchestration adapters, and host-provided retrieval/embedding/reranking. |
+| Experimental | Provider-specific adapters and model combinations; public extension, sandbox, registry, and routing interfaces outside the named beta-supported set; stream replay details; generated TypeScript/Go/Rust SDK APIs; source starter packs and optional signed release assets; warm pool and platform/engine combinations without live acceptance. |
+| Host-owned | Identity and tenant authorization; per-tenant tool/data isolation and retrieval scope; conversations, memory, and durable application state; model accounts and credentials; custom tool handlers, approval decisions, shared quotas and journals, publisher trust keys, deployment, TLS, monitoring, and evidence retention. |
+
+The sections below describe current behavior and prerequisites. An optional or experimental feature
+is not a production-readiness claim; check its guide and the [scorecard](PROJECT_SCORECARD.md) for
+the evidence and remaining deployment checks.
+
 ## Agents, personas, and host context
 
 - **Declarative and programmatic agents.** Define an agent in YAML or with Python objects. Gabby

@@ -9,6 +9,9 @@ published releases use dated version headings.
 
 ### Planned v0.1.0 stable
 
+- Aligned the project overview, roadmaps, architecture references, and scorecard with the current
+  implementation and release evidence; classified core, optional, experimental, and host-owned
+  capabilities without treating the historical score as current readiness.
 - Validated all three starter pack configurations before signing, including pinned skill versions,
   tool grants, and the Git pack's read-only digest-pinned sandbox.
 - Documented source and signed starter onboarding, publisher trust, host prerequisites, and the

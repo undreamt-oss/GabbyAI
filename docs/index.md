@@ -60,7 +60,8 @@ to check before operating it.
 ## Project status
 
 !!! warning "Pre-1.0 beta"
-    Gabby is beta software (`0.1.0b5`), and public extension APIs may change before 1.0. Tests and
+    This tree declares `0.1.0b5` and targets v0.1.0 stable; the target is not yet a published release.
+    Public extension APIs may change before 1.0. Tests and
     static checks cover only the behaviors they exercise. Review the [API stability policy](API_STABILITY.md),
     [threat model](THREAT_MODEL.md) and [readiness scorecard](PROJECT_SCORECARD.md) when evaluating
     Gabby for a deployment.

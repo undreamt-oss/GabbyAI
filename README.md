@@ -59,17 +59,12 @@ An agent definition composes a model, environment, skills, tools, knowledge sour
 
 ## Runtime capabilities
 
-| Area | What Gabby provides |
+| Classification | Capabilities and responsibility |
 |---|---|
-| Agent profiles | Structured personas, optional host-displayed greeting, human-approved persona builder, explicit per-run host context and memory |
-| Execution | Async API and sync wrappers, bounded steps/tool calls and deadlines, cancellation, optional planning/retries/parallel-safe tools, token and estimated-cost circuit breakers |
-| Models | OpenAI-compatible APIs, Ollama, Hugging Face Inference Providers, Anthropic Messages, and Google Gemini; injectable providers and streamed responses |
-| Tools and policy | JSON Schema input/output validation, named permissions, policy engines, JWT scope mapping, approval hooks, output schemas and verifiers |
-| Skills | Reusable/versioned skills, dependencies and selectors, package/registry lifecycle, Ed25519 package signatures required by default, signer revocation checks |
-| Isolation | Optional per-run Docker/Podman sandboxing, shell/filesystem/Python tools, bounded resources, workspace mounts, and opt-in warm single-use Linux containers |
-| Knowledge and evaluation | BM25, SQLite FTS5 and vector search, hybrid retrieval, pluggable embeddings and reranking, bounded text/Markdown ingestion, agent/retrieval/embedding evaluation |
-| Interfaces | Python API/client, FastAPI `/v1` greeting/run/SSE API, resumable streams, fixed embedded tenant/model routes, generated TypeScript/Node.js, Go, and Rust clients |
-| Integrations and evidence | MCP client/server, CrewAI and LangGraph helpers, n8n HTTP example, OpenTelemetry, signed audit records, LF TRACE exporter |
+| Core | Stateless Python agent execution; validated definitions; bounded model and tool calls; declared tool grants and policies; versioned skills; Python client; FastAPI run and SSE routes; local BM25/SQLite retrieval and bounded text/Markdown ingestion. |
+| Optional | Structured personas and greetings, approval and verification hooks, planning and retries, package signing and revocation, Docker/Podman isolation, SQLite journals, fixed embedded tenant/model routes, MCP, OpenTelemetry, signed audit, LF TRACE, and orchestration helpers. These require configuration, extras, or host-provided services. |
+| Experimental | Public interfaces outside the named beta-supported v0.1.x contract, including provider-specific adapters, sandbox and registry interfaces, resumable streams, the embedded tenant router, starter packs, warm sandbox pool, and generated TypeScript, Go, and Rust client APIs. Implemented does not mean verified on every provider or host. |
+| Host-owned | Caller identity, tenant authorization and data separation, conversation history, durable application state, credentials, provider accounts, tool handlers, fleet-wide limits, deployment, and monitoring. |
 
 The [feature catalog](docs/FEATURES.md) maps the implemented capability set to setup guides,
 including optional extras, built-in tools, starter bundles, CLI commands, and host responsibilities.
@@ -136,7 +131,8 @@ The generated starter uses a placeholder model and grants no tools by default. A
 
 ## Project status
 
-Gabby is pre-1.0 beta software (`0.1.0b5`). The [v0.1.x API stability policy](docs/API_STABILITY.md)
+The declared package version in this tree is `0.1.0b5`; **v0.1.0 stable is the release target**, not
+an already published or production-certified release. The [v0.1.x API stability policy](docs/API_STABILITY.md)
 names a beta-supported subset; other public extension APIs remain experimental. Local tests and
 static checks establish only the behaviors they exercise; they do not certify a hosted deployment,
 every provider/model pairing, or every container host and engine combination. Review the

@@ -33,6 +33,13 @@ product boundary.
 - Explicit, stateless child-agent delegation through `AgentTool`. The host still owns workflow
   orchestration, shared state, and coordination among agents; the optional router dispatches only
   fixed route/model bindings.
+- Reviewed source starter packs for support, read-only SQL, and sandboxed Git; a release job can
+  publish signed packages when a publisher key is configured. Generated TypeScript, Go, and Rust
+  HTTP/SSE clients and an opt-in warm Linux sandbox pool are also implemented.
+
+The [feature catalog](FEATURES.md#capability-classification) classifies these as core, optional,
+experimental, or host-owned. Availability in the repository is separate from the v0.1.x
+compatibility promise and from deployment acceptance.
 
 ## Current boundaries
 
@@ -52,20 +59,19 @@ product boundary.
 - MCP, OpenTelemetry, signed audit, and orchestrator adapters are optional integrations. They do not
   make Gabby a multi-agent workflow orchestrator or replace host ownership of identity, state,
   credentials, deployment, and telemetry retention.
-- The starter skill bundles, prewarmed sandbox pool, and TypeScript, Go, and Rust clients are under
-  development in the current work branch. Their presence in this checkout is not evidence of a
-  published, signed release or production acceptance.
+- Source starter packs are reviewed examples; signed release assets exist only when the protected
+  signing job runs with a publisher key. The warm pool and generated client APIs remain experimental.
+  Repository code and release workflow configuration do not establish production acceptance.
 
 ## Work to prioritize
 
-1. Keep public documentation, examples, dependency metadata, and CI aligned with the supported
-   runtime and its explicit boundaries.
-2. Expand cross-platform and deployment acceptance for the existing sandbox, API, and service
-   contracts; distinguish verified behavior from untested deployment assumptions.
-3. Improve operational guidance for host-owned identity, tenant isolation, retrieval scoping,
-   secrets, persistence, and observability integrations.
-4. Strengthen contract tests around policy enforcement, cancellation, bounded execution, and
-   host-injected extensions when those contracts change.
+1. Complete v0.1.0 release notes and operational guidance against the named v0.1.x compatibility
+   contract and the current supported-platform evidence.
+2. Run the configured cross-platform, SDK, live-sandbox, Compose, ingress, and release-publishing
+   gates; record the actual results and any unsupported combinations.
+3. Validate deployment-specific identity, tenant isolation, retrieval scoping, secrets, persistence,
+   and observability with the host application.
+4. Keep contract tests, examples, dependencies, and public claims aligned as fixes land.
 
 New capabilities should state their owner, trust boundary, lifecycle, limits, and failure behavior.
 Update the relevant user guide and architecture decision record whenever a change alters a public
