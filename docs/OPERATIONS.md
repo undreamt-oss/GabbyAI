@@ -2,10 +2,94 @@
 
 # Operating Gabby
 
-This guide documents the current service contract and deployment responsibilities. Gabby is
-pre-release software; the guidance here is not evidence that a deployment is production-certified.
+This guide documents the current service contract and deployment responsibilities for the v0.1.0
+target. The checkout still declares `0.1.0b5`; the stable release has not been tagged here. This
+guidance is not evidence that a deployment is production-certified.
 Review the [threat model](THREAT_MODEL.md) and validate the actual host, container engine, provider,
 and network path used in deployment.
+
+## Install and verify the package
+
+The distribution is `gabby-ai`; the import package and CLI are `gabby`. Package metadata requires
+Python 3.11–3.14, and CI exercises CPython. Install an exact available version and only the extras
+needed by the deployment:
+
+```sh
+python -m pip install "gabby-ai==0.1.0b5"
+python -m pip install "gabby-ai[server,auth,skill-signing]==0.1.0b5"
+python -m pip check
+gabby --help
+```
+
+Replace `0.1.0b5` with `0.1.0` **after** the stable distribution is published and its release
+artifacts have been verified. The `server` extra adds the ASGI runner, `auth` adds JWT verification,
+and `skill-signing` adds Ed25519 support. Other extras (`mcp`, `opentelemetry`, `trace`, `crewai`,
+`windows-sandbox`) install only their named integrations. The wheel and source distribution are
+built from the tagged commit and checked by the [release workflow](RELEASING.md); the generated
+TypeScript, Go, and Rust clients are GitHub release archives, not package-registry publications.
+
+## Platform and evidence boundary
+
+| Surface | Declared or configured target | Evidence and limit |
+|---|---|---|
+| Python | 3.11–3.14, Linux/macOS/Windows | Release CI defines the full 12-combination suite. The latest recorded local full run on Linux/Python 3.14 had 1,708 passed, 27 skipped, and 90.21% coverage; review the exact tag's hosted matrix before claiming it passed. |
+| Linux sandbox | Docker and Podman, CLI and API adapters | Real-engine acceptance exists for Linux; rerun the release gate and target-host checks. Container behavior also depends on engine version, image, mounts, and daemon policy. |
+| macOS and Windows sandbox | Docker Desktop or native Windows Docker where configured | Live acceptance is manual and unverified for this release until recorded on the target host. Native Windows containers require Hyper-V isolation and Docker Engine 29.1.4 or newer. |
+| Other sandbox runtimes | Custom `EngineAdapter`; installed OCI runtime such as gVisor | Extension points exist, but Gabby does not ship or certify the external runtime. The host must validate isolation and cleanup. |
+
+The [CI matrix](CI.md) is configured coverage, not proof of a passing future tag. Hosted model and
+reranker integrations require separate live checks with the selected provider and model. The
+[feature catalog](FEATURES.md#capability-classification) distinguishes core, optional,
+experimental, and host-owned capabilities.
+
+## Host responsibility checklist
+
+| Responsibility | What Gabby provides | What the host must do |
+|---|---|---|
+| Identity and authentication | A single-token CLI boundary and optional JWT/OIDC or injected authenticator hooks. | Establish caller identity, configure an issuer/audience and route scopes, protect tokens, and validate the actual ingress path. |
+| Tenant isolation | Verified tenant-claim matching for optional fixed embedded routes and runtime capability checks. | Authorize every tenant's route, model, tools, retrieval scope, files, and storage; use separate processes when shared-process isolation is inadequate. |
+| Durable state | Local SQLite stores and journals plus injected storage contracts. | Own conversations and memory, backups, migrations, retention, restores, and shared-state consistency. |
+| Fleet-wide quotas | Per-process admission and worker-local rate limits with 429 responses. | Enforce shared quotas and connection limits at the ingress or an external limiter; define client retry policy. |
+| Infrastructure | ASGI app, health endpoint, and Compose/Nginx/Kubernetes references. | Supply TLS, networking, process supervision, container engine, image provenance, capacity, and target-host acceptance. `/health` alone is not dependency health. |
+| Secrets | Credential lookup and rejection of credentials in agent YAML. | Store, rotate, and distribute model keys, publisher keys, database credentials, and API tokens outside the repository and images. |
+| Monitoring | Optional traces, OpenTelemetry, signed audit, and LF TRACE exporters. | Configure exporters, alerts, access controls, retention, deletion, and incident response; do not log sensitive bodies by default. |
+
+## Upgrade to the v0.1.0 target
+
+1. Read the [planned release notes](../CHANGELOG.md#planned-v010-stable) and the
+   [v0.1.x compatibility policy](API_STABILITY.md). The policy takes effect only when a release
+   explicitly adopts it; interfaces outside its named subset remain experimental.
+2. Pin the target package version and extras in the host environment. Validate source agent and
+   skill YAML with `gabby validate`; for installed skills, supply the trusted key directory and
+   host-owned tool registrations that the agent needs. Before serving, run the installed-registry
+   audit command in [skill publisher revocations](#enforce-skill-publisher-revocations). Rebuild
+   clients from the matching release archives.
+3. Keep a backup of local SQLite knowledge, revocation, and stream-journal files. Exercise restore
+   and expiry behavior before replacing a running service; a process restart does not resume an
+   interrupted model run.
+4. Run the release matrix and the live provider, sandbox, authentication, tenant, ingress, and
+   cancellation checks that match the actual deployment. Roll out behind a limited traffic slice;
+   monitor 401/403/429/503 responses, execution errors, latency, and resource use.
+
+The core distribution no longer includes local model-weight loaders, specialized document parsers,
+or built-in PostgreSQL stores. Hosts must supply those through documented extension contracts if
+needed. The optional greeting is host-displayed text and is not inserted into a model prompt or
+run result. See the [feature catalog](FEATURES.md) for the current surface.
+
+## Performance and known limits
+
+The committed [v0.1.0 baseline](PERFORMANCE.md) uses an in-process mock model. The targeted
+1,000-document in-memory BM25 metadata-filter workload improved from 0.309 ms to 0.090 ms p50 and
+from 0.332 ms to 0.103 ms p95 on one Linux/Python 3.14 host; see the
+[comparison](performance/v0.1.0-retrieval-optimization.md). The optimization adds a bounded metadata
+index and retained memory. These numbers exclude model/network latency, real container startup,
+SQLite vector scanning, and ingress overhead. Load-test the actual provider, corpus, sandbox, and
+worker count before setting capacity or latency targets.
+
+Known operational limits include process-local capacity and rate controls; single-host SQLite
+backends; exact-scan SQLite vector search; non-interruptible synchronous callbacks already running;
+host-dependent sandbox guarantees; and experimental public interfaces outside the named v0.1.x
+contract. Keep these limits in the deployment runbook and use the checks below for each subsystem.
 
 ## Service boundary
 

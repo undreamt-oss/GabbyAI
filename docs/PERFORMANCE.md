@@ -22,6 +22,11 @@ committed [baseline results](performance/v0.1.0-baseline.md) and machine-readabl
 [`scripts/benchmark_runtime.py`](../scripts/benchmark_runtime.py). No runtime optimizations were
 made as part of this baseline task.
 
+The later [v0.1.0 retrieval optimization](performance/v0.1.0-retrieval-optimization.md) compares
+the same 1,000-document exact-filter workload before and after bounded scalar-metadata indexing.
+On one Linux/Python 3.14 host, p50 changed from 0.309 ms to 0.090 ms and p95 from 0.332 ms to
+0.103 ms. It adds retained index memory and does not measure end-to-end service latency.
+
 ## Reproduce
 
 Run from the repository root with the project development environment installed:
