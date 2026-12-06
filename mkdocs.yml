@@ -75,6 +75,7 @@ nav:
       - Hello World!: index.md
   - Start here:
       - Feature catalog: FEATURES.md
+      - Performance baselines: PERFORMANCE.md
       - User guide: README_GUIDE.md
       - HTTP client: CLIENT.md
       - Multi-tenant model routing: MULTI_TENANT_ROUTING.md
