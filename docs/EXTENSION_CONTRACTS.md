@@ -3,8 +3,9 @@
 # Extension contracts
 
 This page describes the extension interfaces re-exported by `gabby`. It is a reference for the
-current `0.x` implementation, not a compatibility guarantee. Public extension APIs may change before
-`1.0`; see the [extension API policy](EXTENSIONS.md) and [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md).
+current `0.x` implementation. Only the explicitly named beta-supported subset carries the
+[v0.1.x compatibility guarantee](API_STABILITY.md); other extension interfaces are experimental.
+See the [extension API policy](EXTENSIONS.md) and [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md).
 The v1.0 supported set and the release maintenance window are defined by
 [the compatibility policy](COMPATIBILITY.md) and [ADR 0064](architecture/adr/0064-v1-compatibility-and-deprecation-policy.md).
 
@@ -74,8 +75,9 @@ by `HybridIndexCoordinator`. Their methods and fencing semantics are documented 
 
 ## Compatibility policy
 
-This reference documents implemented behavior for the current pre-1.0 release. It does not imply
-that every interface is ready to freeze. The proposed v1.0 supported surface and deprecation window
+This reference documents implemented behavior for the current pre-1.0 release. The
+[v0.1.x policy](API_STABILITY.md) names the beta-supported subset; other entries remain experimental.
+The proposed v1.0 supported surface and deprecation window
 are described in the [compatibility policy](COMPATIBILITY.md); maintainers will confirm the final
 set and required contract tests in the v1.0 release notes. A runtime check or structural `Protocol`
 match alone is not a promise of behavioral compatibility.

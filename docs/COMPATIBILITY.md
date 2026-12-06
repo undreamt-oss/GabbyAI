@@ -2,10 +2,10 @@
 
 # Compatibility and deprecation policy
 
-This document records the compatibility contract Gabby intends to ship with v1.0. It takes effect
-when the maintainers publish v1.0 and identify this contract in that release's notes. While the
-package version is `0.x`, changes follow [the current extension policy](EXTENSIONS.md) and may be
-incompatible.
+This document records the compatibility contract Gabby proposes for v1.0. It takes effect
+only when maintainers publish v1.0 and identify it in that release's notes. The current
+[v0.1.x compatibility contract](API_STABILITY.md) classifies beta-supported, experimental,
+and internal interfaces separately; it does not pre-approve this proposed v1.0 set.
 
 ## Proposed v1.0 supported surface
 

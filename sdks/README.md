@@ -13,7 +13,9 @@ Tagged project releases attach versioned TypeScript, Go, and Rust source archive
 release. The clients are distributed as source archives and repository packages; they are not
 separately published to npm, crates.io, or a Go module proxy.
 
-The clients target `/v1/agents/{agent_name}/greeting`, `/run`, and `/stream`, support bearer
+The language APIs are experimental in v0.1.x; their run and stream wire payloads follow the
+[beta-supported HTTP contract](../docs/API_STABILITY.md). The clients target
+`/v1/agents/{agent_name}/greeting`, `/run`, and `/stream`, support bearer
 authentication, and preserve the SSE idempotency and resume headers. The optional greeting is host
 display text; the clients do not retain conversation history. Pass context, memory, metadata, and
 host context explicitly for each run. Use HTTPS outside loopback and read API tokens from your

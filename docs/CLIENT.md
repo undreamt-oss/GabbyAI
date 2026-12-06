@@ -66,5 +66,5 @@ HTTP failures are exposed as `GabbyAPIError` with a status code and the service'
 type. Stream events arrive as `StreamEvent` objects; an `error` event is yielded to the caller as
 part of the stream.
 
-See [API compatibility policy](COMPATIBILITY.md) for the pre-1.0 extension contract and
+See the [v0.1.x API stability policy](API_STABILITY.md) for the client and wire contract, and
 [API serving](ARCHITECTURE.md#deployment) for server-side authentication and deployment boundaries.

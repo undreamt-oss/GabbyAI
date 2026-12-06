@@ -5,6 +5,9 @@ knowledge and verification, and use Gabby through Python or HTTP. The top-level 
 overview and quick-start entry point; the [feature catalog](FEATURES.md) maps every implemented
 capability to its detailed guide.
 
+The [v0.1.x API stability policy](API_STABILITY.md) identifies beta-supported and experimental
+Python, YAML, HTTP, skill, and SDK interfaces.
+
 ## Install
 
 Install Gabby from PyPI:

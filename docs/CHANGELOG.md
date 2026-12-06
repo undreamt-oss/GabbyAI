@@ -7,6 +7,10 @@ published releases use dated version headings.
 
 ## Unreleased
 
+- Defined an explicit v0.1.x beta compatibility contract for selected Python, YAML, HTTP,
+  and skill-package interfaces; classified remaining public entry points and SDK language
+  APIs as experimental. This policy applies only when adopted by a release.
+
 ### Planned 0.1.0 beta (`0.1.0b5`)
 
 - Renamed the Python distribution to `gabby-ai`; the import package and CLI remain `gabby`.

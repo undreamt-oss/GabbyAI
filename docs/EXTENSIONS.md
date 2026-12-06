@@ -2,16 +2,18 @@
 
 # Extension API policy
 
-Gabby is pre-1.0. Public Python extension APIs may change incompatibly before v1.0, including
-signatures, lifecycle behavior, error types, and supported extension points. Gabby does not promise
-SemVer compatibility for `0.x` releases. The project will record user-visible changes in the
-changelog and architecture-level changes in an ADR.
+Gabby is pre-1.0. Most Python extension APIs remain experimental and may change incompatibly
+within v0.1.x, including signatures, lifecycle behavior, and error types. The named
+beta-supported subset follows the [v0.1.x compatibility contract](API_STABILITY.md).
+The project records user-visible changes in the changelog and architecture-level changes in
+an ADR.
 
 The proposed v1.0 compatibility contract and deprecation window are in
 [`COMPATIBILITY.md`](COMPATIBILITY.md). They become binding only when a v1.0 release is declared;
 this pre-1.0 policy does not promise that today's interfaces will all be included. A Python name
-being importable from `gabby` means it is an intentional public entry point, but does not create a
-compatibility promise before v1.0. Internal modules and underscored names are implementation details.
+being importable from `gabby` means it is an intentional public entry point; only the explicitly
+named beta-supported subset has a v0.1.x compatibility promise. Internal modules and underscored
+names are implementation details.
 
 ## Current extension model
 
