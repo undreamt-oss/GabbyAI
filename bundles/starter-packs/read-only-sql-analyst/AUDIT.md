@@ -12,4 +12,6 @@
 - Review status: source reviewed for the declared scope; prompts alone do not enforce SQL safety.
 - Required deployment checks: provide approved model credentials through the host environment,
   authenticate callers when serving, and test the actual tool handler against DDL, DML, excessive
-  scans, cross-tenant queries, secrets, and malformed model-generated input before use.
+  scans, cross-tenant queries, secrets, and malformed model-generated input before use. The generic
+  `gabby run` CLI does not inject this host tool; use the Python `Agent.from_file()` wiring in the
+  bundle guide. For a signed release package, verify the signature and inject `SkillTrustPolicy`.

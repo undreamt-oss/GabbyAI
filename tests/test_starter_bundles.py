@@ -16,15 +16,20 @@ from __future__ import annotations
 
 import base64
 import filecmp
+import shutil
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from gabby import Agent, Environment, ToolError, ToolRegistry, sqlite_query_tool
+from gabby import Agent, Environment, ModelResponse, ToolError, ToolRegistry, sqlite_query_tool
+from gabby.cli import main as cli_main
 from gabby.config import ConfigError, load_agent, load_skill
 from gabby.skill_packages import inspect_skill_package
+from gabby.skill_trust import SkillTrustPolicy
 from gabby.tools import PolicyEngine
+from scripts import build_starter_bundles
 from scripts.build_starter_bundles import STARTER_NAMES, build
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +54,14 @@ def test_starter_bundle_agent_and_skill_configs_load(bundle_name: str) -> None:
 async def test_starter_bundle_prerequisites_and_policy(bundle_name: str, tmp_path: Path) -> None:
     bundle = ROOT / "bundles" / "starter-packs" / bundle_name
     definition = load_agent(bundle / "agent.yaml")
+    expected_permissions = {
+        "customer-support-triage": set(),
+        "read-only-sql-analyst": {"database:read"},
+        "sandboxed-git-assistant": {"shell.execute"},
+    }
+    assert (
+        set(definition.policies.get("allowed_permissions", ())) == expected_permissions[bundle_name]
+    )
     if bundle_name == "read-only-sql-analyst":
         with pytest.raises(ConfigError, match="unregistered tool"):
             Agent.from_file(bundle / "agent.yaml")
@@ -80,6 +93,7 @@ async def test_starter_bundle_prerequisites_and_policy(bundle_name: str, tmp_pat
         assert not definition.policies.get("require_sandbox", True) or tool.execution == "sandboxed"
     if bundle_name == "sandboxed-git-assistant":
         assert agent.definition.sandbox is not None
+        assert agent.definition.sandbox.require_image_digest
         assert agent.definition.sandbox.workspace is not None
         assert agent.definition.sandbox.workspace.access == "read_only"
     await agent.aclose()
@@ -154,8 +168,192 @@ def test_starter_bundle_build_signs_and_verifies_all_packages(
         assert inspection.name == bundle_name
         assert (output / f"{bundle_name}.agent.yaml").is_file()
         assert (output / f"{bundle_name}.AUDIT.md").is_file()
+        assert (
+            cli_main(
+                [
+                    "skill",
+                    "verify",
+                    str(archive),
+                    "--trusted-key-dir",
+                    str(output / "trusted-publishers"),
+                ]
+            )
+            == 0
+        )
+        assert (
+            cli_main(
+                [
+                    "skill",
+                    "install",
+                    str(archive),
+                    "--registry",
+                    str(output / "skills"),
+                    "--trusted-key-dir",
+                    str(output / "trusted-publishers"),
+                ]
+            )
+            == 0
+        )
+        agent_path = output / f"{bundle_name}.agent.yaml"
+        options: dict[str, Any] = {}
+        if bundle_name == "read-only-sql-analyst":
+            database = tmp_path / "approved.sqlite3"
+            with sqlite3.connect(database) as connection:
+                connection.execute("CREATE TABLE approved (value TEXT)")
+            tools = ToolRegistry()
+            tools.register(sqlite_query_tool(name="sql_read_only_query"))
+            options["environment"] = Environment(
+                type="data",
+                resources={"sqlite_database": database},
+                tools=tools,
+                allowed_tools=["sql_read_only_query"],
+            )
+        with pytest.raises(ConfigError, match="SkillTrustPolicy"):
+            Agent.from_file(agent_path, **options)
+        agent = Agent.from_file(
+            agent_path,
+            skill_trust_policy=SkillTrustPolicy.from_directory(output / "trusted-publishers"),
+            **options,
+        )
+        assert [skill.name for skill in agent.skills] == [bundle_name]
+        agent.close()
+        if bundle_name != "read-only-sql-analyst":
+            assert (
+                cli_main(
+                    [
+                        "validate",
+                        str(agent_path),
+                        "--trusted-key-dir",
+                        str(output / "trusted-publishers"),
+                    ]
+                )
+                == 0
+            )
+    assert (
+        cli_main(
+            [
+                "skill",
+                "audit",
+                "--registry",
+                str(output / "skills"),
+                "--trusted-key-dir",
+                str(output / "trusted-publishers"),
+            ]
+        )
+        == 0
+    )
     assert (output / "workspace" / ".gitkeep").is_file()
     assert all("private" not in path.name for path in output.rglob("*"))
+
+
+def test_starter_bundle_build_rejects_mismatched_skill_pin_before_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = tmp_path / "starter-packs"
+    shutil.copytree(ROOT / "bundles" / "starter-packs", source)
+    agent_path = source / "customer-support-triage" / "agent.yaml"
+    agent_path.write_text(agent_path.read_text().replace("@1.0.0", "@2.0.0"))
+    monkeypatch.setattr(build_starter_bundles, "SOURCE", source)
+    monkeypatch.setenv("GABBY_STARTER_SIGNING_KEY_ID", "test-starter-key")
+    monkeypatch.setenv("GABBY_STARTER_SIGNING_KEY", base64.b64encode(b"0" * 32).decode())
+    output = tmp_path / "starter-output"
+
+    with pytest.raises(ValueError, match="pin its matching skill version"):
+        build(output)
+    assert not output.exists()
+
+
+def test_starter_bundle_build_rejects_mutable_git_image_before_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = tmp_path / "starter-packs"
+    shutil.copytree(ROOT / "bundles" / "starter-packs", source)
+    agent_path = source / "sandboxed-git-assistant" / "agent.yaml"
+    contents = agent_path.read_text()
+    agent_path.write_text(
+        contents.replace(
+            "replace-with-approved-git-image@sha256:" + "0" * 64,
+            "replace-with-approved-git-image:latest",
+        )
+    )
+    monkeypatch.setattr(build_starter_bundles, "SOURCE", source)
+    monkeypatch.setenv("GABBY_STARTER_SIGNING_KEY_ID", "test-starter-key")
+    monkeypatch.setenv("GABBY_STARTER_SIGNING_KEY", base64.b64encode(b"0" * 32).decode())
+    output = tmp_path / "starter-output"
+
+    with pytest.raises(ConfigError, match="must end with @sha256"):
+        build(output)
+    assert not output.exists()
+
+
+class _StarterModel:
+    name = "starter-test-model"
+
+    def __init__(self, responses: list[ModelResponse]) -> None:
+        self.responses = responses
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(self, **kwargs: Any) -> ModelResponse:
+        self.calls.append(kwargs)
+        return self.responses.pop(0)
+
+
+@pytest.mark.asyncio
+async def test_source_support_starter_executes_with_injected_model() -> None:
+    model = _StarterModel([ModelResponse(content="Ask the support team to review the ticket.")])
+    agent = Agent.from_file(
+        ROOT / "bundles/starter-packs/customer-support-triage/agent.yaml", model=model
+    )
+    try:
+        result = await agent.arun("My order is missing")
+        assert result.output == "Ask the support team to review the ticket."
+        assert len(model.calls) == 1
+    finally:
+        await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_source_sql_starter_executes_with_approved_database(tmp_path: Path) -> None:
+    database = tmp_path / "approved.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE approved (value TEXT)")
+        connection.execute("INSERT INTO approved VALUES ('ready')")
+    tools = ToolRegistry()
+    tools.register(sqlite_query_tool(name="sql_read_only_query"))
+    environment = Environment(
+        type="data",
+        resources={"sqlite_database": database},
+        tools=tools,
+        allowed_tools=["sql_read_only_query"],
+    )
+    model = _StarterModel(
+        [
+            ModelResponse(
+                tool_calls=[
+                    {
+                        "id": "query-1",
+                        "type": "function",
+                        "function": {
+                            "name": "sql_read_only_query",
+                            "arguments": '{"sql":"SELECT value FROM approved"}',
+                        },
+                    }
+                ]
+            ),
+            ModelResponse(content="The approved table contains ready."),
+        ]
+    )
+    agent = Agent.from_file(
+        ROOT / "bundles/starter-packs/read-only-sql-analyst/agent.yaml",
+        model=model,
+        environment=environment,
+    )
+    try:
+        result = await agent.arun("What is in the approved table?")
+        assert result.output == "The approved table contains ready."
+        assert len(model.calls) == 2
+    finally:
+        await agent.aclose()
 
 
 @pytest.mark.parametrize("language", ["typescript", "go", "rust"])

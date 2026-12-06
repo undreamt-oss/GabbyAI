@@ -7,6 +7,13 @@ published releases use dated version headings.
 
 ## Unreleased
 
+### Planned v0.1.0 stable
+
+- Validated all three starter pack configurations before signing, including pinned skill versions,
+  tool grants, and the Git pack's read-only digest-pinned sandbox.
+- Documented source and signed starter onboarding, publisher trust, host prerequisites, and the
+  limits of the unsigned agent configuration and audit notes.
+
 ### Planned 0.1.0 beta (`0.1.0b5`)
 
 - Renamed the Python distribution to `gabby-ai`; the import package and CLI remain `gabby`.

@@ -84,6 +84,6 @@ leaving the documentation site.
 
 ## Starter bundles
 
-The [starter bundle guide](STARTER_BUNDLES.md) is maintained as a hosted page. Starter bundles
-are downloadable artifacts, so their manifests and skill instructions are available alongside the
-bundles rather than duplicated in this code reference.
+The [starter bundle guide](STARTER_BUNDLES.md) covers editable source packs and the optional
+signed release packages separately. Their manifests and skill instructions remain beside the
+[source packs](../bundles/README.md) for review.

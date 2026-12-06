@@ -23,7 +23,8 @@ policies:
 
 sandbox:
   engine: docker
-  image: replace-with-approved-git-image:version
+  image: replace-with-approved-git-image@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  require_image_digest: true
   keepalive_argv: [sleep, infinity]
   workspace:
     path: ./workspace
