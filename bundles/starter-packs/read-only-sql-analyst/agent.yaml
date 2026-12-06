@@ -15,6 +15,8 @@ instructions: |
 
 policies:
   allowed_tools: [sql_read_only_query]
+  allowed_permissions: [database:read]
+  require_sandbox: false
   max_steps: 6
   max_tool_calls: 3
   timeout_seconds: 60

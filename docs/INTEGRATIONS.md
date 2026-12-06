@@ -24,10 +24,10 @@ mcp:
     tickets:
       url: https://tools.example.com/mcp
       allow_tools: [get_ticket, search_tickets]
-  expose: true
 tools: [tickets_get_ticket, tickets_search_tickets]
 policies:
   allowed_tools: [tickets_get_ticket, tickets_search_tickets]
+  require_sandbox: false
 ```
 
 Load MCP-enabled definitions through the asynchronous constructor so Gabby can discover each
@@ -37,12 +37,18 @@ allowlisted tool before freezing the agent's tool registry:
 agent = await Agent.from_file_mcp("agent.yaml")
 ```
 
+MCP tools are host-trusted network handlers, so the default `require_sandbox: true` policy rejects
+them before discovery. Set `require_sandbox: false` explicitly only after reviewing the remote
+server, its authentication, and the transport; this permits host tools, so allowlist only the
+intended tools. HTTPS protects the connection, but the host must supply any MCP credentials.
 MCP tool names are prefixed by the configured server name. Remote tools remain subject to the
 agent's declared `tools`, `policies.allowed_tools`, schema checks, result bounds, approval settings,
 and runtime deadlines. MCP transport errors fail the tool call. Server-provided descriptions and
 schemas are untrusted input and should be reviewed before an agent is deployed.
 
-When `mcp.expose` is true, `create_mcp_server(agent)` returns an MCP Python SDK server exposing one
+To expose the agent to MCP clients, set `mcp.expose: true` and provide `auth` or `token_verifier`
+to `create_mcp_server(agent, ...)`. Set `trusted_transport=True` only when an external authenticated
+boundary protects the server. The function returns an MCP Python SDK server exposing one
 `run_agent(task)` tool. Run it with the SDK's Streamable HTTP or stdio transport. The operation calls
 `Agent.arun()` and does not expose host Python handlers directly. The host owns starting and closing
 the MCP server and the agent.

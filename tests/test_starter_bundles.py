@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import base64
 import filecmp
+import sqlite3
 from pathlib import Path
 
 import pytest
 
-from gabby.config import load_agent, load_skill
+from gabby import Agent, Environment, ToolError, ToolRegistry, sqlite_query_tool
+from gabby.config import ConfigError, load_agent, load_skill
 from gabby.skill_packages import inspect_skill_package
+from gabby.tools import PolicyEngine
 from scripts.build_starter_bundles import STARTER_NAMES, build
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +42,64 @@ def test_starter_bundle_agent_and_skill_configs_load(bundle_name: str) -> None:
     assert skill.version == "1.0.0"
     assert set(skill.tools).issubset(agent.tools)
     assert set(agent.policies["allowed_tools"]).issubset(agent.tools)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bundle_name", STARTER_NAMES)
+async def test_starter_bundle_prerequisites_and_policy(bundle_name: str, tmp_path: Path) -> None:
+    bundle = ROOT / "bundles" / "starter-packs" / bundle_name
+    definition = load_agent(bundle / "agent.yaml")
+    if bundle_name == "read-only-sql-analyst":
+        with pytest.raises(ConfigError, match="unregistered tool"):
+            Agent.from_file(bundle / "agent.yaml")
+        tools = ToolRegistry()
+        tools.register(sqlite_query_tool(name="sql_read_only_query"))
+        with pytest.raises(ConfigError, match="requires unavailable environment resources"):
+            Agent.from_file(
+                bundle / "agent.yaml", environment=Environment(type="data", tools=tools)
+            )
+        database = tmp_path / "approved.sqlite3"
+        with sqlite3.connect(database) as connection:
+            connection.execute("CREATE TABLE approved (value TEXT)")
+        environment = Environment(
+            type="data",
+            resources={"sqlite_database": database},
+            tools=tools,
+            allowed_tools=["sql_read_only_query"],
+        )
+        agent = Agent.from_file(bundle / "agent.yaml", environment=environment)
+        assert agent.tools.get("sql_read_only_query").execution == "host_trusted"
+        assert definition.policies["require_sandbox"] is False
+    else:
+        agent = Agent.from_file(bundle / "agent.yaml")
+    policy = PolicyEngine(definition.tools, definition.policies)
+    for tool_name in definition.tools:
+        tool = agent.tools.get(tool_name)
+        await policy.authorize_tool(tool_name)
+        await policy.authorize_permissions(tool_name, list(tool.permissions))
+        assert not definition.policies.get("require_sandbox", True) or tool.execution == "sandboxed"
+    if bundle_name == "sandboxed-git-assistant":
+        assert agent.definition.sandbox is not None
+        assert agent.definition.sandbox.workspace is not None
+        assert agent.definition.sandbox.workspace.access == "read_only"
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bundle_name, tool_name, permission",
+    [
+        ("read-only-sql-analyst", "sql_read_only_query", "database:read"),
+        ("sandboxed-git-assistant", "shell_run", "shell.execute"),
+    ],
+)
+async def test_starter_tool_permissions_remain_deny_by_default(
+    bundle_name: str, tool_name: str, permission: str
+) -> None:
+    definition = load_agent(ROOT / "bundles" / "starter-packs" / bundle_name / "agent.yaml")
+    policy = PolicyEngine(definition.tools, {"allowed_tools": [tool_name]})
+    with pytest.raises(ToolError, match="missing permissions"):
+        await policy.authorize_permissions(tool_name, [permission])
 
 
 def test_starter_bundle_build_requires_publisher_key(

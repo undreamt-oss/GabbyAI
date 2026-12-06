@@ -634,6 +634,11 @@ class Agent:
         definition = load_agent(path)
         if not definition.mcp.get("servers"):
             return cls(definition, **kwargs)
+        if definition.policies.get("require_sandbox", True):
+            raise ConfigError(
+                "MCP tools execute through host-trusted network handlers; explicitly set "
+                "policies.require_sandbox: false after reviewing the MCP server and transport"
+            )
         from .mcp import load_mcp_tools
 
         mcp_client_factory = kwargs.pop("mcp_client_factory", None)

@@ -19,6 +19,7 @@ import json
 import sys
 import threading
 from concurrent.futures import Future
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -26,7 +27,7 @@ import pytest
 
 from gabby.agent import Agent
 from gabby.client import GabbyClient
-from gabby.config import AgentDefinition
+from gabby.config import AgentDefinition, ConfigError
 from gabby.mcp import _client_type, create_mcp_server, load_mcp_tools
 from gabby.orchestrators import crewai_tool, langgraph_node
 from gabby.tracing import (
@@ -106,6 +107,64 @@ async def test_mcp_tools_are_allowlisted_and_return_structured_results() -> None
     assert await delete.handler() == {"name": "delete"}
     assert calls[0][0:2] == ("https://mcp.example.test", "lookup")
     assert calls[1][0:2] == ("https://mcp.example.test", "delete")
+
+
+@pytest.mark.asyncio
+async def test_mcp_constructor_requires_explicit_host_execution_before_discovery(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "agent.yaml"
+    path.write_text(
+        "name: mcp-policy-test\n"
+        "model: {provider: openai_compatible, model: fixture}\n"
+        "mcp:\n  servers:\n    records:\n"
+        "      url: https://mcp.example.test\n      allow_tools: [lookup]\n"
+        "tools: [records_lookup]\n"
+        "policies: {allowed_tools: [records_lookup]}\n"
+    )
+
+    class UnexpectedClient:
+        def __init__(self, _url: str) -> None:
+            pytest.fail("MCP discovery must not connect before policy validation")
+
+    with pytest.raises(ConfigError, match="policies.require_sandbox: false"):
+        await Agent.from_file_mcp(path, mcp_client_factory=UnexpectedClient)
+
+
+@pytest.mark.asyncio
+async def test_mcp_constructor_accepts_explicit_host_execution(tmp_path: Path) -> None:
+    path = tmp_path / "agent.yaml"
+    path.write_text(
+        "name: mcp-policy-test\n"
+        "model: {provider: openai_compatible, model: fixture}\n"
+        "mcp:\n  servers:\n    records:\n"
+        "      url: https://mcp.example.test\n      allow_tools: [lookup]\n"
+        "tools: [records_lookup]\n"
+        "policies: {allowed_tools: [records_lookup], require_sandbox: false}\n"
+    )
+
+    class FakeClient:
+        def __init__(self, _url: str) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(
+                        name="lookup", description="Look up", inputSchema={"type": "object"}
+                    )
+                ]
+            )
+
+    agent = await Agent.from_file_mcp(path, mcp_client_factory=FakeClient)
+    assert agent.tools.get("records_lookup").execution == "host_trusted"
+    await agent.aclose()
 
 
 @pytest.mark.asyncio
