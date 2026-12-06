@@ -76,7 +76,7 @@ async def test_starter_bundle_prerequisites_and_policy(bundle_name: str, tmp_pat
     for tool_name in definition.tools:
         tool = agent.tools.get(tool_name)
         await policy.authorize_tool(tool_name)
-        await policy.authorize_permissions(tool_name, list(tool.permissions))
+        await policy.authorize_permissions(tool_name, list(tool.permissions or ()))
         assert not definition.policies.get("require_sandbox", True) or tool.execution == "sandboxed"
     if bundle_name == "sandboxed-git-assistant":
         assert agent.definition.sandbox is not None

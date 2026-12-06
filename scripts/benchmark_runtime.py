@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 import tracemalloc
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, MutableMapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -269,7 +269,7 @@ async def sse_ttfe(iterations: int, warmup: int) -> Measurement:
 
     async def once() -> None:
         payload = json.dumps({"input": "measure first event"}).encode()
-        events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        events: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
         delivered = False
 
         async def receive() -> dict[str, Any]:
@@ -280,7 +280,7 @@ async def sse_ttfe(iterations: int, warmup: int) -> Measurement:
             await asyncio.Future()
             return {"type": "http.disconnect"}
 
-        async def send(message: dict[str, Any]) -> None:
+        async def send(message: MutableMapping[str, Any]) -> None:
             if message["type"] == "http.response.body" and message.get("body"):
                 await events.put(message)
 
