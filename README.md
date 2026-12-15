@@ -1,8 +1,8 @@
 <div align="center">
 
-# Gabby
+<img width="180" height="180" alt="Background=Square Fill" src="https://github.com/user-attachments/assets/19cec955-a3f9-410d-ab91-10559e63eb3b" />
 
-<img width="200" height="200" alt="Gabby Logo" src="https://github.com/user-attachments/assets/e586a825-3c98-4a33-adec-08aed1263315" />
+# Gabby
 
 **A governed execution runtime for AI agents**
 
