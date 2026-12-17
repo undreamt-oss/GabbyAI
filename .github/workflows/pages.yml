@@ -6,7 +6,6 @@ on:
     paths:
       - .github/workflows/pages.yml
       - docs/**
-      - mkdocs.yml
   workflow_dispatch:
 
 permissions:
@@ -26,22 +25,28 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          python-version: "3.14"
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Install documentation dependencies
-        run: python -m pip install --disable-pip-version-check --require-hashes -r docs/requirements.lock.txt
+        run: npm ci
+        working-directory: docs
 
-      - name: Build MkDocs site
-        run: python -m mkdocs build
+      - name: Build VitePress site
+        run: npm run docs:build
+        working-directory: docs
 
       - name: Add documentation index redirect
         run: |
+          mkdir -p site/gabby
+          cp -a docs/.vitepress/dist/. site/gabby/
           cat > site/index.html <<'EOF'
           <!doctype html>
           <html lang="en">

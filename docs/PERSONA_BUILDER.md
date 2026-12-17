@@ -2,7 +2,7 @@
 
 `Agent.create_persona_draft()` turns a plain-language job request into a structured draft using the model already configured on that agent. It makes two primary model calls: one to draft the job and persona, and one to review their fit, consistency, boundaries, and capability choices. If a model response does not match the required JSON schema, Gabby makes one bounded repair call for that response and validates it again.
 
-See [`examples/persona_builder.py`](../examples/persona_builder.py) for a runnable host-side example. In brief:
+See [`examples/persona_builder.py`](https://github.com/undreamt-oss/gabby/blob/main/examples/persona_builder.py) for a runnable host-side example. In brief:
 
 ```python
 draft = await agent.create_persona_draft(

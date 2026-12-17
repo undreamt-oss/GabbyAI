@@ -12,7 +12,7 @@ Each category is scored from 0–100 based on acceptance criteria that are imple
 and verified at the stated scope. A prototype or unit test for a narrower case earns partial credit.
 The overall score is the sum of `weight × category score`, divided by 100. The score tracks product
 readiness, not lines of code or test count. Fixed weights, category scores, and evidence summaries
-are maintained in [`project-scorecard.toml`](project-scorecard.toml), the machine-readable source of
+are maintained in [`project-scorecard.toml`](https://github.com/undreamt-oss/gabby/blob/main/docs/project-scorecard.toml), the machine-readable source of
 truth for the **historical** assessment below. Validate it and this report with
 `python scripts/check_scorecard.py`; CI runs the same check. The historical weighted percentage is
 not a current v0.1.0 readiness rating.

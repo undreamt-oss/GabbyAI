@@ -16,6 +16,9 @@
 
 from pathlib import Path
 
+import pytest
+
+from scripts import check_documentation
 from scripts.check_documentation import architecture_decision_errors, markdown_errors
 
 
@@ -37,6 +40,42 @@ def test_repository_homepages_keep_h1_inside_their_layout_wrappers() -> None:
         errors = markdown_errors(document)
 
         assert not any("must begin with an H1 heading" in error for error in errors)
+
+
+def test_vitepress_home_requires_a_nonempty_hero_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    document = docs / "index.md"
+    monkeypatch.setattr(check_documentation, "ROOT", tmp_path)
+
+    document.write_text(
+        "---\nlayout: home\nhero:\n  name: Gabby\n  text: Build agents\n---\n\n## Status\n",
+        encoding="utf-8",
+    )
+    assert not any("must begin with an H1 heading" in error for error in markdown_errors(document))
+
+    document.write_text(
+        "---\nlayout: home\nhero:\n  name: Gabby\n  text:\n---\n\n## Status\n",
+        encoding="utf-8",
+    )
+    assert any("must begin with an H1 heading" in error for error in markdown_errors(document))
+
+
+def test_root_relative_site_routes_and_relative_links_resolve(tmp_path: Path) -> None:
+    related = tmp_path / "related.md"
+    related.write_text("# Related\n", encoding="utf-8")
+    document = tmp_path / "page.md"
+    document.write_text(
+        "# Page\n\n[Feature](/FEATURES)\n[Related](related.md)\n",
+        encoding="utf-8",
+    )
+
+    errors = markdown_errors(document)
+
+    assert not any("local link does not exist" in error for error in errors)
+    assert not any("must begin with an H1 heading" in error for error in errors)
 
 
 def test_architecture_decisions_require_unique_numbered_index_entries(tmp_path: Path) -> None:

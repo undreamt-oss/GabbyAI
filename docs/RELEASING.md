@@ -16,7 +16,7 @@ The checkout declares PEP 440 version `0.1.0b7` as an unpublished beta candidate
 `v0.1.0b6` tag remains the latest Python pre-release until the next tag workflow succeeds;
 installers may need an explicit version pin to select a pre-release. The v0.1.0 stable release
 remains separate and still requires exact-commit validation, final notes, a matching `v0.1.0` tag,
-and post-publication verification. Candidate notes are in the [changelog](../CHANGELOG.md#planned-010b6-beta).
+and post-publication verification. Candidate notes are in the [changelog](/CHANGELOG#planned-0-1-0b7-beta).
 
 ## v0.1.0 acceptance gates
 

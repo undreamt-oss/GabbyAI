@@ -7,6 +7,69 @@ published releases use dated version headings.
 
 ## Unreleased
 
+### Planned 0.1.0b7 beta
+
+This is another beta, not the v0.1.0 stable release or a production certification. The source
+declares `0.1.0b7`; publication and attestations still require the matching tag workflow to pass.
+
+**Changes since the `v0.1.0b5` tag**
+
+- Aligned the hosted Compose and Kubernetes model credential with the example agent's
+  `MODEL_API_KEY` setting and added a contract check to prevent the examples drifting apart.
+- Added a single-agent Lambda smoke deployment with IAM-protected HTTPS, a separate Gabby token
+  header, locked-dependency packaging, and bounded authentication checks. This does not certify
+  streaming, live model calls, or the container deployment on AWS.
+- Added fixed tenant-bound model routes, model-assisted persona drafts that require approval, and an
+  optional greeting returned to the host rather than added to the model prompt.
+- Enabled safer HTTP response defaults and worker-local per-caller rate limiting. Bounded SDK SSE
+  parsing and preserved the generated TypeScript lockfile during regeneration.
+- Tightened MCP tool exposure and starter-pack prerequisites; validated all three source packs and
+  exercised signed package verification and installation with a temporary key. Signed release
+  assets remain conditional on the publisher signing job and independently trusted key identity.
+- Added v0.1.0 performance baselines and a bounded in-memory BM25 metadata index. In the measured
+  1,000-document exact-filter fixture, p50 fell from 0.309 ms to 0.090 ms and p95 from 0.332 ms to
+  0.103 ms on one Linux/Python 3.14 host. This is a mock-model microbenchmark, not service latency.
+- Added SDK build/test and dependency checks to the v0.1.0 release gate, alongside the configured
+  Python platform, live Linux sandbox, container, ingress, packaging, and attestation checks.
+- Fixed SQLite stream replay so event frames and completion state come from one database snapshot;
+  a concurrent producer could previously cause a resumed stream to stop before its final events.
+- Changed immutable GitHub release creation to collect distribution and SDK assets after PyPI
+  publishing, and gated publishing on successful packaging of those assets.
+- Updated the PyPI Trusted Publishing action to v1.14.3 while retaining commit-SHA pinning.
+- Added a manual release-workflow rehearsal on `main` that exercises the build and attestation
+  gates without tagging or publishing.
+- Rehearsed the release workflow on the merged beta-version commit and verified both distribution
+  archives and their provenance and runtime SBOM attestations before preparing this candidate.
+- Aligned the project overview, roadmaps, architecture references, and scorecard with the current
+  implementation and release evidence; classified core, optional, experimental, and host-owned
+  capabilities without treating the historical score as current readiness.
+- Validated all three starter pack configurations before signing, including pinned skill versions,
+  tool grants, and the Git pack's read-only digest-pinned sandbox.
+- Documented source and signed starter onboarding, publisher trust, host prerequisites, and the
+  limits of the unsigned agent configuration and audit notes.
+
+- Updated the Rust SDK's locked serde dependencies to address three serde_json advisories and
+  replace yanked serde releases.
+
+**Compatibility and upgrades**
+
+- `gabby-ai` remains the distribution name; `gabby` remains the import and CLI. Package metadata
+  requires Python 3.11–3.14. Review the [upgrade checklist](OPERATIONS.md#upgrade-to-the-v010-target)
+  and revalidate host-owned tools, credentials, tenant resources, and installed skill trust keys.
+- The named Python, YAML, skill-package, and HTTP subset in the v0.1.x policy is intended for
+  compatibility once the final release adopts it. Other public extension and generated SDK APIs
+  remain experimental. A security fix can require an earlier incompatible change with migration
+  guidance; no v1.0 guarantee is implied.
+
+**Known limitations and release checks**
+
+- Built-in state is local/single-host SQLite; identity, tenant authorization, shared quotas, durable
+  application memory, deployment, secrets, and monitoring remain host-owned. Provider/model and
+  macOS/Windows container combinations need target-specific live acceptance.
+- The warm sandbox pool, starter packs, generated SDK APIs, and optional integrations are implemented
+  but are not certified across every deployment. Review the [operations guide](OPERATIONS.md),
+  [support evidence](CI.md), and exact tag's CI results before production use.
+
 - Defined an explicit v0.1.x beta compatibility contract for selected Python, YAML, HTTP,
   and skill-package interfaces; classified remaining public entry points and SDK language
   APIs as experimental. This policy applies only when adopted by a release.
@@ -34,6 +97,13 @@ published releases use dated version headings.
   and interrupted streams.
 - Propagated verified tenant IDs in signed pipeline worker tokens and bounded retrieval latency so
   independent analyst work can continue when the tenant retriever stalls.
+
+### Planned v0.1.0 stable
+
+The stable release remains pending. Confirm the exact stable candidate, release gates, external
+publisher controls, and published artifacts before changing this heading to a dated release. The
+named [v0.1.x compatibility contract](API_STABILITY.md) applies to the stable release only when its
+final notes explicitly confirm adoption.
 
 ## 0.1.0a1 — 2026-10-10
 

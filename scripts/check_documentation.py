@@ -137,10 +137,39 @@ def markdown_errors(path: Path) -> list[str]:
         heading_start += 1
         while heading_start < len(lines) and not lines[heading_start].strip():
             heading_start += 1
+    vitepress_home = False
+    if (
+        path == ROOT / "docs" / "index.md"
+        and heading_start < len(lines)
+        and lines[heading_start].strip() == "---"
+    ):
+        frontmatter_end = next(
+            (
+                index
+                for index in range(heading_start + 1, len(lines))
+                if lines[index].strip() == "---"
+            ),
+            None,
+        )
+        if frontmatter_end is not None:
+            frontmatter = lines[heading_start + 1 : frontmatter_end]
+            frontmatter_text = "\n".join(frontmatter)
+            hero = re.search(
+                r"(?ms)^hero:\s*\n(?P<body>(?:^[ \t]+.*(?:\n|$))*)",
+                frontmatter_text,
+            )
+            hero_text = hero.group("body") if hero else ""
+            vitepress_home = bool(
+                re.search(r"(?m)^layout:\s*home\s*$", frontmatter_text)
+                and re.search(r"(?m)^  name:\s*\S", hero_text)
+                and re.search(r"(?m)^  text:\s*\S", hero_text)
+            )
+            heading_start = frontmatter_end + 1
     content_lines = [line.strip() for line in lines[heading_start:] if line.strip()]
     first = content_lines[0] if content_lines else ""
     starts_with_h1 = (
         first.startswith("# ")
+        or vitepress_home
         or (
             path == ROOT / "README.md"
             and first == '<div align="center">'
@@ -152,14 +181,6 @@ def markdown_errors(path: Path) -> list[str]:
                 and content_lines[2].startswith("# ")
             )
         )
-        or (
-            path == ROOT / "docs" / "index.md"
-            and first == '<div class="gabby-docs-home" markdown>'
-            and len(content_lines) > 3
-            and content_lines[1] == '<div class="docs-home-hero" markdown>'
-            and content_lines[2].startswith('<div class="docs-home-eyebrow">')
-            and content_lines[3].startswith("# ")
-        )
     )
     if not starts_with_h1:
         errors.append(f"{path}: document must begin with an H1 heading")
@@ -168,9 +189,16 @@ def markdown_errors(path: Path) -> list[str]:
     content = "\n".join(lines)
     for target in LOCAL_LINK.findall(content):
         target = target.split("#", 1)[0].strip()
-        if not target or "://" in target or target.startswith("mailto:"):
+        if not target or "://" in target or target.startswith(("mailto:", "//")):
             continue
-        if not (path.parent / target).resolve().exists():
+        if target.startswith("/"):
+            linked_path = ROOT / "docs" / target.lstrip("/")
+        else:
+            linked_path = path.parent / target
+        linked_paths = [linked_path]
+        if linked_path.suffix == "":
+            linked_paths.append(linked_path.with_suffix(".md"))
+        if not any(candidate.resolve().exists() for candidate in linked_paths):
             errors.append(f"{path}: local link does not exist: {target}")
     return errors
 

@@ -89,7 +89,7 @@ parameters (`max_request_bytes`, `request_body_timeout_seconds`,
 non-core configuration are experimental. The generated TypeScript, Go, and Rust SDK language
 APIs are experimental; their run/stream wire payloads must follow the beta-supported HTTP
 fields above. These clients are source archives, not independently versioned packages.
-See [SDKs](../sdks/README.md).
+See [SDKs](https://github.com/undreamt-oss/gabby/tree/main/sdks).
 
 ## Changes, deprecation, and migration within v0.1.x
 

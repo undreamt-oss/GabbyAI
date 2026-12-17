@@ -139,7 +139,7 @@ Read [approvals and audit](APPROVALS.md), [structured output](STRUCTURED_OUTPUT.
   packages. Release artifacts are signed only when maintainers configure the release signing key.
 
 See [skills and the registry](SKILL_REGISTRY.md), [starter bundles](STARTER_BUNDLES.md), and
-the [bundle source directory](../bundles/README.md).
+the [bundle source directory](https://github.com/undreamt-oss/gabby/tree/main/bundles).
 
 ## Knowledge, retrieval, and evaluation
 
@@ -199,7 +199,7 @@ and [examples](EXAMPLES.md).
 - **Orchestration adapters:** thin CrewAI and LangGraph helpers and an n8n HTTP-node example call a
   Gabby service. Host applications continue to own workflow state and orchestration decisions.
 
-See the [HTTP client](CLIENT.md), [language SDKs](../sdks/README.md),
+See the [HTTP client](CLIENT.md), [language SDKs](https://github.com/undreamt-oss/gabby/tree/main/sdks),
 [multi-tenant routing](MULTI_TENANT_ROUTING.md),
 [runtime integrations](INTEGRATIONS.md), and
 [host-orchestrated pipelines](HOST_ORCHESTRATED_PIPELINES.md).

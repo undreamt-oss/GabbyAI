@@ -56,7 +56,7 @@ experimental, and host-owned capabilities.
 
 ## Upgrade to the v0.1.0 target
 
-1. Read the [planned release notes](../CHANGELOG.md#planned-v010-stable) and the
+1. Read the [planned release notes](/CHANGELOG#planned-v0-1-0-stable) and the
    [v0.1.x compatibility policy](API_STABILITY.md). The policy takes effect only when a release
    explicitly adopts it; interfaces outside its named subset remain experimental.
 2. Pin the target package version and extras in the host environment. Validate source agent and

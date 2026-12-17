@@ -16,3 +16,4 @@ htmlcov/
 AGENTS.md
 sdks/rust/target/
 sdks/typescript/node_modules/
+docs/node_modules/
