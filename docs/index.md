@@ -6,7 +6,7 @@ hero:
   text: Build agents with clear boundaries.
   tagline: Define agent capabilities, govern tool access and run tasks within explicit limits.
   image:
-    src: /assets/logo/svg/LOGO-NO-FILL.svg
+    src: /assets/logo/svg/Background=No%20Fill.svg
     alt: Gabby
   actions:
     - theme: brand

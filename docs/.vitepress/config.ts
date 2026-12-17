@@ -98,7 +98,7 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${siteBase}assets/logo/svg/SQUARE-LOGO-BG-FILL.svg` }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${siteBase}assets/logo/svg/Background=Square%20Fill.svg` }],
     ['meta', { name: 'theme-color', content: '#171035' }],
   ],
   markdown: {
@@ -107,7 +107,7 @@ export default defineConfig({
     config(md) { sourceSnippetPlugin(md) },
   },
   themeConfig: {
-    logo: '/assets/logo/svg/LOGO-NO-FILL.svg',
+    logo: '/assets/logo/svg/Background=No%20Fill.svg',
     siteTitle: 'Gabby',
     outline: { label: 'On this page' },
     search: { provider: 'local' },
