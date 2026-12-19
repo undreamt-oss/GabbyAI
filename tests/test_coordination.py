@@ -43,6 +43,7 @@ from gabby.coordination import (
     CoordinationNotFoundError,
     CoordinationStoreError,
     _validate_id,
+    _validate_shared_state,
     _validated_ids,
 )
 
@@ -55,6 +56,11 @@ _STATE_SCHEMA = {
     "required": ["summary"],
     "additionalProperties": False,
 }
+
+
+def _set_sqlite_user_version(database: Path) -> None:
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("PRAGMA user_version = 4")
 
 
 @pytest.mark.asyncio
@@ -287,6 +293,14 @@ async def test_agent_dependencies_gate_execution_and_block_transitive_dependents
         trace_id="trace-triage",
     )
     assert [agent.status for agent in task.agents] == ["failed", "blocked", "blocked"]
+    with pytest.raises(CoordinationDependencyError, match="failed or been blocked"):
+        await coordinator.assign_agent(
+            task.task_id,
+            expected_version=task.version,
+            agent_id="late-dependent",
+            config_version="late:1",
+            depends_on=("triage",),
+        )
     task = await coordinator.finish_task(task.task_id, expected_version=task.version)
     assert task.status == "failed"
 
@@ -371,8 +385,7 @@ async def test_tasks_are_isolated_and_store_schema_version_does_not_use_user_ver
         objective_ref="work:two",
         state_schema={"type": "object", "properties": {}, "additionalProperties": False},
     )
-    with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute("PRAGMA user_version = 4")
+    await asyncio.to_thread(_set_sqlite_user_version, database)
 
     reopened = MultiAgentCoordinator(SQLiteCoordinationStore(database))
     assert (await reopened.get_task(first.task_id)) == first
@@ -398,6 +411,80 @@ def test_coordination_models_reject_invalid_state_schema_and_dependency_cycles()
                 "updated_at": 1.0,
             }
         )
+
+
+def test_coordination_schema_validation_rejects_external_refs_and_keeps_local_refs() -> None:
+    with pytest.raises(ValidationError, match="external references"):
+        MultiAgentTask(
+            task_id="external-ref",
+            version=1,
+            objective_ref="work:external-ref",
+            state_schema={"$ref": "https://example.invalid/state.json"},
+            created_at=1,
+            updated_at=1,
+        )
+    with pytest.raises(CoordinationStateError, match="external references"):
+        _validate_shared_state(
+            {"$ref": "https://example.invalid/state.json"},
+            {},
+        )
+
+    local_schema = {
+        "type": "object",
+        "$defs": {"summary": {"type": "string"}},
+        "properties": {"summary": {"$ref": "#/$defs/summary"}},
+        "required": ["summary"],
+        "additionalProperties": False,
+    }
+    _validate_shared_state(local_schema, {"summary": "local reference"})
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_returns_the_snapshot_it_persisted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SQLiteCoordinationStore(tmp_path / "snapshots.sqlite3")
+    task = MultiAgentTask(
+        task_id="snapshot-task",
+        version=1,
+        objective_ref="work:snapshot",
+        state_schema={
+            "type": "object",
+            "properties": {"items": {"type": "array", "items": {"type": "string"}}},
+            "required": ["items"],
+            "additionalProperties": False,
+        },
+        shared_state={"items": ["A"]},
+        created_at=1,
+        updated_at=1,
+    )
+    persisted_payloads: list[str] = []
+
+    def create_then_mutate(snapshot: MultiAgentTask) -> None:
+        from gabby.coordination_sqlite import _serialize_task
+
+        persisted_payloads.append(_serialize_task(snapshot))
+        task.shared_state["items"].append("B")
+
+    monkeypatch.setattr(store, "_create_sync", create_then_mutate)
+    created = await store.create(task)
+    assert created.shared_state == {"items": ["A"]}
+    assert MultiAgentTask.model_validate_json(persisted_payloads[-1]) == created
+
+    updated_input = created.model_copy(deep=True, update={"version": 2})
+    updated_input.shared_state["items"].append("B")
+
+    def update_then_mutate(snapshot: MultiAgentTask, expected_version: int) -> None:
+        from gabby.coordination_sqlite import _serialize_task
+
+        assert expected_version == 1
+        persisted_payloads.append(_serialize_task(snapshot))
+        updated_input.shared_state["items"].append("C")
+
+    monkeypatch.setattr(store, "_update_sync", update_then_mutate)
+    updated = await store.update(updated_input, expected_version=1)
+    assert updated.shared_state == {"items": ["A", "B"]}
+    assert MultiAgentTask.model_validate_json(persisted_payloads[-1]) == updated
 
 
 @pytest.mark.parametrize(

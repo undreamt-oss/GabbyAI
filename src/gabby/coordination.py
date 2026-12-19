@@ -34,6 +34,8 @@ from pydantic import (
     StrictStr,
     StringConstraints,
 )
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 
 from .context import ContextAssembler, ContextItem, ContextManager, ContextSnapshot
 
@@ -248,6 +250,16 @@ class MultiAgentCoordinator:
         known_agents = {agent.agent_id for agent in current.agents}
         if any(dependency not in known_agents for dependency in dependencies):
             raise CoordinationDependencyError("agent dependencies must name assigned participants")
+        failed_dependencies = {
+            agent.agent_id
+            for agent in current.agents
+            if agent.status in ("failed", "blocked")
+        } & set(dependencies)
+        if failed_dependencies:
+            failed_ids = ", ".join(sorted(failed_dependencies))
+            raise CoordinationDependencyError(
+                f"agent dependencies have failed or been blocked: {failed_ids}"
+            )
         participant = CoordinatedAgent(
             agent_id=agent_id,
             config_version=config_version,
@@ -475,11 +487,13 @@ def _validate_task(task: MultiAgentTask) -> None:
         raise ValueError("updated_at must not precede created_at")
     try:
         Draft202012Validator.check_schema(task.state_schema)
-        Draft202012Validator(task.state_schema).validate(task.shared_state)
+        Draft202012Validator(task.state_schema, registry=Registry()).validate(task.shared_state)
     except SchemaError as exc:
         raise ValueError(f"state_schema is invalid: {exc.message}") from None
     except JSONValidationError as exc:
         raise ValueError(f"shared_state does not match state_schema: {exc.message}") from None
+    except Unresolvable:
+        raise ValueError("state_schema cannot resolve external references") from None
     _bounded_json(task.state_schema, "state_schema", MAX_COORDINATION_STATE_BYTES)
     _bounded_json(task.shared_state, "shared_state", MAX_COORDINATION_STATE_BYTES)
     agents_by_id = {agent.agent_id: agent for agent in task.agents}
@@ -584,10 +598,14 @@ def _block_dependents(
 def _validate_shared_state(schema: Mapping[str, Any], state: Mapping[str, Any]) -> None:
     _bounded_json(state, "shared_state", MAX_COORDINATION_STATE_BYTES)
     try:
-        Draft202012Validator(schema).validate(dict(state))
+        Draft202012Validator(schema, registry=Registry()).validate(dict(state))
     except JSONValidationError as exc:
         raise CoordinationStateError(
             f"shared state update does not match schema: {exc.message}"
+        ) from None
+    except Unresolvable:
+        raise CoordinationStateError(
+            "shared state schema cannot resolve external references"
         ) from None
 
 

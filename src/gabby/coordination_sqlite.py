@@ -63,9 +63,10 @@ class SQLiteCoordinationStore:
             raise TypeError("task must be a MultiAgentTask")
         if task.version != 1:
             raise ValueError("new tasks must start at version 1")
+        snapshot = _copy_task(task)
         try:
-            await asyncio.to_thread(self._create_sync, task)
-            return _copy_task(task)
+            await asyncio.to_thread(self._create_sync, snapshot)
+            return snapshot
         except CoordinationAlreadyExistsError:
             raise
         except Exception:
@@ -98,9 +99,10 @@ class SQLiteCoordinationStore:
             raise ValueError("expected_version must be a positive integer")
         if task.version != expected_version + 1:
             raise ValueError("updated task version must be expected_version + 1")
+        snapshot = _copy_task(task)
         try:
-            await asyncio.to_thread(self._update_sync, task, expected_version)
-            return _copy_task(task)
+            await asyncio.to_thread(self._update_sync, snapshot, expected_version)
+            return snapshot
         except (CoordinationNotFoundError, CoordinationVersionConflict):
             raise
         except Exception:

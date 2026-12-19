@@ -1171,6 +1171,8 @@ the session and execution checkpoint stores. Shared task state uses a host-suppl
 updates also require an optimistic version and an assigned writable-field grant.
 
 ```python
+from pathlib import Path
+
 from gabby import (
     ContextItem,
     MultiAgentCoordinator,
@@ -1178,6 +1180,7 @@ from gabby import (
     ScopedContextItem,
 )
 
+Path(".gabby").mkdir(parents=True, exist_ok=True)
 coordinator = MultiAgentCoordinator(
     SQLiteCoordinationStore("./.gabby/coordination.sqlite3")
 )
@@ -1220,8 +1223,9 @@ Session context is accepted only as explicit `ScopedContextItem` values with a r
 host must authenticate access before supplying it. Agent-local items identify one owner, and the
 coordinator rejects them for other participants. The host must also map an authenticated worker to
 its assigned `agent_id` before calling update methods. `context_for_agent()` returns a bounded
-`ContextSnapshot` together with the objective reference and task version. Start and complete each
-agent with its execution ID, then use `update_shared_state()` only for fields granted to that agent.
+`ContextSnapshot` together with the objective reference and task version. Start each agent with its
+execution ID, apply shared-state updates only to fields granted to that agent while it is running,
+then call `record_agent_result()` to record its result and complete it.
 Stale updates fail with `CoordinationVersionConflict`; schema violations and ungranted fields are
 rejected. Dependencies gate start, and failure blocks pending downstream agents. This coordinates
 shared contracts without selecting agents, routing tasks, or storing private agent reasoning.
