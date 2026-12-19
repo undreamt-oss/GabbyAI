@@ -461,11 +461,24 @@ they do not turn `Agent.run()` into a persistent worker or automatically resume 
 context implicitly. The host pipeline in ADR 0130 leaves routing, checkpoints, authorization, and
 workflow state with the host. Preserve these defaults.
 
-If coordinated state is added, distinguish session, task, and agent-local scopes. Context sharing
-must be explicit per participant; shared updates must validate against a schema and use version
-checks. Keep agent-local information isolated and do not expose private intermediate reasoning.
-Record dependencies and execution IDs needed to explain the final result without turning the runtime
-into a general workflow engine.
+`MultiAgentCoordinator` and `CoordinationStore` in `src/gabby/coordination.py` provide optional
+task-level state and context distribution without choosing an orchestration flow. `ScopedContextItem`
+distinguishes session, task, and agent-local data. Session and task items carry an explicit recipient
+list; agent-local items name one owner. The host authenticates session access before supplying those
+items. `AgentContextSnapshot` includes the shared task objective reference and only context addressed
+to that participant, assembled through the existing `ContextAssembler` contract. The host maps each
+authenticated worker to its assigned agent ID before it may update shared state.
+
+Each task carries a host-supplied JSON Schema for shared state. Assigned agents receive explicit
+write-key allowlists, and `update_shared_state()` validates each patch against both that allowlist
+and the schema using optimistic version checks. Agent records retain execution IDs, config versions,
+dependencies, status, and bounded result references. An agent can start only after its dependencies
+complete; failure marks pending dependents blocked. `SQLiteCoordinationStore` is the local reference
+adapter, while a host can implement the same CAS protocol in a shared store. Session context is
+read-only in this coordinator; session writes remain under the host's `SessionManager` controls.
+Neither context distribution nor task state shares an agent's private intermediate reasoning. Keep
+identity, session authorization, orchestration, and deployment ownership in the host. See
+[ADR 0133](architecture/adr/0133-scoped-multi-agent-coordination.md).
 
 ### Evaluation and observability
 

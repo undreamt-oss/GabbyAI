@@ -21,7 +21,7 @@ complete deployment evidence. Some optional capabilities also have experimental 
 | Classification | Capabilities |
 |---|---|
 | Core | Stateless agent construction and runs; immutable resolved definitions; bounded model/tool loop, declared grants, cancellation, result and trace; versioned source skills and deterministic selection; Python embedding/client; FastAPI run/SSE API; in-memory BM25, local SQLite FTS5/vector retrieval, and bounded UTF-8 text/Markdown ingestion. |
-| Optional | Structured personas and greetings; model-assisted persona drafts; planning, retries, parallel-safe host tools, approvals, output verification, structured output; optional session persistence and context assembly; versioned execution checkpoints with a SQLite adapter; signed package registry and revocation; JWT/OIDC authentication, request-rate controls, resumable stream journals, embedded fixed tenant/model routes; Docker/Podman sandboxing and warm pool; MCP, OpenTelemetry, LF TRACE, signed audit, orchestration adapters, and host-provided retrieval/embedding/reranking. |
+| Optional | Structured personas and greetings; model-assisted persona drafts; planning, retries, parallel-safe host tools, approvals, output verification, structured output; optional session persistence and context assembly; versioned execution checkpoints with a SQLite adapter; explicit multi-agent context scopes, validated shared task state, and dependency records; signed package registry and revocation; JWT/OIDC authentication, request-rate controls, resumable stream journals, embedded fixed tenant/model routes; Docker/Podman sandboxing and warm pool; MCP, OpenTelemetry, LF TRACE, signed audit, orchestration adapters, and host-provided retrieval/embedding/reranking. |
 | Experimental | Provider-specific adapters and model combinations; public extension, sandbox, registry, and routing interfaces outside the named beta-supported set; stream replay details; generated TypeScript/Go/Rust SDK APIs; source starter packs and optional signed release assets; warm pool and platform/engine combinations without live acceptance. |
 | Host-owned | Identity and tenant authorization; per-tenant tool/data isolation and retrieval scope; conversations, memory, and durable application state; model accounts and credentials; custom tool handlers, approval decisions, shared quotas and journals, publisher trust keys, deployment, TLS, monitoring, and evidence retention. |
 
@@ -50,6 +50,9 @@ the evidence and remaining deployment checks.
 - **Explicit per-run context.** Pass `context`, `memory`, `metadata`, a verified principal, and typed
   `HostContext` when a run needs them. Host context can carry preferences, session summaries, and
   reference snippets. These values are transient inputs; Gabby does not persist them between runs.
+- **Optional multi-agent state coordination.** Assign participants, record execution IDs and
+  dependencies, distribute explicitly addressed session/task context, and validate shared task
+  state updates against a host-supplied JSON Schema and per-agent writable fields.
 
 See the [persona builder](PERSONA_BUILDER.md), [host-context and personalization sections in the
 user guide](README_GUIDE.md#host-context-for-personalization), and the [stateless execution model](ARCHITECTURE.md).

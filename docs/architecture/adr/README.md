@@ -134,3 +134,4 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Host-orchestrated multi-agent pipelines](0130-host-orchestrated-multi-agent-pipelines.md)
 - [Fixed tenant routes with selectable model variants](0131-fixed-tenant-model-routes.md)
 - [Optional execution checkpoints](0132-optional-execution-checkpoints.md)
+- [Scoped multi-agent coordination](0133-scoped-multi-agent-coordination.md)

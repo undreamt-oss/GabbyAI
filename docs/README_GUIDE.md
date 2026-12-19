@@ -1163,6 +1163,69 @@ authorize it with `reconcile_step()`. Storage does not make non-idempotent exter
 once. The host should store sanitized task labels and external references, protect the SQLite file,
 and define its own retention and tenant isolation policy.
 
+### Multi-agent context and shared task state
+
+`MultiAgentCoordinator` records which agents participate in a task, their execution IDs and
+dependencies, and the small set of shared fields each agent may update. Its store is separate from
+the session and execution checkpoint stores. Shared task state uses a host-supplied JSON Schema;
+updates also require an optimistic version and an assigned writable-field grant.
+
+```python
+from gabby import (
+    ContextItem,
+    MultiAgentCoordinator,
+    SQLiteCoordinationStore,
+    ScopedContextItem,
+)
+
+coordinator = MultiAgentCoordinator(
+    SQLiteCoordinationStore("./.gabby/coordination.sqlite3")
+)
+task = await coordinator.create_task(
+    objective_ref="case:842",
+    objective_label="Review order status",
+    state_schema={
+        "type": "object",
+        "properties": {"summary": {"type": "string", "maxLength": 500}},
+        "required": ["summary"],
+        "additionalProperties": False,
+    },
+    initial_state={"summary": ""},
+)
+task = await coordinator.assign_agent(
+    task.task_id,
+    expected_version=task.version,
+    agent_id="reviewer",
+    config_version="reviewer:3",
+    writable_state_keys=("summary",),
+)
+shared_item = ScopedContextItem(
+    item=ContextItem(
+        item_id="task-instructions",
+        layer="task_progress",
+        content="Check the shipment status and summarize the evidence.",
+        source="task:842",
+    ),
+    scope="task",
+    share_with=("reviewer",),
+)
+reviewer_context = await coordinator.context_for_agent(
+    task.task_id,
+    "reviewer",
+    task_context=(shared_item,),
+)
+```
+
+Session context is accepted only as explicit `ScopedContextItem` values with a recipient list; the
+host must authenticate access before supplying it. Agent-local items identify one owner, and the
+coordinator rejects them for other participants. The host must also map an authenticated worker to
+its assigned `agent_id` before calling update methods. `context_for_agent()` returns a bounded
+`ContextSnapshot` together with the objective reference and task version. Start and complete each
+agent with its execution ID, then use `update_shared_state()` only for fields granted to that agent.
+Stale updates fail with `CoordinationVersionConflict`; schema violations and ungranted fields are
+rejected. Dependencies gate start, and failure blocks pending downstream agents. This coordinates
+shared contracts without selecting agents, routing tasks, or storing private agent reasoning.
+
 `gabby evaluate` runs a bounded JSON Lines regression dataset sequentially against the configured
 agent. Each case is a fresh stateless request with its own `context` and `memory`. Use `--repeat N`
 to run the full dataset up to 100 times per case; it defaults to one. The report includes the
