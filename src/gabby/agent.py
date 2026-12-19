@@ -416,8 +416,21 @@ class Agent:
         self.environment = ResolvedEnvironment.from_environment(source_environment, agent_tools)
         if self.definition.knowledge.get("sources") and retriever is None:
             raise ConfigError("Knowledge sources are configured but no Retriever was supplied")
-        if self.definition.verification.get("enabled", False) and verifier is None:
-            raise ConfigError("Verification is enabled but no verifier was supplied")
+        verification_mode = self.definition.verification.get("mode")
+        needs_general_verifier = verification_mode in ("always_model", "cascade") or (
+            verification_mode is None and self.definition.verification.get("enabled", False)
+        )
+        if (
+            needs_general_verifier
+            and verifier is None
+            and not (
+                verification_mode in ("always_model", "cascade")
+                and self.definition.verification.get("persona_compliance", False)
+            )
+        ):
+            if verification_mode is None:
+                raise ConfigError("Verification is enabled but no verifier was supplied")
+            raise ConfigError("Tier 2 verification requires an injected Verifier")
         self._owns_model = model is None
         self.payload_filters = validate_payload_filters(payload_filters)
         self.model = model or self._provider_from_definition()

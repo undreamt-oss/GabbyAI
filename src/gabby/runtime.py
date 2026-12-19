@@ -86,6 +86,7 @@ from .verification import (
     PersonaVerifier,
     VerificationResult,
     Verifier,
+    tier2_selection_reason,
     validate_persona_constraints,
 )
 
@@ -703,8 +704,14 @@ class Runtime:
             parts.append("Final response JSON Schema:\n" + self.agent._output_schema_json)
         return "\n\n".join(parts)
 
-    def _persona_check_enabled(self) -> bool:
-        return bool(self.agent.definition.verification.get("persona_compliance", False))
+    def _tier2_verification_configured(self) -> bool:
+        verification = self.agent.definition.verification
+        mode = verification.get("mode")
+        if mode is not None:
+            return bool(mode != "tier1_only")
+        return bool(
+            verification.get("enabled", False) or verification.get("persona_compliance", False)
+        )
 
     def _persona_constraints_enabled(self) -> bool:
         constraints = self.agent.definition.persona.get("constraints", {})
@@ -1237,8 +1244,21 @@ class Runtime:
                 version=skill.version,
                 method=activation_methods[skill.name],
             )
-        if definition.verification.get("enabled", False) and self.verifier is None:
-            raise AgentRuntimeError("Verification is enabled but no verifier was supplied")
+        verification_mode = definition.verification.get("mode")
+        needs_general_verifier = verification_mode in ("always_model", "cascade") or (
+            verification_mode is None and definition.verification.get("enabled", False)
+        )
+        if (
+            needs_general_verifier
+            and self.verifier is None
+            and not (
+                verification_mode in ("always_model", "cascade")
+                and definition.verification.get("persona_compliance", False)
+            )
+        ):
+            if verification_mode is None:
+                raise AgentRuntimeError("Verification is enabled but no verifier was supplied")
+            raise AgentRuntimeError("Tier 2 verification requires an injected Verifier")
         if definition.verification.get("persona_compliance", False):
             if self.persona_verifier is None:
                 raise AgentRuntimeError(
@@ -1775,6 +1795,29 @@ class Runtime:
                         attempt=repair_number,
                         duration_ms=(time.perf_counter() - repair_started) * 1000,
                     )
+                tier2_reason = tier2_selection_reason(
+                    verification=definition.verification,
+                    input_text=request.input,
+                    output=output,
+                    trace_id=trace.trace_id,
+                )
+                verification_mode = definition.verification.get("mode")
+                if tier2_reason is None and (
+                    verification_mode is not None
+                    or definition.verification.get("enabled", False)
+                    or definition.verification.get("persona_compliance", False)
+                ):
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="verification_skipped",
+                        mode=verification_mode or "legacy",
+                        reason=(
+                            "tier1_only"
+                            if verification_mode == "tier1_only"
+                            else "cascade_not_selected"
+                        ),
+                    )
                 structured_output = None
                 if self._active_output_validators:
                     output_validation_started = time.perf_counter()
@@ -1805,12 +1848,24 @@ class Runtime:
                         duration_ms=(time.perf_counter() - output_validation_started) * 1000,
                     )
                 verification: VerificationResult | None = None
-                if self.verifier is not None and definition.verification.get("enabled", False):
+                if (
+                    tier2_reason is not None
+                    and self.verifier is not None
+                    and (
+                        definition.verification.get("mode") is not None
+                        or definition.verification.get("enabled", False)
+                    )
+                ):
                     verification_started = time.perf_counter()
                     verification_timeout = deadline - verification_started
                     if verification_timeout <= 0:
                         raise AgentRuntimeError("Verification exceeded the run deadline")
-                    verification_event = trace.add("verification", result="started")
+                    verification_event = trace.add(
+                        "verification",
+                        result="started",
+                        mode=definition.verification.get("mode", "legacy"),
+                        selected_by=tier2_reason,
+                    )
                     try:
                         verify = self.verifier.verify
                         verification = await _invoke_with_timeout(
@@ -1849,7 +1904,9 @@ class Runtime:
                     if not verification.passed:
                         raise AgentRuntimeError("Configured verification did not pass")
                 persona_verification: VerificationResult | None = None
-                if definition.verification.get("persona_compliance", False):
+                if tier2_reason is not None and definition.verification.get(
+                    "persona_compliance", False
+                ):
                     persona_started = time.perf_counter()
                     persona_event = trace.add("persona_verification", result="started")
                     persona_verifier = self.persona_verifier
@@ -1889,7 +1946,7 @@ class Runtime:
                         )
                 if (
                     self._active_output_validators
-                    or definition.verification.get("persona_compliance", False)
+                    or self._tier2_verification_configured()
                     or self._persona_constraints_enabled()
                 ):
                     await self._emit(event_sink, "text_delta", text=output)
@@ -2407,7 +2464,7 @@ class Runtime:
             if (
                 response.content
                 and not self._active_output_validators
-                and not self._persona_check_enabled()
+                and not self._tier2_verification_configured()
                 and not self._persona_constraints_enabled()
             ):
                 await self._emit(event_sink, "text_delta", text=response.content)
@@ -2439,7 +2496,7 @@ class Runtime:
                         content.append(delta.content_delta)
                         if (
                             not self._active_output_validators
-                            and not self._persona_check_enabled()
+                            and not self._tier2_verification_configured()
                             and not self._persona_constraints_enabled()
                         ):
                             await self._emit(event_sink, "text_delta", text=delta.content_delta)

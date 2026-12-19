@@ -126,6 +126,58 @@ def test_load_agent_accepts_versioned_persona_guidance_and_constraints(tmp_path:
 
 
 @pytest.mark.parametrize(
+    "verification",
+    [
+        {"mode": "tier1_only"},
+        {"mode": "always_model"},
+        {
+            "mode": "cascade",
+            "cascade_risk_patterns": [{"id": "sensitive-request", "pattern": "(?i)account"}],
+        },
+        {"mode": "cascade", "cascade_sample_rate": 1.0},
+    ],
+)
+def test_validate_agent_accepts_verification_modes(verification: dict[str, object]) -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai_compatible", "model": "small"},
+        verification=verification,
+    )
+
+    validate_agent_definition(definition)
+
+
+@pytest.mark.parametrize(
+    "verification",
+    [
+        {"mode": "unknown"},
+        {"mode": "cascade"},
+        {"mode": "tier1_only", "enabled": True},
+        {"mode": "cascade", "cascade_sample_rate": 1.1},
+        {
+            "mode": "cascade",
+            "cascade_risk_patterns": [{"id": "bad", "pattern": "("}],
+        },
+        {
+            "mode": "always_model",
+            "cascade_sample_rate": 0.5,
+        },
+    ],
+)
+def test_validate_agent_rejects_invalid_verification_modes(
+    verification: dict[str, object],
+) -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai_compatible", "model": "small"},
+        verification=verification,
+    )
+
+    with pytest.raises(ConfigError):
+        validate_agent_definition(definition)
+
+
+@pytest.mark.parametrize(
     "persona_yaml",
     [
         "version: 2\n  guidance: {}\n",

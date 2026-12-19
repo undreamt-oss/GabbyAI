@@ -103,8 +103,11 @@ policies:
   max_model_response_bytes: 4194304 # 4 MiB per provider response
 
 verification:
-  enabled: false
-  persona_compliance: false
+  mode: cascade
+  cascade_sample_rate: 0.05
+  cascade_risk_patterns:
+    - id: suspected-compromise
+      pattern: "(?i)account compromise"
 ```
 
 Persona fields are snapshotted at agent construction and compiled into a structured system-prompt
@@ -118,6 +121,16 @@ responses. Implement the verifier with deterministic checks where possible and a
 review model or policy service where needed. Company rules that constrain actions should also be
 encoded in runtime policies and tool handlers. The verifier's acceptance contract applies to returned
 output; checks can only cover conditions the implementation can evaluate.
+
+The optional `verification.mode` selects Tier 2 verification while deterministic constraints and
+structured-output validation remain Tier 1 checks. `tier1_only` skips Tier 2; `always_model` runs
+the configured Tier 2 verifier checks for every final response; `cascade` runs them when a configured
+risk pattern matches the request or response, or when the trace-ID-based sample selects the run. Cascade mode
+requires at least one `cascade_risk_patterns` entry or a positive `cascade_sample_rate` from `0.0` to
+`1.0`. Risk patterns use the same bounded regular-expression validation as policy triggers. When
+`mode` is omitted, the existing `enabled` and `persona_compliance` options retain their behavior.
+Tier 2 modes require an injected `Verifier`, except when `persona_compliance` supplies the
+`PersonaVerifier` check. `tier1_only` cannot be combined with either legacy Tier 2 enable flag.
 
 For plain-language agent creation, see the [custom persona builder guide](PERSONA_BUILDER.md). It
 uses the configured provider to draft a role, goals, tone, communication style, boundaries, and
