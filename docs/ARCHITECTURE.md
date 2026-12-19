@@ -434,20 +434,26 @@ application knowledge remain host responsibilities.
 
 ### Execution recovery
 
-`Runtime.run()` creates transient execution state and returns an `ExecutionResult`. Approval can
-pause a live run, and ADRs 0100, 0108, and 0109 describe replay of retained SSE events. Neither
-mechanism stores enough execution state to resume work on another worker.
+`Runtime.run()` creates transient execution state and returns an `ExecutionResult`. Approval callbacks
+still belong to the host and may pause a live run. ADRs 0100, 0108, and 0109 cover replay of retained
+SSE events; stream replay does not resume agent work on another worker.
 
-An optional `ExecutionManager` and `CheckpointStore` should track execution ID and status, completed
-steps, pause reason, pending approval, validated tool results or references, configuration
-identity, and recovery metadata. Keep this store separate from `SessionStore` and the stream journal:
-their data lifetimes and recovery semantics differ. Validate checkpoint versions and configuration
-identity on resume. Persist no provider credentials or private chain-of-thought.
+Optional `ExecutionManager` and `CheckpointStore` contracts in `src/gabby/execution.py` persist
+execution status, progress, pause decisions, completed steps, bounded tool results or references,
+configuration identity, and recovery metadata. `SQLiteCheckpointStore` is the local reference
+adapter in `src/gabby/execution_sqlite.py`; host adapters can implement the same compare-and-swap
+protocol. Checkpoints are separate from `SessionStore` and the stream journal because their data
+lifecycle and recovery semantics differ. A resume checks the stored configuration version and
+requires an explicit approval or escalation resolution before continuing. Store task references or
+sanitized labels rather than raw prompts, and do not persist provider credentials or private
+intermediate reasoning.
 
-Exactly-once execution of an external side effect cannot be guaranteed by checkpoint storage alone.
-Tools that may be replayed need an idempotency key or a reconciliation operation; otherwise recovery
-must stop for explicit review instead of repeating the side effect. A SQLite adapter should use
-versioned schemas, bounded records, transactions, and concurrency tests.
+Before a side-effecting step, the host durably claims it with a stable idempotency key. If a worker
+stops before recording the result, the next worker cannot claim that step again until the host
+reconciles the external outcome. The host may then record the completed result or authorize replay
+with the same idempotency key when the downstream operation supports deduplication. A checkpoint
+store alone cannot guarantee exactly-once effects. These contracts coordinate lifecycle and recovery;
+they do not turn `Agent.run()` into a persistent worker or automatically resume a model/tool loop.
 
 ### Multi-agent state
 
