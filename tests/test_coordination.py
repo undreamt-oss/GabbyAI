@@ -526,7 +526,9 @@ async def test_coordinator_rejects_invalid_inputs_and_context_duplicates(tmp_pat
         await coordinator.create_task(objective_ref="x", state_schema=[])  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="initial_state"):
         await coordinator.create_task(
-            objective_ref="x", state_schema={}, initial_state=[]  # type: ignore[arg-type]
+            objective_ref="x",
+            state_schema={},
+            initial_state=[],  # type: ignore[arg-type]
         )
 
     with pytest.raises(CoordinationNotFoundError):
@@ -579,29 +581,36 @@ async def test_coordinator_rejects_invalid_inputs_and_context_duplicates(tmp_pat
     )
     with pytest.raises(CoordinationError, match="unique"):
         await coordinator.context_for_agent(
-            task.task_id, "agent", session_context=(item,), task_context=(
+            task.task_id,
+            "agent",
+            session_context=(item,),
+            task_context=(
                 ScopedContextItem(
                     item=item.item,
                     scope="task",
                     share_with=("agent",),
                 ),
-            )
+            ),
         )
     with pytest.raises(TypeError, match="sequence"):
         await coordinator.context_for_agent(task.task_id, "agent", session_context="bad")  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="different scope"):
-        await coordinator.context_for_agent(task.task_id, "agent", session_context=(
-            ScopedContextItem(
-                item=ContextItem(
-                    item_id="wrong-scope",
-                    layer="pinned_fact",
-                    content="wrong",
-                    source="test",
+        await coordinator.context_for_agent(
+            task.task_id,
+            "agent",
+            session_context=(
+                ScopedContextItem(
+                    item=ContextItem(
+                        item_id="wrong-scope",
+                        layer="pinned_fact",
+                        content="wrong",
+                        source="test",
+                    ),
+                    scope="task",
+                    share_with=("agent",),
                 ),
-                scope="task",
-                share_with=("agent",),
             ),
-        ))
+        )
     with pytest.raises(CoordinationAuthorizationError, match="not assigned"):
         await coordinator.context_for_agent(task.task_id, "unassigned")
     many_items = tuple(
@@ -618,9 +627,7 @@ async def test_coordinator_rejects_invalid_inputs_and_context_duplicates(tmp_pat
         for index in range(1_001)
     )
     with pytest.raises(CoordinationError, match="exceeds"):
-        await coordinator.context_for_agent(
-            task.task_id, "agent", session_context=many_items
-        )
+        await coordinator.context_for_agent(task.task_id, "agent", session_context=many_items)
 
 
 @pytest.mark.asyncio
