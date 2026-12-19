@@ -421,12 +421,16 @@ Nothing in `Agent.run()` depends on session storage. The host decides which sess
 append a turn, how to pass selected context to a run, and how long to retain a record. Identity,
 access control, application knowledge, and retention remain host responsibilities.
 
-Context assembly remains separate from persistence. A context assembly component can choose from
-explicitly supplied history, pinned information, structured state, task progress, and on-demand
-retrieval. Its output should include source provenance, trust level, selected version, and a bounded
-token/byte estimate. Apply history windows and priority rules before serializing into the existing
-bounded run request. This is context selection, not an autonomous memory service; do not add a
-required vector database or move ownership of host knowledge into Gabby.
+Context assembly remains separate from persistence. `ContextAssembler` and `ContextManager` in
+`src/gabby/context.py` accept explicitly selected history, pinned facts, structured state, session
+summaries, task progress, retrieval results, and tool results. The manager applies a deterministic
+recent-history window, layer priorities, keyed conflict resolution, and a configurable token
+estimate and byte limit. The resulting `ContextSnapshot` carries a content-derived version,
+source/version/trust provenance, omissions, and conflict outcomes; its serializer produces the
+bounded envelope used with the existing run request. `as_dict()` deliberately omits context content
+for safe reporting. `recent_session_history()` maps only the configured newest turns from an
+explicitly selected `SessionRecord` and marks stored text as untrusted. Retrieval, identity, and
+application knowledge remain host responsibilities.
 
 ### Execution recovery
 

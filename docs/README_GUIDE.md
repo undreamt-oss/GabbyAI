@@ -1053,6 +1053,67 @@ database file, backup, access control, and retention policy. Loading a session d
 automatically add its contents to a model request; select and pass only the context needed for each
 stateless run.
 
+### Context assembly
+
+`ContextManager` selects and serializes context that the host has already chosen. It does not read a
+session store or retrieve application data. Provide context as `ContextItem` values with a layer,
+source, trust label, and optional source version. Supported layers cover task progress, pinned facts,
+structured state, session summaries, recent history, retrieved historical information, and previous
+tool results. `ContextManager.recent_session_history(session)` converts only the manager's configured
+newest turns from a `SessionRecord` into `untrusted` history items tagged with the session version.
+Trust labels include `trusted`, `host_provided`, `retrieved`, `tool_output`, `model_generated`, and
+`untrusted`; they record how the host classified an item and do not change runtime authorization.
+
+```python
+from gabby import ContextItem, ContextManager
+
+context_snapshot = ContextManager(token_budget=2_000, history_window=12).assemble(
+    [
+        ContextItem(
+            item_id="task-progress",
+            layer="task_progress",
+            content="Confirm whether the order shipped.",
+            source="host:task",
+            trust_level="trusted",
+        ),
+        ContextItem(
+            item_id="session-state",
+            layer="structured_state",
+            content={"order_id": "A-1042", "region": "west"},
+            source="session:current",
+            source_version="7",
+        ),
+        ContextItem(
+            item_id="shipping-policy",
+            layer="historical",
+            content="Orders ship within two business days.",
+            source="shipping-policy.md",
+            trust_level="retrieved",
+            conflict_key="shipping_window",
+        ),
+    ]
+)
+result = await agent.arun(
+    "Check the shipment status.",
+    context={"assembled_context": context_snapshot.serialize()},
+)
+```
+
+The manager trims recent history by `created_at`, then selects higher-priority layers first under
+the token and byte limits. Default layer order is task progress, pinned facts, structured state,
+session summaries, recent history, tool results, then historical retrieval; `priority` can override
+that order per item. Items are limited to 64 KiB, snapshots to 1 MiB, and an assembly to 1,000
+items. Its default token estimate is based on serialized UTF-8 size; pass a model-specific
+`token_estimator` when a more accurate count is available. `required=True` keeps an item through
+history trimming and priority selection; assembly raises `ContextBudgetError` if it cannot fit.
+Items with the same `conflict_key` are resolved by effective priority; required items win over
+optional conflicting values. Conflicting required values and equal-priority conflicts among
+optional items are rejected. `conflict_policy="reject"` rejects any differing values for the key.
+The snapshot includes a content-derived version, selected source/version/trust metadata, and omission
+reasons. `snapshot.as_dict()` excludes context text, while `snapshot.serialize()` returns the
+execution-ready JSON envelope. The host remains responsible for choosing and authorizing each
+source before assembly, including the session record passed to `recent_session_history()`.
+
 `gabby evaluate` runs a bounded JSON Lines regression dataset sequentially against the configured
 agent. Each case is a fresh stateless request with its own `context` and `memory`. Use `--repeat N`
 to run the full dataset up to 100 times per case; it defaults to one. The report includes the
