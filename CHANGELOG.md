@@ -14,6 +14,9 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 
 **Changes since the `v0.1.0b5` tag**
 
+- Added optional multi-agent task coordination with explicitly scoped context, schema-validated shared
+  state, dependency-gated execution, and a SQLite store. Agent selection, authorization, and
+  orchestration remain host responsibilities.
 - Aligned the hosted Compose and Kubernetes model credential with the example agent's
   `MODEL_API_KEY` setting and added a contract check to prevent the examples drifting apart.
 - Added a single-agent Lambda smoke deployment with IAM-protected HTTPS, a separate Gabby token

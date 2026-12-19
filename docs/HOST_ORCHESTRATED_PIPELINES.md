@@ -164,6 +164,12 @@ reference code bounds handoffs and retrieval time, validates triage output again
 endpoints, skips unauthorized workers, runs retrieval alongside independent analyst work, reuses
 compatible successful checkpoints, and streams only the final synthesis stage.
 
+Hosts that need a reusable task-state contract can use `MultiAgentCoordinator` for explicit
+recipient-scoped context, versioned shared fields, and dependency records. This example keeps its
+own `PipelineCheckpointStore` because its checkpoints include tenant, request, and workflow-specific
+validation. The coordinator does not replace host identity checks, orchestration, or tenant-specific
+checkpoint policy; see the [multi-agent coordination guide](README_GUIDE.md#multi-agent-context-and-shared-task-state).
+
 It is an integration example rather than a complete production application: it does not provide a
 database, identity provider, secret manager, deployment manifests, distributed lease, workflow-wide
 cost ledger, or finance data tool. `AgentTool` composition remains available when the desired control
