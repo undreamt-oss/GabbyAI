@@ -104,6 +104,8 @@ policies:
 
 verification:
   mode: cascade
+  detect_pii: true
+  detect_secrets: true
   cascade_sample_rate: 0.05
   cascade_risk_patterns:
     - id: suspected-compromise
@@ -131,6 +133,14 @@ requires at least one `cascade_risk_patterns` entry or a positive `cascade_sampl
 `mode` is omitted, the existing `enabled` and `persona_compliance` options retain their behavior.
 Tier 2 modes require an injected `Verifier`, except when `persona_compliance` supplies the
 `PersonaVerifier` check. `tier1_only` cannot be combined with either legacy Tier 2 enable flag.
+
+Tier 1 can also reject recognizable sensitive values in final responses. Set
+`verification.detect_pii: true` to check for email addresses and phone numbers, and
+`verification.detect_secrets: true` to check for common API-token and JWT patterns. These checks
+are independent of the Tier 2 mode. The default payload filter redacts matching values before
+verification; when a configured check sees a redaction marker, it rejects the response and reports
+only the matching category. Detection is heuristic and does not replace data classification or
+host-side secret controls.
 
 For plain-language agent creation, see the [custom persona builder guide](PERSONA_BUILDER.md). It
 uses the configured provider to draft a role, goals, tone, communication style, boundaries, and

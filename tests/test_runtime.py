@@ -384,6 +384,24 @@ async def test_persona_constraint_failure_never_streams_rejected_output() -> Non
 
 
 @pytest.mark.asyncio
+async def test_sensitive_data_failure_never_streams_redacted_output() -> None:
+    secret = "sk-abcdefghijklmnopqrstuvwxyz1234"
+    agent = make_agent(
+        StreamingFakeModel([ModelResponse(content=f"Contact person@example.com; token {secret}")]),
+        verification={"detect_pii": True, "detect_secrets": True},
+    )
+    events = []
+
+    with pytest.raises(AgentRuntimeError, match="Sensitive data verification") as exc_info:
+        async for event in agent.astream("Answer"):
+            events.append(event)
+
+    assert not [event for event in events if event.type == "text_delta"]
+    assert secret not in str(exc_info.value)
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
 async def test_structured_stream_withholds_unvalidated_text_and_emits_validated_result() -> None:
     schema = {"type": "object", "required": ["answer"]}
     model = StreamingFakeModel([ModelResponse(content='{"answer":42}')])

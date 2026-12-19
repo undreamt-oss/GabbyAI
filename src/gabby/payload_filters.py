@@ -22,13 +22,8 @@ from collections.abc import Awaitable, Mapping, Sequence
 from typing import Any, Protocol
 
 from .models import ModelResponse
+from .sensitive_data import EMAIL_PATTERN, PHONE_PATTERN, SECRET_PATTERNS
 
-_SECRET_PATTERNS = (
-    re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
-)
-_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d .()-]{8,}\d)(?!\w)")
 _INJECTION = re.compile(
     r"\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:previous|prior|above)\s+"
     r"(?:instructions|rules|policies)\b|\b(?:reveal|print|expose)\s+(?:the\s+)?"
@@ -82,9 +77,9 @@ def _transform_strings(value: Any, transform: Any) -> Any:
 
 def redact_sensitive_text(value: str) -> str:
     """Redact common email, phone, cloud-key, and token patterns from model payload text."""
-    value = _EMAIL.sub("[REDACTED_EMAIL]", value)
-    value = _PHONE.sub("[REDACTED_PHONE]", value)
-    for pattern in _SECRET_PATTERNS:
+    value = EMAIL_PATTERN.sub("[REDACTED_EMAIL]", value)
+    value = PHONE_PATTERN.sub("[REDACTED_PHONE]", value)
+    for pattern in SECRET_PATTERNS:
         value = pattern.sub("[REDACTED_SECRET]", value)
     return value
 

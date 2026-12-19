@@ -24,6 +24,7 @@ from gabby.verification import (
     VerificationResult,
     tier2_selection_reason,
     validate_persona_constraints,
+    validate_sensitive_data,
 )
 
 
@@ -109,6 +110,30 @@ def test_persona_constraints_accept_matching_output() -> None:
     )
 
     assert result.passed
+
+
+@pytest.mark.parametrize(
+    ("output", "detect_pii", "detect_secrets", "expected"),
+    [
+        ("Contact person@example.com", True, False, ["pii_email"]),
+        ("Call +1 (415) 555-0199", True, False, ["pii_phone"]),
+        ("Token sk-abcdefghijklmnopqrstuvwxyz1234", False, True, ["secret"]),
+        ("[REDACTED_EMAIL] and [REDACTED_SECRET]", True, True, ["pii_email", "secret"]),
+        ("Contact person@example.com", False, True, []),
+        ("No sensitive values", True, True, []),
+    ],
+)
+def test_sensitive_data_verification_reports_categories_without_values(
+    output: str, detect_pii: bool, detect_secrets: bool, expected: list[str]
+) -> None:
+    result = validate_sensitive_data(
+        output=output, detect_pii=detect_pii, detect_secrets=detect_secrets
+    )
+
+    violations = cast(list[dict[str, str]], result.details["violations"])
+    assert [item["id"] for item in violations] == expected
+    assert result.passed is (not expected)
+    assert output not in str(result.details)
 
 
 def test_tier2_selection_modes_preserve_legacy_flags_and_report_selection() -> None:
