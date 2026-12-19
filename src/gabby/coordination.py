@@ -251,9 +251,7 @@ class MultiAgentCoordinator:
         if any(dependency not in known_agents for dependency in dependencies):
             raise CoordinationDependencyError("agent dependencies must name assigned participants")
         failed_dependencies = {
-            agent.agent_id
-            for agent in current.agents
-            if agent.status in ("failed", "blocked")
+            agent.agent_id for agent in current.agents if agent.status in ("failed", "blocked")
         } & set(dependencies)
         if failed_dependencies:
             failed_ids = ", ".join(sorted(failed_dependencies))
