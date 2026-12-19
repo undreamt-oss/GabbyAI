@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from gabby.verification import VerificationResult
+from gabby.verification import VerificationResult, validate_persona_constraints
 
 
 @pytest.mark.parametrize(
@@ -66,3 +66,42 @@ def test_verification_result_snapshots_and_serializes_details() -> None:
         "details": {"checks": ["schema", "policy"]},
         "evidence": ["tests/test_contract.py"],
     }
+
+
+def test_persona_constraints_report_stable_ids_without_output_text() -> None:
+    result = validate_persona_constraints(
+        output="Password: secret. Extra response words.",
+        persona={
+            "constraints": {
+                "forbidden_patterns": [
+                    {
+                        "id": "no-passwords",
+                        "pattern": r"(?i)password\s*:",
+                        "severity": "critical",
+                        "disposition": "blocking",
+                    }
+                ],
+                "required_markers": ["Reference:"],
+                "max_words": 2,
+            }
+        },
+    )
+
+    assert not result.passed
+    assert result.method == "persona_constraints"
+    violations = result.details["violations"]
+    assert [item["id"] for item in violations] == [  # type: ignore[index]
+        "no-passwords",
+        "required_marker_0",
+        "max_words",
+    ]
+    assert "secret" not in str(result.details)
+
+
+def test_persona_constraints_accept_matching_output() -> None:
+    result = validate_persona_constraints(
+        output="Reference: KB-12",
+        persona={"constraints": {"required_markers": ["Reference:"], "max_words": 2}},
+    )
+
+    assert result.passed

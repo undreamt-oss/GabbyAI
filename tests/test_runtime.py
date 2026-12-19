@@ -120,6 +120,110 @@ async def test_structured_output_is_prompted_validated_and_returned_as_data() ->
 
 
 @pytest.mark.asyncio
+async def test_persona_constraints_reject_output_before_returning_it() -> None:
+    definition = AgentDefinition(
+        name="constraint-agent",
+        model={"provider": "fake", "model": "test-model"},
+        persona={
+            "version": 1,
+            "guidance": {"role": "Support assistant"},
+            "constraints": {
+                "forbidden_patterns": [
+                    {"id": "no-secret", "pattern": r"secret-[0-9]+", "severity": "critical"}
+                ]
+            },
+        },
+        policies={"max_steps": 2, "timeout_seconds": 2, "require_sandbox": False},
+    )
+    agent = Agent(definition, model=FakeModel([ModelResponse(content="Here is secret-123")]))
+
+    with pytest.raises(AgentRuntimeError, match="Persona constraints"):
+        await agent.arun("Answer safely")
+
+
+@pytest.mark.asyncio
+async def test_persona_constraints_allow_one_configured_repair() -> None:
+    definition = AgentDefinition(
+        name="repair-agent",
+        model={"provider": "fake", "model": "test-model"},
+        persona={
+            "version": 1,
+            "repair_attempts": 1,
+            "guidance": {},
+            "constraints": {
+                "forbidden_patterns": [
+                    {
+                        "id": "avoid-internal",
+                        "pattern": "internal",
+                        "disposition": "repairable",
+                    }
+                ]
+            },
+        },
+        policies={"max_steps": 2, "timeout_seconds": 2, "require_sandbox": False},
+    )
+    model = FakeModel(
+        [ModelResponse(content="internal details"), ModelResponse(content="I cannot share that.")]
+    )
+    agent = Agent(definition, model=model)
+
+    result = await agent.arun("Explain the issue")
+
+    assert result.output == "I cannot share that."
+    assert len(model.calls) == 2
+    assert any(event.kind == "persona_repair" for event in result.trace.events)
+    assert any(
+        event.kind == "persona_constraints" and event.details["passed"]
+        for event in result.trace.events
+    )
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_versioned_persona_guidance_is_compiled_into_immutable_prompt() -> None:
+    guidance = {"role": "Support assistant", "responsibilities": ["Answer accurately"]}
+    definition = AgentDefinition(
+        name="guidance-agent",
+        model={"provider": "fake", "model": "test-model"},
+        persona={"version": 1, "guidance": guidance, "constraints": {}},
+        policies={"max_steps": 2, "timeout_seconds": 2, "require_sandbox": False},
+    )
+    agent = Agent(definition, model=FakeModel([ModelResponse(content="Done")]))
+    guidance["role"] = "Changed after construction"
+
+    result = await agent.arun("Say hello")
+
+    assert "Role: Support assistant" in agent.definition.persona_prompt
+    assert "Answer accurately" in agent.definition.persona_prompt
+    assert "Changed after construction" not in agent.definition.persona_prompt
+    assert result.output == "Done"
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_persona_constraint_failure_never_streams_rejected_output() -> None:
+    definition = AgentDefinition(
+        name="constraint-agent",
+        model={"provider": "fake", "model": "test-model"},
+        persona={
+            "version": 1,
+            "guidance": {},
+            "constraints": {"forbidden_patterns": [{"id": "block", "pattern": "blocked"}]},
+        },
+        policies={"max_steps": 2, "timeout_seconds": 2, "require_sandbox": False},
+    )
+    agent = Agent(definition, model=StreamingFakeModel([ModelResponse(content="blocked text")]))
+    events = []
+
+    with pytest.raises(AgentRuntimeError, match="Persona constraints"):
+        async for event in agent.astream("Answer"):
+            events.append(event)
+
+    assert not [event for event in events if event.type == "text_delta"]
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
 async def test_structured_stream_withholds_unvalidated_text_and_emits_validated_result() -> None:
     schema = {"type": "object", "required": ["answer"]}
     model = StreamingFakeModel([ModelResponse(content='{"answer":42}')])

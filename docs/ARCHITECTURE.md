@@ -62,15 +62,18 @@ The definition resolver validates YAML and programmatic `AgentDefinition` values
 
 Persistent, versioned configuration: name, model reference, environment reference, skill references, tool grants, knowledge sources, instructions, policies, and verification configuration. It contains no live conversation state or credentials. Gabby rejects configured model API keys and credential-bearing headers for both YAML and in-memory definitions; secret values come from environment lookup or a provider injected by the host. See [ADR 0017](architecture/adr/0017-provider-credentials-outside-agent-config.md).
 
-An optional structured `persona` mapping contains `role`, `tone`, `communication_style`,
-`escalation_rules`, and `forbidden_behaviors`. Resolution validates and freezes these values, then
-compiles them to an immutable prompt section. Persona instructions define the configured response
-profile in model context; they do not grant capabilities. Optional post-generation persona checking uses the injected `PersonaVerifier`
-when `verification.persona_compliance` is enabled; a missing verifier, verifier error, malformed
-result, timeout, or failed result rejects the run. The runtime buffers output until this check passes,
-including for SSE, so rejected content is not emitted as response text. The verifier enforces its
-configured acceptance check on returned output; its coverage depends on the checks implemented by
-the host.
+An optional structured `persona` mapping supports the existing flat guidance fields and a versioned
+two-layer form. In version 1, `guidance` contains model-directed role, responsibilities, tone,
+communication style, response structure, greeting, and domain instructions. `constraints` contains
+machine-checkable forbidden regular expressions, required response markers, and a maximum word
+count. Each forbidden pattern has a stable ID, severity (`low`, `medium`, `high`, or `critical`),
+and disposition (`repairable` or `blocking`). The runtime evaluates constraints locally before
+returning output. Repairable violations can receive at most one configured repair attempt; blocking
+violations fail closed. Rejected output is buffered and is never emitted through SSE. Both legacy
+and versioned persona configuration are frozen at agent construction. Persona guidance does not
+grant capabilities. Optional `PersonaVerifier` checks remain conditional on
+`verification.persona_compliance`; the injected verifier's coverage is separate from deterministic
+constraint enforcement.
 
 An optional `output_schema` sets a machine-readable final-response contract. The runtime prompts
 provider-neutrally, parses strict JSON, validates it locally, and returns the parsed value as result

@@ -57,6 +57,27 @@ persona:
   forbidden_behaviors:
     - Never request a full payment card number.
 
+# Versioned personas can separate model guidance from locally enforced constraints:
+# persona:
+#   version: 1
+#   repair_attempts: 1
+#   guidance:
+#     role: Customer support assistant
+#     responsibilities: [Answer account questions accurately]
+#     tone: Calm and respectful
+#     communication_style: Use plain language.
+#     response_structure: [State the answer, then give the next step]
+#     greeting: Hello. How can I help?
+#     domain_instructions: [Do not claim an account change without tool confirmation]
+#   constraints:
+#     forbidden_patterns:
+#       - id: no-card-number
+#         pattern: "\\b\\d{13,19}\\b"
+#         severity: critical
+#         disposition: blocking
+#     required_markers: []
+#     max_words: 300
+
 skills:
   - debugging
 

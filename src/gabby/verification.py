@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
@@ -65,6 +66,55 @@ class VerificationResult:
             "details": dict(self.details),
             "evidence": list(self.evidence),
         }
+
+
+def validate_persona_constraints(
+    *, output: str, persona: Mapping[str, object]
+) -> VerificationResult:
+    """Apply the versioned persona's deterministic constraints without model judgment."""
+    if not isinstance(output, str):
+        raise TypeError("output must be a string")
+    constraints = persona.get("constraints", {})
+    if not isinstance(constraints, Mapping):
+        raise TypeError("persona.constraints must be a mapping")
+    violations: list[dict[str, str]] = []
+    patterns = constraints.get("forbidden_patterns", [])
+    if not isinstance(patterns, (list, tuple)):
+        raise TypeError("persona.constraints.forbidden_patterns must be a sequence")
+    for constraint in patterns:
+        if not isinstance(constraint, Mapping):
+            raise TypeError("persona forbidden pattern must be a mapping")
+        pattern = constraint.get("pattern")
+        identifier = constraint.get("id")
+        if not isinstance(pattern, str) or not isinstance(identifier, str):
+            raise TypeError("persona forbidden pattern requires id and pattern strings")
+        if re.search(pattern, output):
+            violations.append(
+                {
+                    "id": identifier,
+                    "severity": str(constraint.get("severity", "high")),
+                    "disposition": str(constraint.get("disposition", "blocking")),
+                }
+            )
+    markers = constraints.get("required_markers", [])
+    if not isinstance(markers, (list, tuple)) or any(not isinstance(item, str) for item in markers):
+        raise TypeError("persona.constraints.required_markers must be a sequence of strings")
+    for index, marker in enumerate(markers):
+        if marker not in output:
+            violations.append(
+                {"id": f"required_marker_{index}", "severity": "high", "disposition": "blocking"}
+            )
+    max_words = constraints.get("max_words")
+    if max_words is not None:
+        if isinstance(max_words, bool) or not isinstance(max_words, int) or max_words < 1:
+            raise TypeError("persona.constraints.max_words must be a positive integer")
+        if len(output.split()) > max_words:
+            violations.append({"id": "max_words", "severity": "high", "disposition": "blocking"})
+    return VerificationResult(
+        passed=not violations,
+        method="persona_constraints",
+        details={"violations": violations},
+    )
 
 
 class Verifier(Protocol):
