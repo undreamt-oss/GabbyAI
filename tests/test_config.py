@@ -72,6 +72,41 @@ def test_load_agent_accepts_structured_persona_fields(tmp_path: Path) -> None:
     assert definition.persona["forbidden_behaviors"] == ["Never request a full card number"]
 
 
+def test_validate_agent_accepts_bounded_escalation_triggers() -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai", "model": "small"},
+        policies={
+            "escalation_triggers": [
+                {"id": "compromise", "pattern": "(?i)account compromise", "action": "block"},
+                {
+                    "id": "sensitive-send",
+                    "pattern": "(?i)sensitive report",
+                    "action": "require_approval",
+                    "tools": ["send_report"],
+                },
+            ]
+        },
+    )
+
+    validate_agent_definition(definition)
+
+
+def test_validate_agent_rejects_unscoped_escalation_approval() -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai", "model": "small"},
+        policies={
+            "escalation_triggers": [
+                {"id": "sensitive", "pattern": "sensitive", "action": "require_approval"}
+            ]
+        },
+    )
+
+    with pytest.raises(ConfigError, match="requires at least one tool"):
+        validate_agent_definition(definition)
+
+
 def test_load_agent_accepts_versioned_persona_guidance_and_constraints(tmp_path: Path) -> None:
     source = tmp_path / "agent.yaml"
     source.write_text(

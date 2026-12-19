@@ -768,6 +768,116 @@ async def test_sync_tool_handler_runs_without_blocking_async_model_contract() ->
         event.kind == "tool_call" and event.details["name"] == "echo"
         for event in result.trace.events
     )
+    assert any(
+        event.kind == "policy_decision"
+        and event.details["tool"] == "echo"
+        and event.details["decision"] == "allowed"
+        for event in result.trace.events
+    )
+    assert len(result.trace.metadata["configuration_snapshot_sha256"]) == 64
+    assert any(
+        event.kind == "model_request_snapshot"
+        and len(event.details["sha256"]) == 64
+        and "messages" not in event.details
+        for event in result.trace.events
+    )
+
+
+@pytest.mark.asyncio
+async def test_blocking_escalation_trigger_stops_before_model_generation() -> None:
+    model = FakeModel([])
+    agent = make_agent(
+        model,
+        policies={
+            "escalation_triggers": [
+                {
+                    "id": "account-compromise",
+                    "pattern": "(?i)account compromise",
+                    "action": "block",
+                }
+            ]
+        },
+    )
+
+    with pytest.raises(AgentRuntimeError, match="escalation trigger"):
+        await agent.arun("I suspect account compromise")
+
+    assert model.calls == []
+
+
+@pytest.mark.asyncio
+async def test_escalation_trigger_requires_approval_before_protected_tool() -> None:
+    executed = False
+    approval_requests: list[ApprovalRequest] = []
+
+    class Approver:
+        async def approve(self, request: ApprovalRequest) -> ApprovalDecision:
+            approval_requests.append(request)
+            return ApprovalDecision(approved=True)
+
+    def send_report(destination: str) -> dict[str, str]:
+        nonlocal executed
+        executed = True
+        return {"destination": destination}
+
+    registry = ToolRegistry()
+    registry.register(
+        Tool(
+            name="send_report",
+            description="Send a report.",
+            output_schema=_ANY_JSON_SCHEMA,
+            parameters={
+                "type": "object",
+                "properties": {"destination": {"type": "string"}},
+                "required": ["destination"],
+                "additionalProperties": False,
+            },
+            handler=send_report,
+        )
+    )
+    model = FakeModel(
+        [
+            ModelResponse(
+                tool_calls=[
+                    {
+                        "id": "call-report",
+                        "type": "function",
+                        "function": {
+                            "name": "send_report",
+                            "arguments": '{"destination":"ops@example.test"}',
+                        },
+                    }
+                ]
+            ),
+            ModelResponse(content="Report sent."),
+        ]
+    )
+    agent = make_agent(
+        model,
+        tools=registry,
+        declared_tools=["send_report"],
+        approval_handler=Approver(),
+        policies={
+            "allowed_tools": ["send_report"],
+            "escalation_triggers": [
+                {
+                    "id": "sensitive-report",
+                    "pattern": "(?i)sensitive report",
+                    "action": "require_approval",
+                    "tools": ["send_report"],
+                }
+            ],
+        },
+    )
+
+    result = await agent.arun("Send a sensitive report")
+
+    assert executed
+    assert len(approval_requests) == 1
+    assert any(
+        event.kind == "approval" and event.details["escalation_trigger_ids"] == ["sensitive-report"]
+        for event in result.trace.events
+    )
 
 
 @pytest.mark.asyncio
