@@ -20,7 +20,11 @@ from typing import Any, cast
 
 import pytest
 
-from gabby.verification import VerificationResult, validate_persona_constraints
+from gabby.verification import (
+    VerificationResult,
+    tier2_selection_reason,
+    validate_persona_constraints,
+)
 
 
 @pytest.mark.parametrize(
@@ -105,3 +109,72 @@ def test_persona_constraints_accept_matching_output() -> None:
     )
 
     assert result.passed
+
+
+def test_tier2_selection_modes_preserve_legacy_flags_and_report_selection() -> None:
+    assert (
+        tier2_selection_reason(
+            verification={"enabled": True},
+            input_text="request",
+            output="answer",
+            trace_id="trace-1",
+        )
+        == "legacy_enabled"
+    )
+    assert (
+        tier2_selection_reason(
+            verification={"persona_compliance": True},
+            input_text="request",
+            output="answer",
+            trace_id="trace-1",
+        )
+        == "legacy_persona_compliance"
+    )
+    assert (
+        tier2_selection_reason(
+            verification={"mode": "tier1_only"},
+            input_text="request",
+            output="answer",
+            trace_id="trace-1",
+        )
+        is None
+    )
+    assert (
+        tier2_selection_reason(
+            verification={"mode": "always_model"},
+            input_text="request",
+            output="answer",
+            trace_id="trace-1",
+        )
+        == "always_model"
+    )
+
+
+def test_cascade_selection_matches_request_response_or_stable_sample() -> None:
+    config = {
+        "mode": "cascade",
+        "cascade_risk_patterns": [{"id": "high-risk", "pattern": "sensitive"}],
+        "cascade_sample_rate": 0.5,
+    }
+    request_reason = tier2_selection_reason(
+        verification=config,
+        input_text="sensitive request",
+        output="answer",
+        trace_id="trace-1",
+    )
+    response_reason = tier2_selection_reason(
+        verification=config,
+        input_text="request",
+        output="sensitive response",
+        trace_id="trace-1",
+    )
+    sampled_reason = tier2_selection_reason(
+        verification={"mode": "cascade", "cascade_sample_rate": 1.0},
+        input_text="request",
+        output="answer",
+        trace_id="trace-1",
+    )
+
+    assert request_reason == "risk:high-risk"
+    assert response_reason == "risk:high-risk"
+    assert sampled_reason == "sample"

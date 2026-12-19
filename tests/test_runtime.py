@@ -47,6 +47,7 @@ from gabby.runtime import (
 )
 from gabby.skill_trust import SkillRevokedError
 from gabby.tools import Tool, ToolContext, ToolError, ToolErrorCode, ToolRegistry
+from gabby.verification import VerificationResult
 
 _ANY_JSON_SCHEMA = {"type": ["object", "array", "string", "number", "boolean", "null"]}
 
@@ -73,9 +74,30 @@ class StreamingFakeModel(FakeModel):
             yield ModelStreamDelta(content_delta=response.content)
 
 
+class PassingVerifier:
+    """Record Tier 2 calls and return a passing result."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    async def verify(self, *, request: RunRequest, output: str, trace: Any) -> VerificationResult:
+        self.calls.append((request.input, output))
+        return VerificationResult(passed=True, method="fixture")
+
+
+class RejectingVerifier(PassingVerifier):
+    """Reject a generated response after recording the verification call."""
+
+    async def verify(self, *, request: RunRequest, output: str, trace: Any) -> VerificationResult:
+        self.calls.append((request.input, output))
+        return VerificationResult(passed=False, method="fixture")
+
+
 def make_agent(
     model: ModelProvider,
     *,
+    verifier: Any | None = None,
+    verification: dict[str, Any] | None = None,
     tools: ToolRegistry | None = None,
     policies: dict[str, Any] | None = None,
     declared_tools: list[str] | None = None,
@@ -89,10 +111,17 @@ def make_agent(
         name="test-agent",
         model={"provider": "fake", "model": "test-model"},
         policies=effective_policies,
+        verification=verification or {},
         tools=declared_tools or [],
         output_schema=output_schema,
     )
-    return Agent(definition, model=model, tools=tools, approval_handler=approval_handler)
+    return Agent(
+        definition,
+        model=model,
+        tools=tools,
+        verifier=verifier,
+        approval_handler=approval_handler,
+    )
 
 
 @pytest.mark.asyncio
@@ -176,6 +205,137 @@ async def test_persona_constraints_allow_one_configured_repair() -> None:
         event.kind == "persona_constraints" and event.details["passed"]
         for event in result.trace.events
     )
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_tier1_only_skips_configured_tier2_verifier() -> None:
+    verifier = PassingVerifier()
+    agent = make_agent(
+        FakeModel([ModelResponse(content="A deterministic answer")]),
+        verifier=verifier,
+        verification={"mode": "tier1_only"},
+    )
+
+    result = await agent.arun("Answer")
+
+    assert result.output == "A deterministic answer"
+    assert verifier.calls == []
+    assert not [event for event in result.trace.events if event.kind == "verification"]
+    skipped = next(event for event in result.trace.events if event.kind == "verification_skipped")
+    assert skipped.details["reason"] == "tier1_only"
+    await agent.aclose()
+
+
+def test_model_verification_modes_require_a_verifier() -> None:
+    with pytest.raises(ConfigError, match="Tier 2 verification"):
+        make_agent(
+            FakeModel([ModelResponse(content="A model answer")]),
+            verification={"mode": "always_model"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_always_model_runs_configured_verifier_and_records_selection() -> None:
+    verifier = PassingVerifier()
+    agent = make_agent(
+        FakeModel([ModelResponse(content="A model answer")]),
+        verifier=verifier,
+        verification={"mode": "always_model"},
+    )
+
+    result = await agent.arun("Answer")
+
+    assert verifier.calls == [("Answer", "A model answer")]
+    event = next(event for event in result.trace.events if event.kind == "verification")
+    assert event.details["mode"] == "always_model"
+    assert event.details["selected_by"] == "always_model"
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_tier2_stream_withholds_output_until_verification_passes() -> None:
+    agent = make_agent(
+        StreamingFakeModel([ModelResponse(content="Verified answer")]),
+        verifier=PassingVerifier(),
+        verification={"mode": "always_model"},
+    )
+
+    events = [event async for event in agent.astream("Answer")]
+
+    text_events = [event for event in events if event.type == "text_delta"]
+    assert len(text_events) == 1
+    assert text_events[0].data["text"] == "Verified answer"
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_tier2_stream_does_not_emit_rejected_output() -> None:
+    agent = make_agent(
+        StreamingFakeModel([ModelResponse(content="Rejected answer")]),
+        verifier=RejectingVerifier(),
+        verification={"mode": "always_model"},
+    )
+    events = []
+
+    with pytest.raises(AgentRuntimeError, match="verification did not pass"):
+        async for event in agent.astream("Answer"):
+            events.append(event)
+
+    assert not [event for event in events if event.type == "text_delta"]
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cascade_runs_verifier_for_matching_risk_and_skips_other_requests() -> None:
+    verifier = PassingVerifier()
+    verification = {
+        "mode": "cascade",
+        "cascade_risk_patterns": [{"id": "account-risk", "pattern": "(?i)compromised"}],
+    }
+    risky_agent = make_agent(
+        FakeModel([ModelResponse(content="Review needed")]),
+        verifier=verifier,
+        verification=verification,
+    )
+
+    risky_result = await risky_agent.arun("My account was compromised")
+
+    assert len(verifier.calls) == 1
+    risky_event = next(event for event in risky_result.trace.events if event.kind == "verification")
+    assert risky_event.details["selected_by"] == "risk:account-risk"
+    await risky_agent.aclose()
+
+    safe_verifier = PassingVerifier()
+    safe_agent = make_agent(
+        FakeModel([ModelResponse(content="A normal answer")]),
+        verifier=safe_verifier,
+        verification=verification,
+    )
+    safe_result = await safe_agent.arun("What is the weather?")
+
+    assert safe_verifier.calls == []
+    skipped = next(
+        event for event in safe_result.trace.events if event.kind == "verification_skipped"
+    )
+    assert skipped.details["mode"] == "cascade"
+    await safe_agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cascade_can_select_runs_by_configured_sample_rate() -> None:
+    verifier = PassingVerifier()
+    agent = make_agent(
+        FakeModel([ModelResponse(content="A sampled answer")]),
+        verifier=verifier,
+        verification={"mode": "cascade", "cascade_sample_rate": 1.0},
+    )
+
+    result = await agent.arun("An ordinary request")
+
+    assert len(verifier.calls) == 1
+    event = next(event for event in result.trace.events if event.kind == "verification")
+    assert event.details["selected_by"] == "sample"
     await agent.aclose()
 
 

@@ -95,6 +95,15 @@ class _EscalationTrigger(BaseModel):
     tools: list[StrictStr] = Field(default_factory=list, max_length=64)
 
 
+class _VerificationRiskPattern(BaseModel):
+    """A bounded condition that selects a Tier 2 verifier in cascade mode."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
+    pattern: StrictStr = Field(min_length=1, max_length=256)
+
+
 DEFAULT_MAX_MODEL_REQUEST_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_MODEL_RESPONSE_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_KNOWLEDGE_CONTEXT_BYTES = 1024 * 1024
@@ -970,7 +979,17 @@ def _validate_execution_config(
         ),
     )
     _reject_unknown_fields(
-        verification, "verification", frozenset({"enabled", "persona_compliance"})
+        verification,
+        "verification",
+        frozenset(
+            {
+                "enabled",
+                "persona_compliance",
+                "mode",
+                "cascade_risk_patterns",
+                "cascade_sample_rate",
+            }
+        ),
     )
     for key in ("type", "description"):
         if key in environment and not isinstance(environment[key], str):
@@ -1157,6 +1176,47 @@ def _validate_execution_config(
         verification["persona_compliance"], bool
     ):
         raise ConfigError("verification.persona_compliance must be a boolean")
+    mode = verification.get("mode")
+    if mode is not None and mode not in ("tier1_only", "cascade", "always_model"):
+        raise ConfigError("verification.mode must be 'tier1_only', 'cascade', or 'always_model'")
+    if mode == "tier1_only" and (
+        verification.get("enabled", False) or verification.get("persona_compliance", False)
+    ):
+        raise ConfigError(
+            "verification.mode 'tier1_only' cannot be combined with enabled Tier 2 checks"
+        )
+    risk_patterns = verification.get("cascade_risk_patterns", [])
+    if not isinstance(risk_patterns, list) or len(risk_patterns) > 32:
+        raise ConfigError("verification.cascade_risk_patterns must be a list of at most 32 entries")
+    try:
+        parsed_risk_patterns = [
+            _VerificationRiskPattern.model_validate(item) for item in risk_patterns
+        ]
+    except Exception as exc:
+        raise ConfigError(f"Invalid verification.cascade_risk_patterns: {exc}") from exc
+    if len({item.id for item in parsed_risk_patterns}) != len(parsed_risk_patterns):
+        raise ConfigError("verification.cascade_risk_patterns IDs must be unique")
+    for item in parsed_risk_patterns:
+        _validate_bounded_pattern(
+            item.pattern, f"verification.cascade_risk_patterns[{item.id}].pattern"
+        )
+    sample_rate = verification.get("cascade_sample_rate", 0.0)
+    if (
+        isinstance(sample_rate, bool)
+        or not isinstance(sample_rate, (int, float))
+        or not math.isfinite(sample_rate)
+        or not 0 <= sample_rate <= 1
+    ):
+        raise ConfigError("verification.cascade_sample_rate must be between 0 and 1")
+    if mode == "cascade":
+        if not parsed_risk_patterns and sample_rate == 0:
+            raise ConfigError(
+                "verification.mode 'cascade' requires risk patterns or a positive sample rate"
+            )
+    elif "cascade_risk_patterns" in verification or "cascade_sample_rate" in verification:
+        raise ConfigError(
+            "verification.cascade_risk_patterns and cascade_sample_rate require mode 'cascade'"
+        )
 
 
 def validate_agent_definition(definition: AgentDefinition) -> None:

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Awaitable, Mapping
@@ -115,6 +116,55 @@ def validate_persona_constraints(
         method="persona_constraints",
         details={"violations": violations},
     )
+
+
+def tier2_selection_reason(
+    *,
+    verification: Mapping[str, object],
+    input_text: str,
+    output: str,
+    trace_id: str,
+) -> str | None:
+    """Return why Tier 2 is selected, preserving legacy ``enabled`` behavior.
+
+    Cascade sampling hashes the run trace ID so a selection is stable for that run and can be
+    recorded without exposing request or response content.
+    """
+    mode = verification.get("mode")
+    if mode is None:
+        if verification.get("enabled", False):
+            return "legacy_enabled"
+        if verification.get("persona_compliance", False):
+            return "legacy_persona_compliance"
+        return None
+    if mode == "tier1_only":
+        return None
+    if mode == "always_model":
+        return "always_model"
+    if mode != "cascade":
+        raise ValueError("verification.mode is invalid")
+
+    risk_patterns = verification.get("cascade_risk_patterns", ())
+    if not isinstance(risk_patterns, (list, tuple)):
+        raise TypeError("verification.cascade_risk_patterns must be a sequence")
+    combined_text = f"{input_text}\n{output}"
+    for item in risk_patterns:
+        if not isinstance(item, Mapping):
+            raise TypeError("verification cascade risk pattern must be a mapping")
+        identifier = item.get("id")
+        pattern = item.get("pattern")
+        if not isinstance(identifier, str) or not isinstance(pattern, str):
+            raise TypeError("verification cascade risk pattern requires id and pattern strings")
+        if re.search(pattern, combined_text):
+            return f"risk:{identifier}"
+
+    sample_rate = verification.get("cascade_sample_rate", 0.0)
+    if isinstance(sample_rate, bool) or not isinstance(sample_rate, (int, float)):
+        raise TypeError("verification.cascade_sample_rate must be numeric")
+    if sample_rate <= 0:
+        return None
+    sample_value = int(hashlib.sha256(trace_id.encode("utf-8")).hexdigest()[:8], 16) / 2**32
+    return "sample" if sample_value < sample_rate else None
 
 
 class Verifier(Protocol):
