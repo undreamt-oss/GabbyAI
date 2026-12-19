@@ -246,7 +246,7 @@ def test_required_context_survives_history_window_and_wins_conflict_resolution()
         object(),
         float("nan"),
         {"nested": object()},
-        "x" * 65_537,
+        pytest.param("x" * 65_537, id="oversized-content"),
     ],
 )
 def test_context_item_rejects_non_json_and_oversized_content(content: Any) -> None:
