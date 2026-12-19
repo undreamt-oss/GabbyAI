@@ -372,19 +372,20 @@ around the runtime; applications that do not configure them continue to use the 
 
 ### Persona and output consistency
 
-`AgentDefinition.persona` in `src/gabby/config.py` currently accepts structured guidance fields and
-the resolver freezes them into `ResolvedAgentDefinition`. `Runtime._system_message()` compiles that
-guidance into model instructions. `PersonaVerifier` in `src/gabby/verification.py` can reject a
-completed response, but it is optional and its checks are supplied by the host.
+`AgentDefinition.persona` in `src/gabby/config.py` accepts legacy guidance and a versioned
+two-layer contract. The resolver freezes it into `ResolvedAgentDefinition`, and
+`Runtime._system_message()` compiles guidance into model instructions. The deterministic validator
+in `src/gabby/verification.py` enforces forbidden patterns, required markers, and maximum word count;
+`output_schema` validates structured output. Repair is bounded to one configured attempt, and
+rejected output is buffered. The optional `PersonaVerifier` and general `Verifier` are host supplied.
 
-Keep conversational guidance separate from constraints Gabby can enforce directly. Add a versioned
-persona contract while preserving the current flat YAML fields as guidance. The enforceable portion
-should initially cover constraints with clear local semantics, such as bounded forbidden or
-required patterns, output length, and structured-output validity. Each violation should report a
-stable identifier, severity, and bounded evidence. Natural-language rules remain guidance unless a
-deterministic check is explicitly configured. Verification and repair must have explicit time,
-token, and attempt limits; rejected text must remain buffered and must never be sent to the caller.
-The configured fallback should be safe, traceable, and must not include the rejected response.
+The remaining consistency work is to define selectable Tier 1/Tier 2 verification modes, add
+configurable built-in PII/secret detection with documented coverage and limitations, and specify
+verification and repair budgets and failure behavior. Current configuration has an overall run
+deadline and model-reported aggregate token/cost budgets, but no distinct generation, verification,
+or repair deadline settings. Persona violations currently fail closed when blocking or unresolved;
+there is no configured safe fallback contract. Any extension must keep critical governance failures
+outside the ordinary repair path and must not expose rejected output.
 
 Relevant code and coverage: `config.py`, `persona.py`, `verification.py`, `runtime.py`; see
 `tests/test_config.py`, `tests/test_persona.py`, `tests/test_verification.py`, and
@@ -515,3 +516,149 @@ continuing to omit sensitive payloads by default.
 These additions should extend the existing runtime and adapter boundaries. The host continues to own
 caller identity and application data, while Gabby remains responsible for bounded execution and
 enforcement of configured runtime contracts.
+
+### Architecture-to-code assessment for the continuity objective
+
+This assessment records the current repository state against the architecture objective. It is a
+delivery plan, not a claim that the objective is complete. Existing modules and tests are the starting
+point; follow-up work should extend them instead of adding parallel session, context, checkpoint,
+coordination, or evaluation systems.
+
+#### Current coverage
+
+| Requirement | Current implementation and evidence | Status and remaining work |
+|---|---|---|
+| Stateless runtime and configuration snapshots | `Agent.run()`/`arun()` create request-local execution state in `src/gabby/runtime.py`; `src/gabby/config.py` resolves immutable definitions; runtime traces a configuration digest. `tests/test_agent.py`, `tests/test_runtime.py`, and `tests/test_config.py` cover these contracts. | Implemented foundation. Add model sampling controls and confirm all required execution metadata is captured compatibly. |
+| Two-layer persona | Versioned guidance and constraints in `src/gabby/config.py`; deterministic pattern, marker, and word checks in `src/gabby/verification.py`; output schema checks in runtime; bounded repair and trace events in `src/gabby/runtime.py`. Tests: `test_persona.py`, `test_verification.py`, `test_runtime.py`, `test_config.py`. | Partially implemented. Missing named `tier1_only`, `cascade`, and `always_model` modes; built-in PII/secret checks; per-stage verification/repair budgets; configured fallback and fail-open/fail-closed behavior; an explicit rule that critical violations cannot be repaired. |
+| Escalation and tool governance | Bounded regex triggers are validated in `config.py`; input triggers are evaluated before model generation in `Runtime._run_request`; tool calls are schema/policy/approval checked immediately before invocation. Runtime records escalation, policy, and approval events. | Foundation implemented. Review whether trigger actions cover all required approval/escalation outcomes and ensure a resolved escalation cannot bypass fresh tool authorization. Add acceptance cases for block, approval, and failure paths. |
+| Deterministic execution controls | Runtime applies a total deadline, cancellation, step/tool limits, token/cost budgets, and bounded model retries. Model sampling currently passes temperature; model request snapshots include selected parameters. | Partial. There are no distinct configurable generation, verification, repair, and overall deadlines, and no configured `top_p` or seed support. Provider support and recorded values must be explicit; sampling settings must not be described as guaranteeing identical outputs. |
+| Optional sessions | `SessionStore`/`SessionManager` in `sessions.py`, `SQLiteSessionStore` in `session_sqlite.py`, versioned records, bounded turn append/windowing, pinned references, and optimistic updates. Tests: `test_sessions.py`. | Implemented as an optional persistence contract. Verify lifecycle edge cases, retention bounds, and host adapter contract coverage as part of session acceptance. Keep identity, authorization, and PII retention host-owned. |
+| Context assembly | `ContextAssembler`/`ContextManager`/`ContextSnapshot` in `context.py` support layered sources, prioritization, deterministic history windows, token/byte budgets, conflict outcomes, provenance, and content-derived versioning. `recent_session_history()` bridges explicit session records. Tests: `test_context.py`, `test_host_context.py`. | Core contract implemented. Confirm end-to-end examples cover task progress, pinned facts, tool results, and historical retrieval while keeping retrieval selection host-owned. |
+| Execution recovery | `CheckpointStore`/`ExecutionManager` in `execution.py`, `SQLiteCheckpointStore` in `execution_sqlite.py`, CAS versions, pause/resume records, step claims, completion, and idempotency keys. Tests: `test_execution.py`. | Persistence and recovery coordination implemented; whole model/tool-loop replay on another worker is not. Host must resume work and reconcile uncertain external effects. Document and test this boundary; do not claim exactly-once effects. |
+| Multi-agent state | `MultiAgentCoordinator`/`CoordinationStore` in `coordination.py`, SQLite adapter, session/task/agent scopes, recipients, schemas and write allowlists, CAS updates, dependencies, and execution records. Tests: `test_coordination.py`. | Implemented contract. Acceptance must continue to verify context isolation, authorized recipients, conflict handling, and private reasoning exclusion. |
+| Repeated evaluation | `evaluation.py` supports JSONL cases, repeats, pass and consistency rates, p50/p95 latency, and per-case results. `cli.py` supports baseline pass-rate regression thresholds. Tests: `test_evaluation.py`. | Partial. Cases do not yet cover the full requested lifecycle (multi-turn sessions and execution recovery), and reports do not aggregate persona, Tier 1/Tier 2, false-positive/negative, repair, fallback, escalation, recovery, or token/stage-latency metrics. Fixture labels and metric availability semantics need definition. |
+| Structured observability | `Tracer` in `tracing.py`; runtime emits request/configuration, policy, model, tool, approval, verification, repair, escalation, and completion events. Exporters are optional. | Partial. Session mutation and checkpoint/recovery events are not unified with run trace lifecycle by default. Define correlation identifiers and event payloads for these boundaries without logging prompts, credentials, or private data. |
+| Compatibility and adapters | Existing YAML and Python definitions, verifier protocols, session/checkpoint/coordination stores, and stateless API are independently injectable. SQLite implementations are references. | Preserve current calls and defaults. Add optional fields with defaults; do not require storage, a vector database, an identity system, or a new service. Document migrations and adapter contracts per public change. |
+
+The existing `SessionStore`, `CheckpointStore`, and `CoordinationStore` are distinct contracts and must
+remain so. Context assembly selects and serializes information; it does not own persistence or
+application memory. `Agent.run()` remains stateless, and the host remains responsible for identity,
+authorization, durable application knowledge, and retention.
+
+#### Component responsibilities and proposed contract changes
+
+| Component | Responsibility | Proposed extension point |
+|---|---|---|
+| Definition resolver (`config.py`) | Validate YAML and Python definitions and freeze behavior-affecting configuration. | Add backward-compatible verification mode, stage-budget, sampling, and failure-policy fields with bounded Pydantic validation. Keep a deterministic default equivalent to current behavior. |
+| Runtime (`agent.py`, `runtime.py`) | Normalize one request, take config/context snapshots, apply policy, generate, verify, repair or reject, and emit trace events. | Keep one ordered lifecycle; enforce all configured per-stage budgets against the existing overall deadline. Re-check policy immediately before every mutating tool call. |
+| Persona/output validation (`persona.py`, `verification.py`) | Separate guidance from deterministic response constraints and optional independent verifier judgments. | Add verifier-mode selection and deterministic detectors as independently testable validators; return stable violation identifiers, severity, disposition, and privacy-bounded evidence. |
+| Session (`sessions.py`, `session_sqlite.py`) | Persist bounded, versioned interaction turns and references. | Extend only if acceptance finds missing lifecycle or retention semantics; keep optional and independent of `Agent.run()`. |
+| Context (`context.py`, `host_context.py`) | Select, rank, budget, resolve, version, and serialize explicitly supplied context. | Connect richer session/task examples through the current assembler; do not introduce automatic memory retrieval or ownership. |
+| Execution (`execution.py`, `execution_sqlite.py`) | Persist pause, progress, completed steps, and recovery state with CAS and idempotency coordination. | Define worker handoff/resume contract around explicit host orchestration; make authorization and reconciliation requirements explicit. Do not promise automatic continuation or exactly-once side effects. |
+| Coordination (`coordination.py`, `coordination_sqlite.py`) | Distribute authorized scoped context and validate shared task-state updates. | Fill any test/documentation gaps found in isolation and concurrency acceptance; retain host assignment and authorization. |
+| Evaluation (`evaluation.py`, `cli.py`) | Run repeated fixtures and compare bounded, machine-readable results. | Add labeled fixture metadata and report metrics only where corresponding ground truth/events/provider usage exist. Keep unavailable values distinct from zero and retain current JSONL compatibility. |
+| Observability (`tracing.py`) | Emit bounded structured events with IDs for host exporters. | Add event correlation for session/checkpoint lifecycle; define a redaction allowlist and retain host control over exporter, transport, and retention. |
+
+The proposed wire/config shape should be additive. A verification block can retain the existing
+`enabled` and `persona_compliance` booleans while adding a `mode` enum (`tier1_only`, `cascade`,
+`always_model`), risk/sampling controls for cascade, and bounded stage deadlines. Persona constraints
+remain under the existing versioned `persona.constraints`; deterministic detectors use named,
+versioned configuration rather than silently broad regular expressions. Model parameters stay under
+`model` and are passed only when the selected provider advertises support. Repair and fallback policy
+must be explicit, bounded, and default to current fail-closed behavior. This is a schema direction for
+review, not a final public contract; exact names and defaults should be settled with the focused
+implementation change and its compatibility tests.
+
+#### Lifecycle and state boundaries
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant S as SessionStore (optional)
+    participant C as ContextManager
+    participant R as Stateless Runtime
+    participant P as Policy / Approval
+    participant M as Model / Verifier
+    participant T as Tool
+    participant E as CheckpointStore (optional)
+
+    H->>S: Load selected session (host authorized)
+    H->>C: Supply selected history, state, facts, and task context
+    C-->>H: Bounded versioned ContextSnapshot with provenance
+    H->>R: RunRequest + explicit snapshot
+    R->>R: Freeze config and execution metadata
+    R->>P: Evaluate request before generation
+    P-->>R: Allow, block, or require approval
+    R->>M: Generate within remaining execution budget
+    M-->>R: Candidate output or tool request
+    R->>M: Deterministic checks; conditional Tier 2; bounded repair
+    R->>P: Reauthorize immediately before a mutating tool
+    P-->>R: Authorized decision / approval result
+    R->>T: Invoke authorized tool
+    T-->>R: Bounded result
+    opt Host manages pause or recovery
+      R-->>H: Checkpointable progress / pause outcome
+      H->>E: Persist checkpoint with CAS and idempotency key
+      H->>E: Resolve pause and resume orchestration
+    end
+    R-->>H: Result and optional trace; run-local state released
+    H->>S: Append the completed turn as one versioned update
+```
+
+Session records contain bounded turns, structured state, and pinned references. Context snapshots
+contain selected, provenance-bearing content and omissions, but need not persist the source content
+for trace reporting. Execution records contain lifecycle, progress, references, and side-effect
+claims; they are not session history. Coordination records contain task state and scoped context;
+they are not a shared private-reasoning store.
+
+#### Compatibility and acceptance requirements
+
+- Existing `Agent.run()`/`arun()` and streaming calls, flat persona definitions, current verifier
+  interfaces, `RunRequest`, and existing evaluation JSONL remain valid without enabling persistence.
+- New configuration is bounded and validated for both YAML and programmatic definitions. Defaults
+  preserve current behavior, and unknown fields continue to fail clearly.
+- Deterministic checks, Tier 2 outcomes, repair, fallback, escalation, and tool authorization have
+  separate observable results. Critical governance failures cannot be repaired into authorization.
+- Generation, verification, repair, and overall deadlines are enforced under cancellation; model
+  sampling settings and provider/configuration identifiers are recorded when available.
+- New configuration and state contracts use Pydantic, remain compatible with Python 3.12, and pass
+  Ruff, strict mypy, and focused pytest coverage, including concurrency and failure paths.
+- Session, context, checkpoint, and coordination tests cover stale versions, concurrent writes,
+  data isolation, bounded history, pause/resume, interruption, uncertain side effects, and adapter
+  failures. Recovery tests must prove no duplicate invocation without reconciliation or a
+  downstream idempotency guarantee.
+- Evaluation fixtures cover golden and adversarial/persona outputs, escalation, tool authorization,
+  repeated multi-turn session continuity, and host-orchestrated recovery. Metrics are checked against
+  labeled outcomes and trace events, including unavailable token/provider measurements.
+- Trace tests verify event correlation and that prompt content, credentials, and private context are
+  absent by default. Fake models and stores remain the normal CI path; live provider and deployment
+  acceptance is opt-in and names the combinations actually tested.
+- Run Ruff, mypy, and focused pytest coverage for implementation changes; run the docs build when
+  documentation changes. Do not claim full goal completion based on existing tests or the presence
+  of an interface alone.
+
+#### Ordered implementation work
+
+Each item is a separate reviewable contribution. Complete and merge one before starting the next.
+
+1. Close the persona and verification contract gaps: modes, deterministic detector contract, bounded
+   per-stage budgets, explicit failure/fallback semantics, sampling/config snapshots, and governance
+   precedence.
+2. Complete execution lifecycle integration: canonical context/request snapshots, pre-action and
+   immediate pre-tool policy behavior, and correlated audit events.
+3. Extend repeated evaluation with lifecycle fixtures and supported metrics, labeled error rates,
+   and regression checks without misreporting unavailable measurements.
+4. Validate session/context integration end to end, fill only evidence-backed gaps, and publish
+   adapter and host ownership guidance.
+5. Complete the worker-independent recovery contract and tests for handoff, checkpoint validation,
+   reconstruction from durable state, reconciliation, and side-effect idempotency. A replacement
+   worker must continue from persisted execution data and explicit host dependencies without access
+   to the original worker's memory; the host still owns orchestration and external-effect resolution.
+6. Complete multi-agent isolation and concurrency acceptance for authorized scoped context, shared
+   state, dependency tracking, and host assignment.
+7. Audit the full requirement list against merged code, tests, docs, and public API compatibility;
+   update this assessment with verified evidence before calling the objective complete.
+
+This ordering starts with contracts that affect the runtime, then adds measurement of those contracts,
+and finally verifies the already-present persistence and coordination boundaries against end-to-end
+acceptance. It does not authorize parallel changes to multiple items.
