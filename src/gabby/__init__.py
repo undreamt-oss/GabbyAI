@@ -190,6 +190,19 @@ from .sandbox import (
 )
 from .sandbox_tools import sandbox_tools
 from .server import StreamJournal, StreamJournalSnapshot, create_app
+from .session_sqlite import SQLiteSessionStore
+from .sessions import (
+    SessionAlreadyExistsError,
+    SessionError,
+    SessionManager,
+    SessionMessage,
+    SessionNotFoundError,
+    SessionRecord,
+    SessionStore,
+    SessionStoreError,
+    SessionTurn,
+    SessionVersionConflict,
+)
 from .skill_packages import (
     SkillPackageError,
     SkillPackageFile,
@@ -271,6 +284,17 @@ __all__ = [
     "ApprovalAuditRecord",
     "AuditedApprovalHandler",
     "SQLiteApprovalAudit",
+    "SQLiteSessionStore",
+    "SessionAlreadyExistsError",
+    "SessionError",
+    "SessionManager",
+    "SessionMessage",
+    "SessionNotFoundError",
+    "SessionRecord",
+    "SessionStore",
+    "SessionStoreError",
+    "SessionTurn",
+    "SessionVersionConflict",
     "AgentStreamEvent",
     "Authenticator",
     "AuthenticationUnavailable",

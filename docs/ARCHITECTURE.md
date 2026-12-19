@@ -407,21 +407,26 @@ should reuse the existing `Tracer` contract in `src/gabby/tracing.py` where poss
 
 `RunRequest` in `src/gabby/runtime.py` accepts bounded `context`, `memory`, and metadata. The
 Pydantic `HostContext` in `src/gabby/host_context.py` carries request-local preferences, a session
-summary, and retrieved snippets. Neither owns persistent history. Hosts currently select, store,
-authorize, and summarize that information themselves.
+summary, and retrieved snippets. Neither owns persistent history. Hosts can use the optional
+session store for bounded history, while choosing, authorizing, and summarizing data passed to a run
+remains a host responsibility.
 
-If Gabby adds optional session support, define a `SessionStore` separately from execution
-checkpointing. A session record should contain a version, recent turns or summaries, pinned facts
-and decisions, and validated structured state. Updates should use optimistic concurrency so callers
-can detect stale writes. The host remains responsible for identity, access control, application
-knowledge, and retention.
+Optional persistence is exposed through `SessionStore` and `SessionManager` in
+`src/gabby/sessions.py`, with a reference `SQLiteSessionStore` in
+`src/gabby/session_sqlite.py`. Records hold bounded turns of user, assistant, and tool messages,
+metadata, structured state, and pinned persona/context references. The manager applies a
+deterministic recent-turn window; adapters use version-checked updates so concurrent callers detect
+stale writes. A turn is appended as one versioned update and is not split by history windowing.
+Nothing in `Agent.run()` depends on session storage. The host decides which session to load, when to
+append a turn, how to pass selected context to a run, and how long to retain a record. Identity,
+access control, application knowledge, and retention remain host responsibilities.
 
-A context assembly component should choose from explicitly supplied history, pinned information,
-structured state, task progress, and on-demand retrieval. Its output should include source
-provenance, trust level, selected version, and a bounded token/byte estimate. Apply history windows
-and priority rules before serializing into the existing bounded run request. This is context
-selection, not an autonomous memory service; do not add a required vector database or move ownership
-of host knowledge into Gabby.
+Context assembly remains separate from persistence. A context assembly component can choose from
+explicitly supplied history, pinned information, structured state, task progress, and on-demand
+retrieval. Its output should include source provenance, trust level, selected version, and a bounded
+token/byte estimate. Apply history windows and priority rules before serializing into the existing
+bounded run request. This is context selection, not an autonomous memory service; do not add a
+required vector database or move ownership of host knowledge into Gabby.
 
 ### Execution recovery
 
