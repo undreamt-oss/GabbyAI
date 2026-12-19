@@ -383,9 +383,9 @@ The verification configuration supports `tier1_only`, `cascade`, and `always_mod
 opt-in Tier 1 detection for common personal-data and secret patterns.
 Cascade mode selects Tier 2 verification with bounded request/response risk patterns or a
 trace-ID-based sample; the default remains compatible with the existing `enabled` and
-`persona_compliance` fields. Remaining consistency work includes distinct generation, verification,
-and repair deadlines, plus explicit verifier failure and safe fallback behavior. The current runtime
-has an overall run deadline and aggregate token/cost budgets.
+`persona_compliance` fields. Stage deadlines for generation, verification, and repair are bounded by
+the overall run deadline. Remaining consistency work includes explicit verifier failure and safe
+fallback behavior. Aggregate token and cost budgets are also enforced.
 Critical persona constraints are already rejected during configuration if marked repairable; keep
 that governance rule outside any ordinary repair path and never expose rejected output.
 
@@ -528,7 +528,7 @@ current component boundaries and implementations.
 | Area | Status | Remaining work |
 |---|---|---|
 | Stateless runtime and snapshots | Agent runs are request-local and definitions are frozen at construction. | Add `top_p` and seed settings where providers support them; record effective settings and provider identity. |
-| Persona and output validation | Versioned guidance, deterministic constraints, structured output validation, bounded repair, blocking critical violations, Tier 2 selection modes, and configurable common PII/secret detectors are implemented. | Add per-stage verification and repair budgets and explicit verifier error and safe-fallback behavior. |
+| Persona and output validation | Versioned guidance, deterministic constraints, structured output validation, bounded repair, blocking critical violations, Tier 2 selection modes, configurable common PII/secret detectors, and generation/verification/repair deadlines are implemented. | Add explicit verifier error and safe-fallback behavior. |
 | Escalation and tool governance | Input triggers run before generation; tool calls are authorized immediately before invocation. | Retain separate tests for blocking, approval, and failure paths; verify authorization after an escalation is resolved. |
 | Sessions and context | Optional versioned session storage and bounded context assembly with provenance, conflict handling, and token/byte budgets are implemented. | Validate end-to-end host examples and adapter lifecycle behavior. Identity, application knowledge, and retention remain host-owned. |
 | Execution recovery | Checkpoint persistence, pause/resume records, CAS updates, and side-effect claims are implemented. | Complete worker-independent continuation from durable state and test reconciliation of uncertain external effects. Do not promise exactly-once effects without downstream support. |
@@ -618,7 +618,7 @@ they are not a shared private-reasoning store.
 
 #### Remaining work
 
-1. Add configurable verification/repair budgets and fallback behavior.
+1. Define explicit verifier failure and safe-fallback behavior.
 2. Add provider-supported sampling controls and record them in execution snapshots.
 3. Extend evaluation fixtures and metrics to cover sessions, authorization, recovery, and verifier
    outcomes.

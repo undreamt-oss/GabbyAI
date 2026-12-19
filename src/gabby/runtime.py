@@ -538,6 +538,14 @@ def _consume_background_result(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
+def _stage_deadline(*, deadline: float, configured_timeout: float | None) -> tuple[float, bool]:
+    """Return the earlier stage or overall deadline and whether the stage limit is active."""
+    if configured_timeout is None:
+        return deadline, False
+    stage_deadline = min(deadline, time.perf_counter() + configured_timeout)
+    return stage_deadline, stage_deadline < deadline
+
+
 async def _invoke_with_timeout(
     callback: Callable[..., Any],
     callback_args: tuple[Any, ...] = (),
@@ -816,6 +824,19 @@ class Runtime:
             or timeout <= 0
         ):
             raise ValueError("policies.timeout_seconds must be a finite positive number")
+        for key in (
+            "generation_timeout_seconds",
+            "verification_timeout_seconds",
+            "repair_timeout_seconds",
+        ):
+            stage_timeout = policies.get(key)
+            if stage_timeout is not None and (
+                isinstance(stage_timeout, bool)
+                or not isinstance(stage_timeout, (int, float))
+                or not math.isfinite(stage_timeout)
+                or stage_timeout <= 0
+            ):
+                raise ValueError(f"policies.{key} must be a finite positive number")
         require_sandbox = policies.get("require_sandbox", True)
         if not isinstance(require_sandbox, bool):
             raise ValueError("policies.require_sandbox must be a boolean")
@@ -1093,9 +1114,18 @@ class Runtime:
         total_usage: dict[str, int | float] = {}
         budget_usage: dict[str, int | float] = {}
         selection_started = time.perf_counter()
-        selection_timeout = deadline - time.perf_counter()
+        selection_deadline, selection_stage_limited = _stage_deadline(
+            deadline=deadline,
+            configured_timeout=policies.get("generation_timeout_seconds"),
+        )
+        selection_timeout = selection_deadline - time.perf_counter()
         if selection_timeout <= 0:
-            raise AgentRuntimeError("Skill selection exceeded the run deadline")
+            message = (
+                "Skill selection exceeded policies.generation_timeout_seconds"
+                if selection_stage_limited
+                else "Skill selection exceeded the run deadline"
+            )
+            raise AgentRuntimeError(message)
         try:
             selection = await _invoke_with_timeout(
                 self._invoke_model_stage_with_retries,
@@ -1115,7 +1145,12 @@ class Runtime:
                 timeout=selection_timeout,
             )
         except TimeoutError as exc:
-            raise AgentRuntimeError("Skill selection exceeded the run deadline") from exc
+            message = (
+                "Skill selection exceeded policies.generation_timeout_seconds"
+                if selection_stage_limited
+                else "Skill selection exceeded the run deadline"
+            )
+            raise AgentRuntimeError(message) from exc
         except ModelRequestSizeError as exc:
             raise AgentRuntimeError(str(exc)) from exc
         except ModelResponseSizeError as exc:
@@ -1150,6 +1185,7 @@ class Runtime:
                 model=selection.model,
                 purpose="skill_selection",
                 duration_ms=selection_duration_ms,
+                timeout_seconds=selection_timeout,
             )
         await self._record_trace(
             trace,
@@ -1164,6 +1200,7 @@ class Runtime:
             ],
             usage=selection_usage,
             duration_ms=selection_duration_ms,
+            timeout_seconds=selection_timeout,
         )
         pending: list[str] = []
         for activation in selection.activations:
@@ -1507,9 +1544,18 @@ class Runtime:
             if planner is None:
                 raise AgentRuntimeError("Replanning requires an injected planner")
             planning_started = time.perf_counter()
-            planning_timeout = deadline - planning_started
+            planning_deadline, planning_stage_limited = _stage_deadline(
+                deadline=deadline,
+                configured_timeout=policies.get("generation_timeout_seconds"),
+            )
+            planning_timeout = planning_deadline - time.perf_counter()
             if planning_timeout <= 0:
-                raise AgentRuntimeError("Planning exceeded the run deadline")
+                message = (
+                    "Planning exceeded policies.generation_timeout_seconds"
+                    if planning_stage_limited
+                    else "Planning exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message)
             planner_kwargs: dict[str, Any] = {
                 "task": request.input,
                 "context": request.context,
@@ -1537,7 +1583,12 @@ class Runtime:
                     timeout=planning_timeout,
                 )
             except TimeoutError as exc:
-                raise AgentRuntimeError("Planning exceeded the run deadline") from exc
+                message = (
+                    "Planning exceeded policies.generation_timeout_seconds"
+                    if planning_stage_limited
+                    else "Planning exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message) from exc
             except ModelRequestSizeError as exc:
                 raise AgentRuntimeError(str(exc)) from exc
             except ModelResponseSizeError as exc:
@@ -1575,6 +1626,7 @@ class Runtime:
                     model=planning_result.model,
                     purpose=purpose,
                     duration_ms=planning_duration_ms,
+                    timeout_seconds=planning_timeout,
                 )
             await self._record_trace(
                 trace,
@@ -1588,6 +1640,7 @@ class Runtime:
                 plan=plan.as_dict(),
                 observation_count=len(observations),
                 duration_ms=planning_duration_ms,
+                timeout_seconds=planning_timeout,
             )
             await self._emit(
                 event_sink,
@@ -1615,6 +1668,10 @@ class Runtime:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout}")
+            generation_deadline, generation_stage_limited = _stage_deadline(
+                deadline=deadline,
+                configured_timeout=policies.get("generation_timeout_seconds"),
+            )
             model_name = definition.model["model"]
             model_call_started = time.perf_counter()
             await self._record_trace(
@@ -1623,7 +1680,16 @@ class Runtime:
                 kind="model_call",
                 step=step + 1,
                 model=model_name,
+                timeout_seconds=generation_deadline - time.perf_counter(),
             )
+            generation_timeout = generation_deadline - time.perf_counter()
+            if generation_timeout <= 0:
+                message = (
+                    "Model generation exceeded policies.generation_timeout_seconds"
+                    if generation_stage_limited
+                    else "Model call exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message)
             try:
                 response = await asyncio.wait_for(
                     self._complete_model(
@@ -1631,12 +1697,12 @@ class Runtime:
                         tools=exposed,
                         model=model_name,
                         temperature=definition.model.get("temperature"),
-                        timeout_seconds=remaining,
+                        timeout_seconds=generation_timeout,
                         event_sink=event_sink,
                         trace=trace,
-                        deadline=deadline,
+                        deadline=generation_deadline,
                     ),
-                    timeout=remaining,
+                    timeout=generation_timeout,
                 )
             except TimeoutError as exc:
                 await self._record_trace(
@@ -1648,7 +1714,12 @@ class Runtime:
                     error_type="TimeoutError",
                     duration_ms=(time.perf_counter() - model_call_started) * 1000,
                 )
-                raise AgentRuntimeError("Model call exceeded the run deadline") from exc
+                message = (
+                    "Model generation exceeded policies.generation_timeout_seconds"
+                    if generation_stage_limited
+                    else "Model call exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message) from exc
             except ModelResponseSizeError as exc:
                 await self._record_trace(
                     trace,
@@ -1757,13 +1828,6 @@ class Runtime:
                     violations = cast(list[Mapping[str, object]], violations)
                     repair_number += 1
                     violation_ids = [str(item["id"]) for item in violations]
-                    await self._record_trace(
-                        trace,
-                        deadline=deadline,
-                        kind="persona_repair",
-                        attempt=repair_number,
-                        violation_ids=violation_ids,
-                    )
                     messages.extend(
                         [
                             {"role": "assistant", "content": output},
@@ -1779,10 +1843,35 @@ class Runtime:
                             },
                         ]
                     )
+                    repair_deadline, repair_stage_limited = _stage_deadline(
+                        deadline=deadline,
+                        configured_timeout=policies.get("repair_timeout_seconds"),
+                    )
+                    repair_timeout = repair_deadline - time.perf_counter()
+                    if repair_timeout <= 0:
+                        message = (
+                            "Persona repair exceeded policies.repair_timeout_seconds"
+                            if repair_stage_limited
+                            else "Persona repair exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message)
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="persona_repair",
+                        attempt=repair_number,
+                        violation_ids=violation_ids,
+                        timeout_seconds=repair_timeout,
+                    )
+                    repair_timeout = repair_deadline - time.perf_counter()
+                    if repair_timeout <= 0:
+                        message = (
+                            "Persona repair exceeded policies.repair_timeout_seconds"
+                            if repair_stage_limited
+                            else "Persona repair exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message)
                     repair_started = time.perf_counter()
-                    remaining = deadline - repair_started
-                    if remaining <= 0:
-                        raise AgentRuntimeError("Persona repair exceeded the run deadline")
                     try:
                         repair_response = await asyncio.wait_for(
                             self._complete_model(
@@ -1790,13 +1879,20 @@ class Runtime:
                                 tools=[],
                                 model=definition.model["model"],
                                 temperature=definition.model.get("temperature"),
-                                timeout_seconds=remaining,
+                                timeout_seconds=repair_timeout,
                                 event_sink=None,
                                 trace=trace,
-                                deadline=deadline,
+                                deadline=repair_deadline,
                             ),
-                            timeout=remaining,
+                            timeout=repair_timeout,
                         )
+                    except TimeoutError as exc:
+                        message = (
+                            "Persona repair exceeded policies.repair_timeout_seconds"
+                            if repair_stage_limited
+                            else "Persona repair exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message) from exc
                     except Exception as exc:
                         raise AgentRuntimeError("Persona repair failed") from exc
                     if repair_response.tool_calls or not isinstance(repair_response.content, str):
@@ -1870,6 +1966,14 @@ class Runtime:
                         duration_ms=(time.perf_counter() - output_validation_started) * 1000,
                     )
                 verification: VerificationResult | None = None
+                verification_stage_deadline = deadline
+                verification_timeout_configured = policies.get("verification_timeout_seconds")
+                if tier2_reason is not None and verification_timeout_configured is not None:
+                    verification_stage_deadline = min(
+                        deadline,
+                        time.perf_counter() + float(verification_timeout_configured),
+                    )
+                verification_stage_limited = verification_stage_deadline < deadline
                 if (
                     tier2_reason is not None
                     and self.verifier is not None
@@ -1879,14 +1983,20 @@ class Runtime:
                     )
                 ):
                     verification_started = time.perf_counter()
-                    verification_timeout = deadline - verification_started
+                    verification_timeout = verification_stage_deadline - verification_started
                     if verification_timeout <= 0:
-                        raise AgentRuntimeError("Verification exceeded the run deadline")
+                        message = (
+                            "Verification exceeded policies.verification_timeout_seconds"
+                            if verification_stage_limited
+                            else "Verification exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message)
                     verification_event = trace.add(
                         "verification",
                         result="started",
                         mode=definition.verification.get("mode", "legacy"),
                         selected_by=tier2_reason,
+                        timeout_seconds=verification_timeout,
                     )
                     try:
                         verify = self.verifier.verify
@@ -1902,7 +2012,12 @@ class Runtime:
                             time.perf_counter() - verification_started
                         ) * 1000
                         await self._export_trace_event(trace, verification_event, deadline=deadline)
-                        raise AgentRuntimeError("Verification exceeded the run deadline") from exc
+                        message = (
+                            "Verification exceeded policies.verification_timeout_seconds"
+                            if verification_stage_limited
+                            else "Verification exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message) from exc
                     except Exception as exc:
                         verification_event.details["result"] = "error"
                         verification_event.details["error_type"] = type(exc).__name__
@@ -1930,7 +2045,19 @@ class Runtime:
                     "persona_compliance", False
                 ):
                     persona_started = time.perf_counter()
-                    persona_event = trace.add("persona_verification", result="started")
+                    persona_timeout = verification_stage_deadline - persona_started
+                    if persona_timeout <= 0:
+                        message = (
+                            "Verification exceeded policies.verification_timeout_seconds"
+                            if verification_stage_limited
+                            else "Verification exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message)
+                    persona_event = trace.add(
+                        "persona_verification",
+                        result="started",
+                        timeout_seconds=persona_timeout,
+                    )
                     persona_verifier = self.persona_verifier
                     if persona_verifier is None:
                         raise AgentRuntimeError(
@@ -1947,8 +2074,18 @@ class Runtime:
                                 "persona": definition.persona,
                                 "trace": trace,
                             },
-                            timeout=max(0.001, deadline - persona_started),
+                            timeout=persona_timeout,
                         )
+                    except TimeoutError as exc:
+                        persona_event.details.update(result="timeout")
+                        persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
+                        await self._export_trace_event(trace, persona_event, deadline=deadline)
+                        message = (
+                            "Verification exceeded policies.verification_timeout_seconds"
+                            if verification_stage_limited
+                            else "Verification exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message) from exc
                     except Exception as exc:
                         persona_event.details.update(result="error", error_type=type(exc).__name__)
                         persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
@@ -2407,6 +2544,7 @@ class Runtime:
         deadline: float,
     ) -> ModelResponse:
         provider = self.agent._model_provider
+        deadline = min(deadline, time.perf_counter() + timeout_seconds)
         stream = getattr(provider, "stream", None)
         retries = self.agent.definition.policies.get("max_model_retries", 0)
         if (

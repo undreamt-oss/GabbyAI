@@ -66,6 +66,19 @@ class FakeModel:
         return self.responses.pop(0)
 
 
+class DelayedFakeModel(FakeModel):
+    """Fake provider that deliberately ignores its advertised timeout."""
+
+    def __init__(self, responses: list[ModelResponse], *, delay: float) -> None:
+        super().__init__(responses)
+        self.delay = delay
+
+    async def complete(self, **kwargs: Any) -> ModelResponse:
+        self.calls.append(kwargs)
+        await asyncio.sleep(self.delay)
+        return self.responses.pop(0)
+
+
 class StreamingFakeModel(FakeModel):
     async def stream(self, **kwargs: Any) -> AsyncIterator[ModelStreamDelta]:
         self.calls.append(kwargs)
@@ -91,6 +104,14 @@ class RejectingVerifier(PassingVerifier):
     async def verify(self, *, request: RunRequest, output: str, trace: Any) -> VerificationResult:
         self.calls.append((request.input, output))
         return VerificationResult(passed=False, method="fixture")
+
+
+class DelayedVerifier(PassingVerifier):
+    """Verifier that deliberately exceeds a configured stage deadline."""
+
+    async def verify(self, *, request: RunRequest, output: str, trace: Any) -> VerificationResult:
+        await asyncio.sleep(0.05)
+        return await super().verify(request=request, output=output, trace=trace)
 
 
 def make_agent(
@@ -398,6 +419,88 @@ async def test_sensitive_data_failure_never_streams_redacted_output() -> None:
 
     assert not [event for event in events if event.type == "text_delta"]
     assert secret not in str(exc_info.value)
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_generation_timeout_is_bounded_by_its_stage_limit() -> None:
+    model = DelayedFakeModel([ModelResponse(content="Done")], delay=0.05)
+    agent = make_agent(
+        model,
+        policies={"generation_timeout_seconds": 0.01},
+    )
+
+    with pytest.raises(AgentRuntimeError, match="policies.generation_timeout_seconds"):
+        await agent.arun("Answer")
+
+    assert model.calls
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_overall_timeout_caps_a_larger_generation_stage_limit() -> None:
+    agent = make_agent(
+        DelayedFakeModel([ModelResponse(content="Done")], delay=0.1),
+        policies={"timeout_seconds": 0.03, "generation_timeout_seconds": 1},
+    )
+
+    with pytest.raises(AgentRuntimeError, match="run deadline"):
+        await agent.arun("Answer")
+
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_verification_timeout_is_bounded_by_its_stage_limit() -> None:
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Done")]),
+        verifier=DelayedVerifier(),
+        verification={"mode": "always_model"},
+        policies={"verification_timeout_seconds": 0.01},
+    )
+
+    with pytest.raises(AgentRuntimeError, match="policies.verification_timeout_seconds"):
+        await agent.arun("Answer")
+
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_persona_repair_timeout_is_bounded_by_its_stage_limit() -> None:
+    definition = AgentDefinition(
+        name="repair-agent",
+        model={"provider": "fake", "model": "test-model"},
+        persona={
+            "version": 1,
+            "guidance": {},
+            "constraints": {
+                "forbidden_patterns": [
+                    {
+                        "id": "blocked-term",
+                        "pattern": "blocked",
+                        "severity": "high",
+                        "disposition": "repairable",
+                    }
+                ]
+            },
+            "repair_attempts": 1,
+        },
+        policies={
+            "timeout_seconds": 2,
+            "repair_timeout_seconds": 0.01,
+            "require_sandbox": False,
+        },
+    )
+    agent = Agent(
+        definition,
+        model=DelayedFakeModel(
+            [ModelResponse(content="blocked"), ModelResponse(content="fixed")], delay=0.05
+        ),
+    )
+
+    with pytest.raises(AgentRuntimeError, match="policies.repair_timeout_seconds"):
+        await agent.arun("Answer")
+
     await agent.aclose()
 
 

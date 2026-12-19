@@ -148,6 +148,20 @@ def test_validate_agent_accepts_verification_modes(verification: dict[str, objec
     validate_agent_definition(definition)
 
 
+def test_validate_agent_accepts_stage_timeout_policies() -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai_compatible", "model": "small"},
+        policies={
+            "generation_timeout_seconds": 30,
+            "verification_timeout_seconds": 10.5,
+            "repair_timeout_seconds": 5,
+        },
+    )
+
+    validate_agent_definition(definition)
+
+
 @pytest.mark.parametrize(
     "verification",
     [
@@ -435,6 +449,21 @@ def test_skill_schemas_reject_invalid_and_remote_references(
             "name: helper\nmodel:\n  provider: openai\n  model: x\n"
             "policies:\n  timeout_seconds: .inf\n",
             "policies.timeout_seconds.*finite positive",
+        ),
+        (
+            "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+            "policies:\n  generation_timeout_seconds: 0\n",
+            "policies.generation_timeout_seconds.*finite positive",
+        ),
+        (
+            "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+            "policies:\n  verification_timeout_seconds: .inf\n",
+            "policies.verification_timeout_seconds.*finite positive",
+        ),
+        (
+            "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+            "policies:\n  repair_timeout_seconds: true\n",
+            "policies.repair_timeout_seconds.*finite positive",
         ),
         (
             "name: helper\nmodel:\n  provider: openai\n  model: x\nknowledge:\n  top_k: false\n",
