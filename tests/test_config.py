@@ -72,6 +72,50 @@ def test_load_agent_accepts_structured_persona_fields(tmp_path: Path) -> None:
     assert definition.persona["forbidden_behaviors"] == ["Never request a full card number"]
 
 
+def test_load_agent_accepts_versioned_persona_guidance_and_constraints(tmp_path: Path) -> None:
+    source = tmp_path / "agent.yaml"
+    source.write_text(
+        "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+        "persona:\n  version: 1\n  guidance:\n    role: Support assistant\n"
+        "    responsibilities: [Resolve account questions]\n"
+        "  constraints:\n    forbidden_patterns:\n"
+        "      - id: no-passwords\n        pattern: '(?i)password\\s*[:=]'\n"
+        "        severity: critical\n        disposition: blocking\n"
+        "    required_markers: ['Reference:']\n    max_words: 200\n",
+        encoding="utf-8",
+    )
+
+    definition = load_agent(source)
+    validate_agent_definition(definition)
+    assert definition.persona["version"] == 1
+
+
+@pytest.mark.parametrize(
+    "persona_yaml",
+    [
+        "version: 2\n  guidance: {}\n",
+        "version: 1\n  guidance:\n    extra: value\n",
+        "version: 1\n  constraints:\n    max_words: 0\n",
+        "version: 1\n  constraints:\n    forbidden_patterns:\n"
+        "      - id: bad\n        pattern: '['\n",
+        "version: 1\n  constraints:\n    forbidden_patterns:\n"
+        "      - id: nested\n        pattern: '(a+)+'\n",
+        "version: 1\n  constraints:\n    forbidden_patterns:\n"
+        "      - id: critical\n        pattern: secret\n"
+        "        severity: critical\n        disposition: repairable\n",
+        "version: 1\n  guidance: {}\n  role: legacy role\n",
+    ],
+)
+def test_load_agent_rejects_invalid_versioned_persona(tmp_path: Path, persona_yaml: str) -> None:
+    source = tmp_path / "agent.yaml"
+    source.write_text(
+        "name: helper\nmodel:\n  provider: openai\n  model: x\npersona:\n  " + persona_yaml,
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError):
+        load_agent(source)
+
+
 def test_load_agent_accepts_allowlisted_mcp_servers(tmp_path: Path) -> None:
     source = tmp_path / "agent.yaml"
     source.write_text(

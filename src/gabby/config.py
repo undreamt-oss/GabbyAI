@@ -24,17 +24,64 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 from jsonschema import Draft202012Validator, SchemaError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
 from .knowledge import MAX_RETRIEVAL_DOCUMENTS
 
 
 class ConfigError(ValueError):
     """Raised when an agent or skill definition is invalid."""
+
+
+class _PersonaGuidance(BaseModel):
+    """Soft, model-directed guidance in a versioned persona contract."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    role: StrictStr = ""
+    responsibilities: list[StrictStr] = Field(default_factory=list, max_length=32)
+    tone: StrictStr = ""
+    communication_style: StrictStr = ""
+    response_structure: list[StrictStr] = Field(default_factory=list, max_length=32)
+    greeting: StrictStr = ""
+    domain_instructions: list[StrictStr] = Field(default_factory=list, max_length=32)
+
+
+class _PersonaPattern(BaseModel):
+    """A bounded deterministic response pattern and its configured disposition."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
+    pattern: StrictStr = Field(min_length=1, max_length=256)
+    severity: Literal["low", "medium", "high", "critical"] = "high"
+    disposition: Literal["repairable", "blocking"] = "blocking"
+
+
+class _PersonaConstraints(BaseModel):
+    """Machine-checkable response constraints."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    forbidden_patterns: list[_PersonaPattern] = Field(default_factory=list, max_length=64)
+    required_markers: list[StrictStr] = Field(default_factory=list, max_length=32)
+    max_words: StrictInt | None = Field(default=None, ge=1, le=100_000)
+
+
+class _PersonaContract(BaseModel):
+    """Versioned two-layer persona schema."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: StrictInt
+    guidance: _PersonaGuidance = Field(default_factory=_PersonaGuidance)
+    constraints: _PersonaConstraints = Field(default_factory=_PersonaConstraints)
+    repair_attempts: StrictInt = Field(default=0, ge=0, le=1)
 
 
 DEFAULT_MAX_MODEL_REQUEST_BYTES = 4 * 1024 * 1024
@@ -219,6 +266,25 @@ def _contains_model_credential_marker(value: str) -> bool:
         or "secret" in normalized
         or "bearer" in normalized
     )
+
+
+def _validate_persona_pattern(pattern: str, identifier: str) -> None:
+    """Reject regex constructs that can cause excessive backtracking on model output."""
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ConfigError(
+            f"persona.constraints.forbidden_patterns[{identifier}].pattern is invalid"
+        ) from exc
+    if (
+        re.search(r"\\[1-9]|\(\?[=!<]", pattern)
+        or re.search(r"\([^)]*[+*{][^)]*\)[+*{]", pattern)
+        or re.search(r"\([^)]*\|[^)]*\)[+*{]", pattern)
+        or len(re.findall(r"[+*?]|\{\d", pattern)) > 8
+    ):
+        raise ConfigError(
+            f"persona.constraints.forbidden_patterns[{identifier}].pattern is too complex"
+        )
 
 
 @dataclass(frozen=True)
@@ -749,22 +815,27 @@ def resolve_agent_definition(
         }
     )
     persona = frozen_config["persona"]
+    guidance = persona.get("guidance", persona)
     persona_sections: list[str] = []
     for key, label in (
         ("role", "Role"),
         ("tone", "Tone"),
         ("communication_style", "Communication style"),
+        ("greeting", "Greeting"),
     ):
-        value = persona.get(key, "")
+        value = guidance.get(key, "")
         if value:
             persona_sections.append(f"{label}: {value}")
     for key, label in (
         ("goals", "Goals"),
+        ("responsibilities", "Responsibilities"),
         ("boundaries", "Boundaries"),
         ("escalation_rules", "Escalation rules"),
         ("forbidden_behaviors", "Forbidden behaviors"),
+        ("response_structure", "Response structure"),
+        ("domain_instructions", "Domain instructions"),
     ):
-        values = persona.get(key, ())
+        values = guidance.get(key, ())
         if values:
             persona_sections.append(label + ":\n- " + "\n- ".join(values))
     persona_prompt = (
@@ -1109,11 +1180,13 @@ def validate_agent_definition(definition: AgentDefinition) -> None:
         definition.policies,
         definition.verification,
     )
-    _reject_unknown_fields(
-        definition.persona,
-        "persona",
-        frozenset(
-            {
+    versioned_persona = any(
+        key in definition.persona for key in ("version", "guidance", "constraints")
+    )
+    if versioned_persona:
+        if any(
+            key in definition.persona
+            for key in (
                 "role",
                 "goals",
                 "tone",
@@ -1121,24 +1194,64 @@ def validate_agent_definition(definition: AgentDefinition) -> None:
                 "boundaries",
                 "escalation_rules",
                 "forbidden_behaviors",
-            }
-        ),
-    )
-    for key in ("role", "tone", "communication_style"):
-        if key in definition.persona:
-            value = definition.persona[key]
-            if not isinstance(value, str):
-                raise ConfigError(f"persona.{key} must be a string")
-            _validate_text_bytes(f"persona.{key}", value, _MAX_AGENT_CONFIG_BYTES)
-    for key in ("goals", "boundaries", "escalation_rules", "forbidden_behaviors"):
-        if key in definition.persona:
-            values = definition.persona[key]
-            if not isinstance(values, list) or any(
-                not isinstance(item, str) or not item.strip() for item in values
-            ):
-                raise ConfigError(f"persona.{key} must be a list of non-empty strings")
-            for index, item in enumerate(values):
-                _validate_text_bytes(f"persona.{key}[{index}]", item, _MAX_AGENT_CONFIG_BYTES)
+            )
+        ):
+            raise ConfigError("Versioned persona fields cannot be mixed with legacy persona fields")
+        try:
+            contract = _PersonaContract.model_validate(definition.persona)
+        except Exception as exc:
+            raise ConfigError(f"Invalid versioned persona: {exc}") from exc
+        if contract.version != 1:
+            raise ConfigError("persona.version must be 1")
+        for item in contract.constraints.forbidden_patterns:
+            _validate_persona_pattern(item.pattern, item.id)
+            if item.severity == "critical" and item.disposition == "repairable":
+                raise ConfigError(f"Critical persona constraint {item.id!r} cannot be repairable")
+        for field_name, value in contract.guidance.model_dump().items():
+            items = value if isinstance(value, list) else [value]
+            for index, item in enumerate(items):
+                _validate_text_bytes(
+                    f"persona.guidance.{field_name}[{index}]", item, _MAX_AGENT_CONFIG_BYTES
+                )
+        if len({item.id for item in contract.constraints.forbidden_patterns}) != len(
+            contract.constraints.forbidden_patterns
+        ):
+            raise ConfigError("persona constraint IDs must be unique")
+        if len(set(contract.constraints.required_markers)) != len(
+            contract.constraints.required_markers
+        ) or any(not marker.strip() for marker in contract.constraints.required_markers):
+            raise ConfigError("persona.constraints.required_markers must be unique and non-empty")
+    else:
+        _reject_unknown_fields(
+            definition.persona,
+            "persona",
+            frozenset(
+                {
+                    "role",
+                    "goals",
+                    "tone",
+                    "communication_style",
+                    "boundaries",
+                    "escalation_rules",
+                    "forbidden_behaviors",
+                }
+            ),
+        )
+        for key in ("role", "tone", "communication_style"):
+            if key in definition.persona:
+                value = definition.persona[key]
+                if not isinstance(value, str):
+                    raise ConfigError(f"persona.{key} must be a string")
+                _validate_text_bytes(f"persona.{key}", value, _MAX_AGENT_CONFIG_BYTES)
+        for key in ("goals", "boundaries", "escalation_rules", "forbidden_behaviors"):
+            if key in definition.persona:
+                values = definition.persona[key]
+                if not isinstance(values, list) or any(
+                    not isinstance(item, str) or not item.strip() for item in values
+                ):
+                    raise ConfigError(f"persona.{key} must be a list of non-empty strings")
+                for index, item in enumerate(values):
+                    _validate_text_bytes(f"persona.{key}[{index}]", item, _MAX_AGENT_CONFIG_BYTES)
 
 
 def _validate_mcp_config(config: Mapping[str, Any]) -> None:

@@ -80,7 +80,12 @@ from .tools import (
     ToolErrorCode,
 )
 from .tracing import _CURRENT_TRACE_ID, _PARENT_TRACE_ID, ExecutionTrace, TraceEvent, Tracer
-from .verification import PersonaVerifier, VerificationResult, Verifier
+from .verification import (
+    PersonaVerifier,
+    VerificationResult,
+    Verifier,
+    validate_persona_constraints,
+)
 
 _MAX_TOOL_ERROR_MESSAGE_CHARS = 512
 _MAX_TOOL_ERROR_TYPE_CHARS = 128
@@ -698,6 +703,10 @@ class Runtime:
 
     def _persona_check_enabled(self) -> bool:
         return bool(self.agent.definition.verification.get("persona_compliance", False))
+
+    def _persona_constraints_enabled(self) -> bool:
+        constraints = self.agent.definition.persona.get("constraints", {})
+        return isinstance(constraints, Mapping) and bool(constraints)
 
     async def run(
         self,
@@ -1589,6 +1598,96 @@ class Runtime:
                     kind="response",
                     output_chars=len(output),
                 )
+                persona_constraints: VerificationResult | None = None
+                repair_number = 0
+                repair_limit = int(definition.persona.get("repair_attempts", 0))
+                while self._persona_constraints_enabled():
+                    persona_constraints = validate_persona_constraints(
+                        output=output, persona=definition.persona
+                    )
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="persona_constraints",
+                        passed=persona_constraints.passed,
+                        result=persona_constraints.as_dict(),
+                    )
+                    if persona_constraints.passed:
+                        break
+                    violations = persona_constraints.details.get("violations", [])
+                    repairable = (
+                        isinstance(violations, list)
+                        and bool(violations)
+                        and all(
+                            isinstance(item, Mapping) and item.get("disposition") == "repairable"
+                            for item in violations
+                        )
+                    )
+                    if not repairable or repair_number >= repair_limit:
+                        raise AgentRuntimeError("Persona constraints were not satisfied")
+                    violations = cast(list[Mapping[str, object]], violations)
+                    repair_number += 1
+                    violation_ids = [str(item["id"]) for item in violations]
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="persona_repair",
+                        attempt=repair_number,
+                        violation_ids=violation_ids,
+                    )
+                    messages.extend(
+                        [
+                            {"role": "assistant", "content": output},
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Revise your previous response to satisfy these deterministic "
+                                    "persona constraint IDs: "
+                                    + ", ".join(violation_ids)
+                                    + ". Return only the corrected final response. "
+                                    "Do not call tools."
+                                ),
+                            },
+                        ]
+                    )
+                    repair_started = time.perf_counter()
+                    remaining = deadline - repair_started
+                    if remaining <= 0:
+                        raise AgentRuntimeError("Persona repair exceeded the run deadline")
+                    try:
+                        repair_response = await asyncio.wait_for(
+                            self._complete_model(
+                                messages=messages,
+                                tools=[],
+                                model=definition.model["model"],
+                                temperature=definition.model.get("temperature"),
+                                timeout_seconds=remaining,
+                                event_sink=None,
+                                trace=trace,
+                                deadline=deadline,
+                            ),
+                            timeout=remaining,
+                        )
+                    except Exception as exc:
+                        raise AgentRuntimeError("Persona repair failed") from exc
+                    if repair_response.tool_calls or not isinstance(repair_response.content, str):
+                        raise AgentRuntimeError("Persona repair returned an invalid response")
+                    _add_usage(total_usage, repair_response.usage)
+                    _add_budget_usage(budget_usage, repair_response.usage)
+                    _check_run_usage_limits(
+                        budget_usage,
+                        policies,
+                        require_usage=True,
+                        current_usage=repair_response.usage,
+                    )
+                    output = repair_response.content
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="persona_repair_completed",
+                        attempt=repair_number,
+                        duration_ms=(time.perf_counter() - repair_started) * 1000,
+                    )
                 structured_output = None
                 if self._active_output_validators:
                     output_validation_started = time.perf_counter()
@@ -1701,8 +1800,10 @@ class Runtime:
                         raise AgentRuntimeError(
                             "Configured persona compliance verification did not pass"
                         )
-                if self._active_output_validators or definition.verification.get(
-                    "persona_compliance", False
+                if (
+                    self._active_output_validators
+                    or definition.verification.get("persona_compliance", False)
+                    or self._persona_constraints_enabled()
                 ):
                     await self._emit(event_sink, "text_delta", text=output)
                 if self._sandbox_session is not None:
@@ -1730,6 +1831,10 @@ class Runtime:
                 result_metadata: dict[str, Any] = {
                     "agent": definition.name,
                     "usage": total_usage,
+                    "persona_constraints": (
+                        persona_constraints.as_dict() if persona_constraints is not None else None
+                    ),
+                    "persona_repair_attempts": repair_number,
                     "verification": verification.as_dict() if verification is not None else None,
                     "persona_verification": (
                         persona_verification.as_dict() if persona_verification is not None else None
@@ -2169,6 +2274,7 @@ class Runtime:
                 response.content
                 and not self._active_output_validators
                 and not self._persona_check_enabled()
+                and not self._persona_constraints_enabled()
             ):
                 await self._emit(event_sink, "text_delta", text=response.content)
             return response
@@ -2197,7 +2303,11 @@ class Runtime:
                     if delta.content_delta:
                         emitted_text = True
                         content.append(delta.content_delta)
-                        if not self._active_output_validators and not self._persona_check_enabled():
+                        if (
+                            not self._active_output_validators
+                            and not self._persona_check_enabled()
+                            and not self._persona_constraints_enabled()
+                        ):
                             await self._emit(event_sink, "text_delta", text=delta.content_delta)
                     if delta.usage:
                         usage.update(delta.usage)
