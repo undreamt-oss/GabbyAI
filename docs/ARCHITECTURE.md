@@ -353,3 +353,126 @@ named extension contracts and run the full CI matrix. The weighted scorecard rec
 implementation coverage separately from those remaining release gates.
 
 Each stage should land as small reviewable changes with acceptance criteria and tests. No hosted-production readiness claim should precede tenant isolation, authentication, resource limits, secrets handling, and operational documentation.
+
+## Architecture extensions
+
+The current runtime provides a useful base for improving behavioural consistency and interaction
+continuity without changing the host ownership model. `Agent.run()` and `Agent.arun()` remain
+stateless between invocations. Persistent sessions and recoverable executions are optional services
+around the runtime; applications that do not configure them continue to use the existing API.
+
+### Persona and output consistency
+
+`AgentDefinition.persona` in `src/gabby/config.py` currently accepts structured guidance fields and
+the resolver freezes them into `ResolvedAgentDefinition`. `Runtime._system_message()` compiles that
+guidance into model instructions. `PersonaVerifier` in `src/gabby/verification.py` can reject a
+completed response, but it is optional and its checks are supplied by the host.
+
+Keep conversational guidance separate from constraints Gabby can enforce directly. Add a versioned
+persona contract while preserving the current flat YAML fields as guidance. The enforceable portion
+should initially cover constraints with clear local semantics, such as bounded forbidden or
+required patterns, output length, and structured-output validity. Each violation should report a
+stable identifier, severity, and bounded evidence. Natural-language rules remain guidance unless a
+deterministic check is explicitly configured. Verification and repair must have explicit time,
+token, and attempt limits; rejected text must remain buffered and must never be sent to the caller.
+The configured fallback should be safe, traceable, and must not include the rejected response.
+
+Relevant code and coverage: `config.py`, `persona.py`, `verification.py`, `runtime.py`; see
+`tests/test_config.py`, `tests/test_persona.py`, `tests/test_verification.py`, and
+`tests/test_runtime.py`.
+
+### Execution governance and prompt assembly
+
+`Runtime._run()` in `src/gabby/runtime.py` already applies per-run deadlines and budgets, and checks
+tool calls against schemas and policy before invoking handlers. Approval is injected through
+`ApprovalHandler` in `src/gabby/approval.py`. Keep those checks in the runtime path so every tool
+side effect, including resumed work, passes the same authorization gate.
+
+Define one immutable prompt/context snapshot per model request, with a version and provenance for
+its configuration, persona, selected skills, caller context, and retrieved material. Record policy
+decisions, tool authorization, verification, repair, fallback, and escalation as structured events.
+Continue excluding prompts, credentials, and private user data from default telemetry. These events
+should reuse the existing `Tracer` contract in `src/gabby/tracing.py` where possible.
+
+### Sessions and context assembly
+
+`RunRequest` in `src/gabby/runtime.py` accepts bounded `context`, `memory`, and metadata. The
+Pydantic `HostContext` in `src/gabby/host_context.py` carries request-local preferences, a session
+summary, and retrieved snippets. Neither owns persistent history. Hosts currently select, store,
+authorize, and summarize that information themselves.
+
+If Gabby adds optional session support, define a `SessionStore` separately from execution
+checkpointing. A session record should contain a version, recent turns or summaries, pinned facts
+and decisions, and validated structured state. Updates should use optimistic concurrency so callers
+can detect stale writes. The host remains responsible for identity, access control, application
+knowledge, and retention.
+
+A context assembly component should choose from explicitly supplied history, pinned information,
+structured state, task progress, and on-demand retrieval. Its output should include source
+provenance, trust level, selected version, and a bounded token/byte estimate. Apply history windows
+and priority rules before serializing into the existing bounded run request. This is context
+selection, not an autonomous memory service; do not add a required vector database or move ownership
+of host knowledge into Gabby.
+
+### Execution recovery
+
+`Runtime.run()` creates transient execution state and returns an `ExecutionResult`. Approval can
+pause a live run, and ADRs 0100, 0108, and 0109 describe replay of retained SSE events. Neither
+mechanism stores enough execution state to resume work on another worker.
+
+An optional `ExecutionManager` and `CheckpointStore` should track execution ID and status, completed
+steps, pause reason, pending approval, validated tool results or references, configuration
+identity, and recovery metadata. Keep this store separate from `SessionStore` and the stream journal:
+their data lifetimes and recovery semantics differ. Validate checkpoint versions and configuration
+identity on resume. Persist no provider credentials or private chain-of-thought.
+
+Exactly-once execution of an external side effect cannot be guaranteed by checkpoint storage alone.
+Tools that may be replayed need an idempotency key or a reconciliation operation; otherwise recovery
+must stop for explicit review instead of repeating the side effect. A SQLite adapter should use
+versioned schemas, bounded records, transactions, and concurrency tests.
+
+### Multi-agent state
+
+`AgentTool` in `src/gabby/composition.py` passes a task string to a child agent and does not share
+context implicitly. The host pipeline in ADR 0130 leaves routing, checkpoints, authorization, and
+workflow state with the host. Preserve these defaults.
+
+If coordinated state is added, distinguish session, task, and agent-local scopes. Context sharing
+must be explicit per participant; shared updates must validate against a schema and use version
+checks. Keep agent-local information isolated and do not expose private intermediate reasoning.
+Record dependencies and execution IDs needed to explain the final result without turning the runtime
+into a general workflow engine.
+
+### Evaluation and observability
+
+`src/gabby/evaluation.py` currently runs bounded JSONL cases once and reports deterministic checks.
+Extend that format additively with repeated runs (`gabby evaluate ... --repeat N`, default `N=1`).
+Report pass rate and the share of cases passing every repetition separately. Include persona
+violations, verification outcomes, repair/fallback/escalation and recovery rates where those events
+are available. Report p50/p95 latency and token usage only when providers supply the necessary
+measurements; distinguish unavailable values from zero. Include model, configuration, and repeat
+metadata, and support baseline comparisons with configurable CI thresholds. Repetition measures
+observed model consistency; it does not guarantee deterministic generation.
+
+Use labeled fixtures for false-positive and false-negative rates. Add golden, adversarial/persona,
+escalation, tool authorization, multi-turn continuity, and recovery cases. Keep retrieval and
+embedding evaluation as separate evaluations. Structured tracing should include execution IDs,
+policy decisions, verification, repair, fallback, approvals, checkpointing, and recovery while
+continuing to omit sensitive payloads by default.
+
+### Compatibility and delivery
+
+- Keep existing `Agent.run()`/`arun()` calls, YAML definitions, `RunRequest` fields,
+  `VerificationResult`, and verifier protocols working. Add new configuration fields and report
+  fields compatibly; default repeat count is one and persistence remains opt-in.
+- Keep approval audit, SSE event journals, session records, and execution checkpoints as separate
+  contracts, even when they use SQLite.
+- Add each public contract with its own ADR, docs, examples, and focused tests. Test malformed
+  configurations, authorization before side effects, cancellation, concurrent updates, interrupted
+  persistence, stale checkpoints, duplicate tool effects, and data isolation.
+- Use fake providers and stores for normal CI. Keep live provider and deployment acceptance checks
+  opt-in and report exactly which combinations they cover.
+
+These additions should extend the existing runtime and adapter boundaries. The host continues to own
+caller identity and application data, while Gabby remains responsible for bounded execution and
+enforcement of configured runtime contracts.
