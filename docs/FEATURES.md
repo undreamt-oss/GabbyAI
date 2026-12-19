@@ -21,7 +21,7 @@ complete deployment evidence. Some optional capabilities also have experimental 
 | Classification | Capabilities |
 |---|---|
 | Core | Stateless agent construction and runs; immutable resolved definitions; bounded model/tool loop, declared grants, cancellation, result and trace; versioned source skills and deterministic selection; Python embedding/client; FastAPI run/SSE API; in-memory BM25, local SQLite FTS5/vector retrieval, and bounded UTF-8 text/Markdown ingestion. |
-| Optional | Structured personas and greetings; model-assisted persona drafts; planning, retries, parallel-safe host tools, approvals, output verification, structured output; signed package registry and revocation; JWT/OIDC authentication, request-rate controls, resumable stream journals, embedded fixed tenant/model routes; Docker/Podman sandboxing and warm pool; MCP, OpenTelemetry, LF TRACE, signed audit, orchestration adapters, and host-provided retrieval/embedding/reranking. |
+| Optional | Structured personas and greetings; model-assisted persona drafts; planning, retries, parallel-safe host tools, approvals, output verification, structured output; optional session persistence and context assembly; versioned execution checkpoints with a SQLite adapter; signed package registry and revocation; JWT/OIDC authentication, request-rate controls, resumable stream journals, embedded fixed tenant/model routes; Docker/Podman sandboxing and warm pool; MCP, OpenTelemetry, LF TRACE, signed audit, orchestration adapters, and host-provided retrieval/embedding/reranking. |
 | Experimental | Provider-specific adapters and model combinations; public extension, sandbox, registry, and routing interfaces outside the named beta-supported set; stream replay details; generated TypeScript/Go/Rust SDK APIs; source starter packs and optional signed release assets; warm pool and platform/engine combinations without live acceptance. |
 | Host-owned | Identity and tenant authorization; per-tenant tool/data isolation and retrieval scope; conversations, memory, and durable application state; model accounts and credentials; custom tool handlers, approval decisions, shared quotas and journals, publisher trust keys, deployment, TLS, monitoring, and evidence retention. |
 
@@ -70,6 +70,10 @@ user guide](README_GUIDE.md#host-context-for-personalization), and the [stateles
   and response byte limits, tool input/result limits, retrieval-context limits, and per-run token
   and estimated-cost circuit breakers. Cost is calculated from configured rates and provider
   reported usage; it is not a provider billing cap.
+- **Optional execution recovery:** `ExecutionManager` and `CheckpointStore` record progress, pauses,
+  approvals, step results, and configuration identity for another worker to resume. The SQLite
+  reference adapter uses versioned compare-and-swap updates. Uncertain external effects require host
+  reconciliation before replay; checkpoints do not make non-idempotent operations exactly once.
 - **Results and errors:** Python runs return output, metadata, usage, and an execution trace. Tool
   and HTTP failures use bounded, sanitized error details and stable error categories.
 - **Optional planning and revisions:** inject a planner to create an advisory structured plan.

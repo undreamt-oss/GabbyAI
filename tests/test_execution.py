@@ -1,0 +1,285 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Copyright 2026-present Gabby Contributors.
+
+"""Durable execution lifecycle, recovery, and side-effect replay contracts."""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from gabby import (
+    CheckpointStoreError,
+    ExecutionAlreadyExistsError,
+    ExecutionManager,
+    ExecutionRecord,
+    ExecutionRecoveryError,
+    ExecutionStep,
+    ExecutionStepConflict,
+    ExecutionVersionConflict,
+    SQLiteCheckpointStore,
+)
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_lifecycle_resumes_after_store_and_manager_restart(tmp_path: Path) -> None:
+    database = tmp_path / "executions.sqlite3"
+    manager = ExecutionManager(SQLiteCheckpointStore(database))
+    created = await manager.create(
+        execution_id="run-42",
+        config_version="agent:7",
+        task_ref="ticket:42",
+        task_label="Resolve ticket",
+        recovery_metadata={"cursor": "stage-1"},
+    )
+    progressed = await manager.update_progress(
+        created.execution_id,
+        expected_version=created.version,
+        progress="Collecting account facts",
+    )
+    paused = await manager.pause(
+        created.execution_id,
+        expected_version=progressed.version,
+        reason="approval",
+        reference="approval:req-42",
+    )
+
+    restarted = ExecutionManager(SQLiteCheckpointStore(database))
+    loaded = await restarted.get(created.execution_id)
+    assert loaded == paused
+    assert loaded is not None
+    with pytest.raises(ExecutionRecoveryError, match="requires an approval"):
+        await restarted.resume(
+            created.execution_id,
+            expected_version=loaded.version,
+            config_version="agent:7",
+        )
+
+    approved = await restarted.resolve_pause(
+        created.execution_id,
+        expected_version=loaded.version,
+        decision="approved",
+    )
+    with pytest.raises(ExecutionRecoveryError, match="configuration version"):
+        await restarted.resume(
+            created.execution_id,
+            expected_version=approved.version,
+            config_version="agent:8",
+        )
+    resumed = await restarted.resume(
+        created.execution_id,
+        expected_version=approved.version,
+        config_version="agent:7",
+    )
+
+    assert resumed.status == "running"
+    assert resumed.pause is None
+    assert resumed.progress == "Collecting account facts"
+    assert resumed.config_version == "agent:7"
+    assert resumed.recovery_metadata == {"cursor": "stage-1"}
+
+
+@pytest.mark.asyncio
+async def test_uncertain_side_effect_requires_reconciliation_before_replay(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "side-effects.sqlite3"
+    manager = ExecutionManager(SQLiteCheckpointStore(database))
+    execution = await manager.create(config_version="agent:1", execution_id="side-effect")
+    claimed = await manager.claim_step(
+        execution.execution_id,
+        expected_version=execution.version,
+        step_id="send-payment",
+        idempotency_key="payment:order-42",
+    )
+
+    # Simulate a worker failure after it claimed the operation but before saving a result.
+    restarted = ExecutionManager(SQLiteCheckpointStore(database))
+    loaded = await restarted.get(execution.execution_id)
+    assert loaded is not None
+    with pytest.raises(ExecutionStepConflict, match="running"):
+        await restarted.claim_step(
+            execution.execution_id,
+            expected_version=loaded.version,
+            step_id="send-payment",
+            idempotency_key="payment:order-42",
+        )
+
+    authorized = await restarted.reconcile_step(
+        execution.execution_id,
+        expected_version=loaded.version,
+        step_id="send-payment",
+        completed=False,
+        replay_authorized=True,
+    )
+    replay_claim = await restarted.claim_step(
+        execution.execution_id,
+        expected_version=authorized.version,
+        step_id="send-payment",
+        idempotency_key="payment:order-42",
+    )
+    completed = await restarted.complete_step(
+        execution.execution_id,
+        expected_version=replay_claim.version,
+        step_id="send-payment",
+        result_ref="payments:receipt-42",
+    )
+
+    assert claimed.steps[0].status == "running"
+    assert completed.completed_steps[0].result_ref == "payments:receipt-42"
+    assert completed.completed_steps[0].idempotency_key == "payment:order-42"
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_can_record_an_external_operation_already_completed(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "reconcile.sqlite3"
+    manager = ExecutionManager(SQLiteCheckpointStore(database))
+    execution = await manager.create(config_version="agent:1")
+    claimed = await manager.claim_step(
+        execution.execution_id,
+        expected_version=execution.version,
+        step_id="send-email",
+        idempotency_key="email:case-3",
+    )
+    uncertain = await manager.fail_step(
+        execution.execution_id,
+        expected_version=claimed.version,
+        step_id="send-email",
+        error_code="connection_lost",
+    )
+    with pytest.raises(ExecutionRecoveryError, match="reconciliation"):
+        await manager.finish(
+            execution.execution_id,
+            expected_version=uncertain.version,
+            status="completed",
+        )
+
+    reconciled = await manager.reconcile_step(
+        execution.execution_id,
+        expected_version=uncertain.version,
+        step_id="send-email",
+        completed=True,
+        result={"delivered": True},
+    )
+    finished = await manager.finish(
+        execution.execution_id,
+        expected_version=reconciled.version,
+        status="completed",
+    )
+    assert finished.status == "completed"
+    assert finished.completed_steps[0].result == {"delivered": True}
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_store_compare_and_swap_allows_one_concurrent_writer(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "concurrent.sqlite3"
+    first = ExecutionManager(SQLiteCheckpointStore(database))
+    second = ExecutionManager(SQLiteCheckpointStore(database))
+    created = await first.create(config_version="agent:1", execution_id="shared")
+
+    async def update(manager: ExecutionManager, value: str) -> str:
+        try:
+            await manager.update_progress(
+                created.execution_id,
+                expected_version=created.version,
+                progress=value,
+            )
+        except ExecutionVersionConflict:
+            return "conflict"
+        return "updated"
+
+    outcomes = await asyncio.gather(update(first, "worker-a"), update(second, "worker-b"))
+    assert sorted(outcomes) == ["conflict", "updated"]
+    stored = await first.get(created.execution_id)
+    assert stored is not None
+    assert stored.version == 2
+    assert stored.progress in {"worker-a", "worker-b"}
+
+
+@pytest.mark.asyncio
+async def test_execution_create_rejects_duplicates_and_invalid_store_versions(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "validation.sqlite3"
+    manager = ExecutionManager(SQLiteCheckpointStore(database))
+    await manager.create(config_version="agent:1", execution_id="duplicate")
+    with pytest.raises(ExecutionAlreadyExistsError):
+        await manager.create(config_version="agent:1", execution_id="duplicate")
+
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("PRAGMA user_version = 3")
+    assert await SQLiteCheckpointStore(database).get("duplicate") is not None
+
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "UPDATE gabby_execution_store_metadata SET schema_version = 2 WHERE id = 1"
+        )
+    with pytest.raises(CheckpointStoreError, match="newer"):
+        await SQLiteCheckpointStore(database).get("duplicate")
+
+
+@pytest.mark.asyncio
+async def test_pause_rejection_is_terminal_and_stale_versions_fail(tmp_path: Path) -> None:
+    manager = ExecutionManager(SQLiteCheckpointStore(tmp_path / "pause.sqlite3"))
+    created = await manager.create(config_version="agent:1")
+    paused = await manager.pause(
+        created.execution_id,
+        expected_version=created.version,
+        reason="escalation",
+        reference="escalation:security-review",
+    )
+    with pytest.raises(ExecutionVersionConflict):
+        await manager.resolve_pause(
+            created.execution_id,
+            expected_version=created.version,
+            decision="approved",
+        )
+    rejected = await manager.resolve_pause(
+        created.execution_id,
+        expected_version=paused.version,
+        decision="rejected",
+    )
+    with pytest.raises(ExecutionRecoveryError, match="cannot resume"):
+        await manager.resume(
+            created.execution_id,
+            expected_version=rejected.version,
+            config_version="agent:1",
+        )
+
+
+def test_execution_record_bounds_state_and_rejects_duplicate_step_ids() -> None:
+    record: dict[str, Any] = {
+        "execution_id": "bounded",
+        "version": 1,
+        "status": "running",
+        "created_at": 1.0,
+        "updated_at": 1.0,
+        "config_version": "agent:1",
+    }
+    with pytest.raises(ValidationError, match="unique"):
+        step = ExecutionStep(step_id="one", idempotency_key="key", status="running")
+        ExecutionRecord.model_validate({**record, "steps": (step, step)})
+
+    with pytest.raises(ValidationError):
+        ExecutionRecord.model_validate({**record, "recovery_metadata": {"state": "x" * 262_145}})

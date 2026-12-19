@@ -1114,6 +1114,55 @@ reasons. `snapshot.as_dict()` excludes context text, while `snapshot.serialize()
 execution-ready JSON envelope. The host remains responsible for choosing and authorizing each
 source before assembly, including the session record passed to `recent_session_history()`.
 
+### Execution checkpoints and recovery
+
+`ExecutionManager` and `CheckpointStore` persist task progress separately from conversation history.
+The SQLite adapter is suitable for local development; applications can provide another store that
+implements the atomic versioned update contract. The manager records references and bounded results
+but does not own task execution, approval UI, identity, or external tool effects.
+
+```python
+from gabby import ExecutionManager, SQLiteCheckpointStore
+
+executions = ExecutionManager(SQLiteCheckpointStore("./.gabby/executions.sqlite3"))
+record = await executions.create(
+    execution_id="job-842",
+    config_version="support-agent:12",
+    task_ref="ticket:842",
+    task_label="Review order status",
+)
+
+# Save an approval pause before releasing the worker.
+record = await executions.pause(
+    record.execution_id,
+    expected_version=record.version,
+    reason="approval",
+    reference="approval:request-842",
+)
+
+# A later worker loads the persisted checkpoint and records the host's decision.
+record = await executions.resolve_pause(
+    record.execution_id,
+    expected_version=record.version,
+    decision="approved",
+)
+record = await executions.resume(
+    record.execution_id,
+    expected_version=record.version,
+    config_version="support-agent:12",
+)
+```
+
+Every update uses `expected_version`; stale workers fail with `ExecutionVersionConflict`. Resume
+requires the same configuration version and a resolved approval or escalation. For an external
+operation, call `claim_step()` with a stable idempotency key before invoking the host tool, then
+persist its validated output or host reference with `complete_step()`. If a worker stops after the
+claim, a second worker cannot repeat the step automatically. Reconcile the external outcome first;
+if replay is safe because the downstream service honors the same idempotency key, explicitly
+authorize it with `reconcile_step()`. Storage does not make non-idempotent external effects exactly
+once. The host should store sanitized task labels and external references, protect the SQLite file,
+and define its own retention and tenant isolation policy.
+
 `gabby evaluate` runs a bounded JSON Lines regression dataset sequentially against the configured
 agent. Each case is a fresh stateless request with its own `context` and `memory`. Use `--repeat N`
 to run the full dataset up to 100 times per case; it defaults to one. The report includes the

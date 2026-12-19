@@ -99,6 +99,21 @@ from .evaluation import (
     evaluate_agent,
     load_evaluation_dataset,
 )
+from .execution import (
+    CheckpointStore,
+    CheckpointStoreError,
+    ExecutionAlreadyExistsError,
+    ExecutionError,
+    ExecutionManager,
+    ExecutionNotFoundError,
+    ExecutionPause,
+    ExecutionRecord,
+    ExecutionRecoveryError,
+    ExecutionStep,
+    ExecutionStepConflict,
+    ExecutionVersionConflict,
+)
+from .execution_sqlite import SQLiteCheckpointStore
 from .host_context import HostContext
 from .hybrid import HybridRetriever, RerankingRetriever
 from .indexing import (
@@ -303,6 +318,19 @@ __all__ = [
     "ContextTrust",
     "ConflictPolicy",
     "TokenEstimator",
+    "CheckpointStore",
+    "CheckpointStoreError",
+    "ExecutionAlreadyExistsError",
+    "ExecutionError",
+    "ExecutionManager",
+    "ExecutionNotFoundError",
+    "ExecutionPause",
+    "ExecutionRecord",
+    "ExecutionRecoveryError",
+    "ExecutionStep",
+    "ExecutionStepConflict",
+    "ExecutionVersionConflict",
+    "SQLiteCheckpointStore",
     "AnthropicProvider",
     "ApprovalDecision",
     "ApprovalAuditSink",
