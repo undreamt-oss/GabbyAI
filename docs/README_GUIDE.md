@@ -1019,6 +1019,40 @@ The host must authenticate the caller and select the matching data before submit
 snippets as untrusted content. Snippets cannot grant tools or override runtime policies. Gabby does
 not persist this envelope or isolate tenants on the host's behalf.
 
+### Optional session storage
+
+`SessionManager` and `SessionStore` provide optional session persistence independently of
+`Agent.run()`. The SQLite reference adapter stores a bounded history, metadata, structured state, and
+pinned persona/context references. Hosts can implement `SessionStore` for another database. Session
+records do not establish user identity, enforce access control, define retention, or own application
+knowledge; the host must select and authorize every session before reading or updating it.
+
+```python
+from gabby import SQLiteSessionStore, SessionManager, SessionMessage
+
+sessions = SessionManager(SQLiteSessionStore("./.gabby/sessions.sqlite3"), max_turns=80)
+session = await sessions.create(
+    metadata={"channel": "support"},
+    pinned_persona_ref="support:v2",
+)
+session = await sessions.append_turn(
+    session.session_id,
+    (
+        SessionMessage(role="user", content="I need help with an order."),
+        SessionMessage(role="assistant", content="What is the order number?"),
+    ),
+    expected_version=session.version,
+)
+```
+
+Each successful update increments the session version. Pass the version you read as
+`expected_version`; a stale write raises `SessionVersionConflict` instead of overwriting a newer
+update. History is windowed to the newest configured turns. Each turn holds up to 100 messages; the
+store bounds each record to 1,000 messages or 1 MiB, and each update to 100 turns. The host owns the
+database file, backup, access control, and retention policy. Loading a session does not
+automatically add its contents to a model request; select and pass only the context needed for each
+stateless run.
+
 `gabby evaluate` runs a bounded JSON Lines regression dataset sequentially against the configured
 agent. Each case is a fresh stateless request with its own `context` and `memory`. Use `--repeat N`
 to run the full dataset up to 100 times per case; it defaults to one. The report includes the
