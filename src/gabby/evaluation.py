@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -28,12 +28,14 @@ from .agent import Agent
 from .runtime import ExecutionResult
 
 MAX_EVALUATION_CASES = 1_000
+MAX_EVALUATION_RUNS = 10_000
 MAX_EVALUATION_DATASET_BYTES = 10 * 1024 * 1024
 MAX_EVALUATION_CASE_BYTES = 1024 * 1024
 MAX_EVALUATION_EXPECTATIONS_PER_CASE = 1_000
 MAX_EVALUATION_EXPECTATIONS = 10_000
 MAX_REPORTED_TOOL_CALLS = 20
 MAX_REPORTED_TOOL_NAME_CHARS = 64
+MAX_EVALUATION_REPEATS = 100
 _NO_STRUCTURED_EXPECTATION = object()
 _CASE_FIELDS = frozenset(
     {
@@ -176,6 +178,7 @@ class EvaluationCaseResult:
     tool_call_count: int = 0
     tool_calls_truncated: bool = False
     error_type: str | None = None
+    repetition: int = 1
 
     @property
     def passed(self) -> bool:
@@ -186,6 +189,7 @@ class EvaluationCaseResult:
         """Return a JSON-ready result without model output or exception details."""
         return {
             "case_id": self.case_id,
+            "repetition": self.repetition,
             "passed": self.passed,
             "checks": [{"name": check.name, "passed": check.passed} for check in self.checks],
             "duration_ms": self.duration_ms,
@@ -203,6 +207,9 @@ class EvaluationReport:
 
     results: tuple[EvaluationCaseResult, ...]
     duration_ms: float
+    repeat_count: int = 1
+    model_id: str | None = None
+    configuration_versions: tuple[str, ...] = ()
 
     @property
     def passed_count(self) -> int:
@@ -211,15 +218,45 @@ class EvaluationReport:
 
     @property
     def score(self) -> float:
-        """Fraction of passing cases, or zero for an empty suite."""
+        """Fraction of passing executions, or zero for an empty suite."""
         return self.passed_count / len(self.results) if self.results else 0.0
+
+    @property
+    def consistency_rate(self) -> float:
+        """Fraction of cases that passed every repetition."""
+        case_ids = {result.case_id for result in self.results}
+        if not case_ids:
+            return 0.0
+        consistent = sum(
+            all(result.passed for result in self.results if result.case_id == case_id)
+            for case_id in case_ids
+        )
+        return consistent / len(case_ids)
+
+    @property
+    def p50_latency_ms(self) -> float | None:
+        """Median run latency, or None when no executions were recorded."""
+        return _percentile((result.duration_ms for result in self.results), 0.50)
+
+    @property
+    def p95_latency_ms(self) -> float | None:
+        """95th percentile run latency, or None when no executions were recorded."""
+        return _percentile((result.duration_ms for result in self.results), 0.95)
 
     def as_dict(self) -> dict[str, Any]:
         """Return aggregate metrics and per-case checks as JSON-ready data."""
         return {
-            "case_count": len(self.results),
+            "case_count": len({result.case_id for result in self.results}),
+            "run_count": len(self.results),
             "passed_count": self.passed_count,
             "score": self.score,
+            "pass_rate": self.score,
+            "consistency_rate": self.consistency_rate,
+            "repeat_count": self.repeat_count,
+            "model_id": self.model_id,
+            "configuration_versions": list(self.configuration_versions),
+            "p50_latency_ms": self.p50_latency_ms,
+            "p95_latency_ms": self.p95_latency_ms,
             "duration_ms": self.duration_ms,
             "results": [result.as_dict() for result in self.results],
         }
@@ -331,12 +368,20 @@ def load_evaluation_dataset(path: str | Path) -> tuple[EvaluationCase, ...]:
 async def evaluate_agent(
     agent: EvaluationAgent | Agent,
     cases: Sequence[EvaluationCase],
+    *,
+    repeat: int = 1,
 ) -> EvaluationReport:
     """Run cases sequentially without sharing conversation or memory between them."""
+    if isinstance(repeat, bool) or not isinstance(repeat, int):
+        raise EvaluationError("repeat must be an integer")
+    if not 1 <= repeat <= MAX_EVALUATION_REPEATS:
+        raise EvaluationError(f"repeat must be between 1 and {MAX_EVALUATION_REPEATS}")
     if not isinstance(cases, Sequence) or isinstance(cases, (str, bytes)):
         raise TypeError("cases must be a sequence of EvaluationCase values")
     if not 1 <= len(cases) <= MAX_EVALUATION_CASES:
         raise EvaluationError(f"cases must contain 1 through {MAX_EVALUATION_CASES} entries")
+    if len(cases) * repeat > MAX_EVALUATION_RUNS:
+        raise EvaluationError(f"evaluation suite exceeds {MAX_EVALUATION_RUNS} total runs")
     if any(not isinstance(case, EvaluationCase) for case in cases):
         raise TypeError("cases must contain EvaluationCase values")
     if len({case.id for case in cases}) != len(cases):
@@ -363,78 +408,106 @@ async def evaluate_agent(
 
     started = time.perf_counter()
     results: list[EvaluationCaseResult] = []
-    for case in cases:
-        case_started = time.perf_counter()
-        try:
-            result = await agent.arun(
-                case.input,
-                context=case.context,
-                memory=case.memory,
-                metadata=case.metadata,
+    configuration_versions: set[str] = set()
+    for repetition in range(1, repeat + 1):
+        for case in cases:
+            case_started = time.perf_counter()
+            try:
+                result = await agent.arun(
+                    case.input,
+                    context=case.context,
+                    memory=case.memory,
+                    metadata=case.metadata,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                results.append(
+                    EvaluationCaseResult(
+                        case_id=case.id,
+                        checks=(),
+                        duration_ms=(time.perf_counter() - case_started) * 1000,
+                        trace_id=None,
+                        tool_calls=(),
+                        error_type=type(exc).__name__,
+                        repetition=repetition,
+                    )
+                )
+                continue
+
+            configuration_version = result.trace.metadata.get("configuration_snapshot_sha256")
+            if isinstance(configuration_version, str):
+                configuration_versions.add(configuration_version)
+            all_tool_calls = tuple(
+                event.details["name"]
+                for event in result.trace.events
+                if event.kind == "tool_call" and isinstance(event.details.get("name"), str)
             )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
+            checks: list[EvaluationCheck] = []
+            if case.expected_output is not None:
+                checks.append(
+                    EvaluationCheck("exact_output", result.output == case.expected_output)
+                )
+            if case.expected_structured_output is not _NO_STRUCTURED_EXPECTATION:
+                checks.append(
+                    EvaluationCheck(
+                        "structured_output",
+                        "structured_output" in result.metadata
+                        and _json_values_equal(
+                            result.metadata["structured_output"], case.expected_structured_output
+                        ),
+                    )
+                )
+            checks.extend(
+                EvaluationCheck(f"contains:{index}", expected in result.output)
+                for index, expected in enumerate(case.expected_contains)
+            )
+            checks.extend(
+                EvaluationCheck(f"required_tool:{index}", name in all_tool_calls)
+                for index, name in enumerate(case.required_tools)
+            )
+            checks.extend(
+                EvaluationCheck(f"forbidden_tool:{index}", name not in all_tool_calls)
+                for index, name in enumerate(case.forbidden_tools)
+            )
             results.append(
                 EvaluationCaseResult(
                     case_id=case.id,
-                    checks=(),
+                    checks=tuple(checks),
                     duration_ms=(time.perf_counter() - case_started) * 1000,
-                    trace_id=None,
-                    tool_calls=(),
-                    error_type=type(exc).__name__,
-                )
-            )
-            continue
-
-        all_tool_calls = tuple(
-            event.details["name"]
-            for event in result.trace.events
-            if event.kind == "tool_call" and isinstance(event.details.get("name"), str)
-        )
-        checks: list[EvaluationCheck] = []
-        if case.expected_output is not None:
-            checks.append(EvaluationCheck("exact_output", result.output == case.expected_output))
-        if case.expected_structured_output is not _NO_STRUCTURED_EXPECTATION:
-            checks.append(
-                EvaluationCheck(
-                    "structured_output",
-                    "structured_output" in result.metadata
-                    and _json_values_equal(
-                        result.metadata["structured_output"], case.expected_structured_output
+                    trace_id=result.trace.trace_id,
+                    tool_calls=tuple(
+                        name[:MAX_REPORTED_TOOL_NAME_CHARS]
+                        for name in all_tool_calls[:MAX_REPORTED_TOOL_CALLS]
                     ),
+                    tool_call_count=len(all_tool_calls),
+                    tool_calls_truncated=(
+                        len(all_tool_calls) > MAX_REPORTED_TOOL_CALLS
+                        or any(len(name) > MAX_REPORTED_TOOL_NAME_CHARS for name in all_tool_calls)
+                    ),
+                    repetition=repetition,
                 )
             )
-        checks.extend(
-            EvaluationCheck(f"contains:{index}", expected in result.output)
-            for index, expected in enumerate(case.expected_contains)
-        )
-        checks.extend(
-            EvaluationCheck(f"required_tool:{index}", name in all_tool_calls)
-            for index, name in enumerate(case.required_tools)
-        )
-        checks.extend(
-            EvaluationCheck(f"forbidden_tool:{index}", name not in all_tool_calls)
-            for index, name in enumerate(case.forbidden_tools)
-        )
-        results.append(
-            EvaluationCaseResult(
-                case_id=case.id,
-                checks=tuple(checks),
-                duration_ms=(time.perf_counter() - case_started) * 1000,
-                trace_id=result.trace.trace_id,
-                tool_calls=tuple(
-                    name[:MAX_REPORTED_TOOL_NAME_CHARS]
-                    for name in all_tool_calls[:MAX_REPORTED_TOOL_CALLS]
-                ),
-                tool_call_count=len(all_tool_calls),
-                tool_calls_truncated=(
-                    len(all_tool_calls) > MAX_REPORTED_TOOL_CALLS
-                    or any(len(name) > MAX_REPORTED_TOOL_NAME_CHARS for name in all_tool_calls)
-                ),
-            )
-        )
-    return EvaluationReport(tuple(results), (time.perf_counter() - started) * 1000)
+    configured_model = agent.definition.model.get("model") if isinstance(agent, Agent) else None
+    model_id = configured_model if isinstance(configured_model, str) else None
+    return EvaluationReport(
+        tuple(results),
+        (time.perf_counter() - started) * 1000,
+        repeat,
+        model_id,
+        tuple(sorted(configuration_versions)),
+    )
+
+
+def _percentile(values: Iterable[float], percentile: float) -> float | None:
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    position = (len(ordered) - 1) * percentile
+    lower = int(position)
+    upper = min(len(ordered) - 1, lower + 1)
+    fraction = position - lower
+    return ordered[lower] + fraction * (ordered[upper] - ordered[lower])
 
 
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:

@@ -957,7 +957,8 @@ gabby knowledge search "installation requirements" --database ./.gabby/knowledge
 gabby knowledge evaluate --dataset ./retrieval.jsonl --database ./.gabby/knowledge.db
 gabby embeddings evaluate --dataset ./embedding.jsonl --provider-config ./embedding-provider.json
 gabby run ./agent.yaml "Summarize this task" --knowledge-db ./.gabby/knowledge.db
-gabby evaluate ./agent.yaml --dataset ./evaluation.jsonl
+gabby evaluate ./agent.yaml --dataset ./evaluation.jsonl --repeat 5 \
+  --baseline ./evaluation-baseline.json --max-regression 0.05
 mkdir -p ./dist
 gabby skill pack ./skills/debugging --output ./dist/debugging.gabskill
 gabby skill install ./dist/debugging.gabskill --registry ./skills
@@ -1019,9 +1020,17 @@ snippets as untrusted content. Snippets cannot grant tools or override runtime p
 not persist this envelope or isolate tenants on the host's behalf.
 
 `gabby evaluate` runs a bounded JSON Lines regression dataset sequentially against the configured
-agent. Each case is a fresh stateless request with its own `context` and `memory`. Expectations are
-deterministic: exact output, required output substrings, expected parsed structured output, required
-tool calls, and forbidden tool calls. `expected_structured_output` compares JSON values from
+agent. Each case is a fresh stateless request with its own `context` and `memory`. Use `--repeat N`
+to run the full dataset up to 100 times per case; it defaults to one. The report includes the
+execution pass rate, the share of cases that passed every repetition, and p50/p95 run latency. It
+also records the model identifier and configuration snapshot hashes when the runtime supplies them.
+The evaluator caps one invocation at 10,000 total case runs.
+Repeated runs measure observed model consistency and do not guarantee identical model outputs.
+Capture a report from a previous run and pass it with `--baseline` to compare pass rates. The
+command exits with status 1 if the pass rate drops by more than `--max-regression` (default `0.05`),
+or if any evaluation run fails its expectations. Expectations are deterministic: exact output,
+required output substrings, expected parsed structured output, required tool calls, and forbidden
+tool calls. `expected_structured_output` compares JSON values from
 `ExecutionResult.metadata["structured_output"]`, so formatting changes in the raw response do not
 break the case. A case must declare at least one expectation. The command prints JSON metrics and
 exits with status 1 if any case fails, which makes it usable as a CI gate. Datasets are limited to

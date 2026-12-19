@@ -150,6 +150,39 @@ async def test_evaluation_scores_output_and_tool_expectations_without_shared_sta
 
 
 @pytest.mark.asyncio
+async def test_evaluation_repeats_cases_and_reports_consistency_and_latency() -> None:
+    agent = FakeAgent(["yes", "no", "yes", "yes"])
+    cases = (
+        EvaluationCase(id="first", input="first", expected_output="yes"),
+        EvaluationCase(id="second", input="second", expected_output="yes"),
+    )
+
+    report = await evaluate_agent(agent, cases, repeat=2)
+    data = report.as_dict()
+
+    assert [result.repetition for result in report.results] == [1, 1, 2, 2]
+    assert data["case_count"] == 2
+    assert data["run_count"] == 4
+    assert data["repeat_count"] == 2
+    assert report.score == 0.75
+    assert report.consistency_rate == 0.5
+    assert report.p50_latency_ms is not None
+    assert report.p95_latency_ms is not None
+    assert len(agent.requests) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeat", [0, 101, True, 1.5])
+async def test_evaluation_rejects_invalid_repeat_count(repeat: Any) -> None:
+    with pytest.raises(EvaluationError, match="repeat"):
+        await evaluate_agent(
+            FakeAgent([]),
+            [EvaluationCase(id="one", input="task", expected_output="x")],
+            repeat=repeat,
+        )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("actual", "expected", "passed"),
     [

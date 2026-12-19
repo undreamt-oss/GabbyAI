@@ -473,6 +473,8 @@ def test_cli_evaluate_emits_json_and_returns_failure_status_for_regressions(
         '{"id":"fail","input":"mismatch","expected_output":"expected"}\n',
         encoding="utf-8",
     )
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text('{"score":0.75}', encoding="utf-8")
 
     class EvaluationAgent:
         def __init__(self, _definition: object) -> None:
@@ -490,12 +492,33 @@ def test_cli_evaluate_emits_json_and_returns_failure_status_for_regressions(
     monkeypatch.setattr(cli_module, "load_agent", lambda _path: SimpleNamespace(knowledge={}))
     monkeypatch.setattr(cli_module, "Agent", EvaluationAgent)
 
-    assert main(["evaluate", str(tmp_path / "agent.yaml"), "--dataset", str(dataset)]) == 1
+    assert (
+        main(
+            [
+                "evaluate",
+                str(tmp_path / "agent.yaml"),
+                "--dataset",
+                str(dataset),
+                "--repeat",
+                "2",
+                "--baseline",
+                str(baseline),
+                "--max-regression",
+                "0.1",
+            ]
+        )
+        == 1
+    )
     result = json.loads(capsys.readouterr().out)
     assert result["case_count"] == 2
-    assert result["passed_count"] == 1
+    assert result["run_count"] == 4
+    assert result["repeat_count"] == 2
+    assert result["passed_count"] == 2
     assert result["score"] == 0.5
-    assert [case["passed"] for case in result["results"]] == [True, False]
+    assert result["baseline_score"] == 0.75
+    assert result["score_delta"] == -0.25
+    assert result["regression_gate_passed"] is False
+    assert [case["passed"] for case in result["results"]] == [True, False, True, False]
 
 
 def test_cli_run_passes_input_context_and_reports_trace(

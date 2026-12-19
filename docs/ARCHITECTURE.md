@@ -454,13 +454,15 @@ into a general workflow engine.
 
 ### Evaluation and observability
 
-`src/gabby/evaluation.py` currently runs bounded JSONL cases once and reports deterministic checks.
-Extend that format additively with repeated runs (`gabby evaluate ... --repeat N`, default `N=1`).
-Report pass rate and the share of cases passing every repetition separately. Include persona
+`src/gabby/evaluation.py` runs bounded JSONL cases sequentially, with one repetition by default and
+an optional bounded repeat count (`gabby evaluate ... --repeat N`, maximum 100). Reports include
+pass rate and the share of cases passing every repetition separately, plus p50/p95 run latency.
+They include model and configuration snapshot identifiers when available. Include persona
 violations, verification outcomes, repair/fallback/escalation and recovery rates where those events
 are available. Report p50/p95 latency and token usage only when providers supply the necessary
 measurements; distinguish unavailable values from zero. Include model, configuration, and repeat
-metadata, and support baseline comparisons with configurable CI thresholds. Repetition measures
+metadata, and support baseline comparisons with configurable CI thresholds (`--baseline` and
+`--max-regression`). Repetition measures
 observed model consistency; it does not guarantee deterministic generation.
 
 Use labeled fixtures for false-positive and false-negative rates. Add golden, adversarial/persona,
