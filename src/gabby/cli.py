@@ -291,6 +291,21 @@ def _parser() -> argparse.ArgumentParser:
     evaluation.add_argument("agent", type=Path)
     evaluation.add_argument("--dataset", required=True, type=Path, help="JSON Lines case dataset")
     evaluation.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Run every case this many times (1-100; default: 1)",
+    )
+    evaluation.add_argument(
+        "--baseline", type=Path, help="Compare the pass rate with a previous JSON report"
+    )
+    evaluation.add_argument(
+        "--max-regression",
+        type=float,
+        default=0.05,
+        help="Maximum allowed pass-rate drop against --baseline (default: 0.05)",
+    )
+    evaluation.add_argument(
         "--knowledge-db",
         type=Path,
         default=Path("./.gabby/knowledge.db"),
@@ -1028,18 +1043,54 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
 
 async def _run_evaluation_command(definition: AgentDefinition, args: argparse.Namespace) -> int:
     """Run a JSONL suite against one constructed agent and emit a machine-readable report."""
+    if not math.isfinite(args.max_regression) or not 0 <= args.max_regression <= 1:
+        raise ValueError("--max-regression must be between 0 and 1")
     cases = load_evaluation_dataset(args.dataset)
     async with _cli_agent_from_args(definition, args, require_database=True) as agent:
-        report = await evaluate_agent(agent, cases)
+        report = await evaluate_agent(agent, cases, repeat=args.repeat)
+    report_data = report.as_dict()
+    baseline_score = _load_evaluation_baseline(args.baseline) if args.baseline is not None else None
+    regression_ok = True
+    if baseline_score is not None:
+        score_delta = report.score - baseline_score
+        regression_ok = score_delta >= -args.max_regression
+        report_data["baseline_score"] = baseline_score
+        report_data["score_delta"] = score_delta
+        report_data["max_regression"] = args.max_regression
+        report_data["regression_gate_passed"] = regression_ok
     print(
         json.dumps(
-            report.as_dict(),
+            report_data,
             ensure_ascii=True,
             sort_keys=True,
             separators=(",", ":"),
         )
     )
-    return 0 if report.passed_count == len(report.results) else 1
+    return 0 if report.passed_count == len(report.results) and regression_ok else 1
+
+
+def _load_evaluation_baseline(path: Path) -> float:
+    """Read a previous bounded evaluation report's pass rate."""
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+    except OSError:
+        raise ValueError("evaluation baseline is unavailable") from None
+    if len(raw) > 1024 * 1024:
+        raise ValueError("evaluation baseline exceeds 1 MiB")
+    try:
+        value = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise ValueError("evaluation baseline must be valid JSON") from None
+    score = value.get("pass_rate", value.get("score")) if isinstance(value, dict) else None
+    if (
+        isinstance(score, bool)
+        or not isinstance(score, (float, int))
+        or not math.isfinite(score)
+        or not 0 <= score <= 1
+    ):
+        raise ValueError("evaluation baseline must contain a pass_rate between 0 and 1")
+    return float(score)
 
 
 async def _run_embedding_evaluation_command(args: argparse.Namespace) -> int:
