@@ -88,6 +88,7 @@ from .verification import (
     Verifier,
     tier2_selection_reason,
     validate_persona_constraints,
+    validate_sensitive_data,
 )
 
 _MAX_TOOL_ERROR_MESSAGE_CHARS = 512
@@ -716,6 +717,12 @@ class Runtime:
     def _persona_constraints_enabled(self) -> bool:
         constraints = self.agent.definition.persona.get("constraints", {})
         return isinstance(constraints, Mapping) and bool(constraints)
+
+    def _sensitive_data_verification_enabled(self) -> bool:
+        verification = self.agent.definition.verification
+        return bool(
+            verification.get("detect_pii", False) or verification.get("detect_secrets", False)
+        )
 
     async def run(
         self,
@@ -1705,6 +1712,21 @@ class Runtime:
                     kind="response",
                     output_chars=len(output),
                 )
+                if self._sensitive_data_verification_enabled():
+                    sensitive_data_result = validate_sensitive_data(
+                        output=output,
+                        detect_pii=definition.verification.get("detect_pii", False),
+                        detect_secrets=definition.verification.get("detect_secrets", False),
+                    )
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="sensitive_data_verification",
+                        passed=sensitive_data_result.passed,
+                        result=sensitive_data_result.as_dict(),
+                    )
+                    if not sensitive_data_result.passed:
+                        raise AgentRuntimeError("Sensitive data verification did not pass")
                 persona_constraints: VerificationResult | None = None
                 repair_number = 0
                 repair_limit = int(definition.persona.get("repair_attempts", 0))
@@ -1947,6 +1969,7 @@ class Runtime:
                 if (
                     self._active_output_validators
                     or self._tier2_verification_configured()
+                    or self._sensitive_data_verification_enabled()
                     or self._persona_constraints_enabled()
                 ):
                     await self._emit(event_sink, "text_delta", text=output)
@@ -2465,6 +2488,7 @@ class Runtime:
                 response.content
                 and not self._active_output_validators
                 and not self._tier2_verification_configured()
+                and not self._sensitive_data_verification_enabled()
                 and not self._persona_constraints_enabled()
             ):
                 await self._emit(event_sink, "text_delta", text=response.content)
@@ -2497,6 +2521,7 @@ class Runtime:
                         if (
                             not self._active_output_validators
                             and not self._tier2_verification_configured()
+                            and not self._sensitive_data_verification_enabled()
                             and not self._persona_constraints_enabled()
                         ):
                             await self._emit(event_sink, "text_delta", text=delta.content_delta)

@@ -988,6 +988,8 @@ def _validate_execution_config(
                 "mode",
                 "cascade_risk_patterns",
                 "cascade_sample_rate",
+                "detect_pii",
+                "detect_secrets",
             }
         ),
     )
@@ -1176,6 +1178,9 @@ def _validate_execution_config(
         verification["persona_compliance"], bool
     ):
         raise ConfigError("verification.persona_compliance must be a boolean")
+    for key in ("detect_pii", "detect_secrets"):
+        if key in verification and not isinstance(verification[key], bool):
+            raise ConfigError(f"verification.{key} must be a boolean")
     mode = verification.get("mode")
     if mode is not None and mode not in ("tier1_only", "cascade", "always_model"):
         raise ConfigError("verification.mode must be 'tier1_only', 'cascade', or 'always_model'")

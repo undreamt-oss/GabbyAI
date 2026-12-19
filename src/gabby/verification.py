@@ -23,6 +23,8 @@ from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
+from .sensitive_data import detect_sensitive_categories
+
 if TYPE_CHECKING:
     from .runtime import RunRequest
     from .tracing import ExecutionTrace
@@ -114,6 +116,29 @@ def validate_persona_constraints(
     return VerificationResult(
         passed=not violations,
         method="persona_constraints",
+        details={"violations": violations},
+    )
+
+
+def validate_sensitive_data(
+    *, output: str, detect_pii: bool = False, detect_secrets: bool = False
+) -> VerificationResult:
+    """Detect configured personal-data and credential patterns without exposing matches."""
+    if not isinstance(output, str):
+        raise TypeError("output must be a string")
+    if not isinstance(detect_pii, bool) or not isinstance(detect_secrets, bool):
+        raise TypeError("sensitive-data detector settings must be booleans")
+    categories = detect_sensitive_categories(
+        output,
+        include_pii=detect_pii,
+        include_secrets=detect_secrets,
+    )
+    violations = [
+        {"id": category, "severity": "high", "disposition": "blocking"} for category in categories
+    ]
+    return VerificationResult(
+        passed=not violations,
+        method="sensitive_data",
         details={"violations": violations},
     )
 

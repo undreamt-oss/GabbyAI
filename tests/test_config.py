@@ -135,6 +135,7 @@ def test_load_agent_accepts_versioned_persona_guidance_and_constraints(tmp_path:
             "cascade_risk_patterns": [{"id": "sensitive-request", "pattern": "(?i)account"}],
         },
         {"mode": "cascade", "cascade_sample_rate": 1.0},
+        {"detect_pii": True, "detect_secrets": True},
     ],
 )
 def test_validate_agent_accepts_verification_modes(verification: dict[str, object]) -> None:
@@ -162,6 +163,8 @@ def test_validate_agent_accepts_verification_modes(verification: dict[str, objec
             "mode": "always_model",
             "cascade_sample_rate": 0.5,
         },
+        {"detect_pii": "true"},
+        {"detect_secrets": 1},
     ],
 )
 def test_validate_agent_rejects_invalid_verification_modes(
