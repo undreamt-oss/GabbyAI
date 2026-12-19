@@ -99,6 +99,9 @@ policies:
   max_model_retries: 0 # opt in; at most 3 transient retries within the run deadline
   max_replans: 0 # opt in; at most 3 bounded plan revisions after tool observations
   timeout_seconds: 120
+  generation_timeout_seconds: 45
+  verification_timeout_seconds: 15
+  repair_timeout_seconds: 10
   max_model_request_bytes: 4194304  # 4 MiB per provider call
   max_model_response_bytes: 4194304 # 4 MiB per provider response
 
@@ -141,6 +144,14 @@ are independent of the Tier 2 mode. The default payload filter redacts matching 
 verification; when a configured check sees a redaction marker, it rejects the response and reports
 only the matching category. Detection is heuristic and does not replace data classification or
 host-side secret controls.
+
+The optional `policies.generation_timeout_seconds`, `policies.verification_timeout_seconds`, and
+`policies.repair_timeout_seconds` values set stage deadlines in seconds. Each must be a finite,
+positive number and is capped by `policies.timeout_seconds`, the overall run deadline. The
+generation limit applies to each model generation, skill-selection, and planning call. The
+verification limit covers the configured verifier checks for one response, and the repair limit
+covers the bounded persona repair call. When omitted, each stage continues to use the overall run
+deadline.
 
 For plain-language agent creation, see the [custom persona builder guide](PERSONA_BUILDER.md). It
 uses the configured provider to draft a role, goals, tone, communication style, boundaries, and

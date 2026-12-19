@@ -964,6 +964,9 @@ def _validate_execution_config(
                 "max_model_retries",
                 "max_replans",
                 "timeout_seconds",
+                "generation_timeout_seconds",
+                "verification_timeout_seconds",
+                "repair_timeout_seconds",
                 "require_sandbox",
                 "allowed_tools",
                 "allowed_permissions",
@@ -1073,6 +1076,21 @@ def _validate_execution_config(
             or timeout <= 0
         ):
             raise ConfigError("policies.timeout_seconds must be a finite positive number")
+    for key in (
+        "generation_timeout_seconds",
+        "verification_timeout_seconds",
+        "repair_timeout_seconds",
+    ):
+        if key not in policies:
+            continue
+        timeout = policies[key]
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ConfigError(f"policies.{key} must be a finite positive number")
     if "require_sandbox" in policies and not isinstance(policies["require_sandbox"], bool):
         raise ConfigError("policies.require_sandbox must be a boolean")
     for key in ("allowed_tools", "allowed_permissions"):
