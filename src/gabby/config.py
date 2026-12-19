@@ -84,6 +84,17 @@ class _PersonaContract(BaseModel):
     repair_attempts: StrictInt = Field(default=0, ge=0, le=1)
 
 
+class _EscalationTrigger(BaseModel):
+    """A deterministic request trigger that blocks or requires tool approval."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
+    pattern: StrictStr = Field(min_length=1, max_length=256)
+    action: Literal["block", "require_approval"]
+    tools: list[StrictStr] = Field(default_factory=list, max_length=64)
+
+
 DEFAULT_MAX_MODEL_REQUEST_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_MODEL_RESPONSE_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_KNOWLEDGE_CONTEXT_BYTES = 1024 * 1024
@@ -268,23 +279,19 @@ def _contains_model_credential_marker(value: str) -> bool:
     )
 
 
-def _validate_persona_pattern(pattern: str, identifier: str) -> None:
+def _validate_bounded_pattern(pattern: str, field_path: str) -> None:
     """Reject regex constructs that can cause excessive backtracking on model output."""
     try:
         re.compile(pattern)
     except re.error as exc:
-        raise ConfigError(
-            f"persona.constraints.forbidden_patterns[{identifier}].pattern is invalid"
-        ) from exc
+        raise ConfigError(f"{field_path} is invalid") from exc
     if (
         re.search(r"\\[1-9]|\(\?[=!<]", pattern)
         or re.search(r"\([^)]*[+*{][^)]*\)[+*{]", pattern)
         or re.search(r"\([^)]*\|[^)]*\)[+*{]", pattern)
         or len(re.findall(r"[+*?]|\{\d", pattern)) > 8
     ):
-        raise ConfigError(
-            f"persona.constraints.forbidden_patterns[{identifier}].pattern is too complex"
-        )
+        raise ConfigError(f"{field_path} is too complex")
 
 
 @dataclass(frozen=True)
@@ -958,6 +965,7 @@ def _validate_execution_config(
                 "max_cost_usd",
                 "input_cost_per_1m_tokens",
                 "output_cost_per_1m_tokens",
+                "escalation_triggers",
             }
         ),
     )
@@ -1049,6 +1057,36 @@ def _validate_execution_config(
     for key in ("allowed_tools", "allowed_permissions"):
         if key in policies:
             _strings(policies[key], f"policies.{key}", allow_none=False)
+    if "escalation_triggers" in policies:
+        raw_triggers = policies["escalation_triggers"]
+        if not isinstance(raw_triggers, list) or len(raw_triggers) > 32:
+            raise ConfigError("policies.escalation_triggers must be a list of at most 32 entries")
+        try:
+            triggers = [_EscalationTrigger.model_validate(item) for item in raw_triggers]
+        except Exception as exc:
+            raise ConfigError(f"Invalid policies.escalation_triggers: {exc}") from exc
+        if len({item.id for item in triggers}) != len(triggers):
+            raise ConfigError("policies.escalation_triggers IDs must be unique")
+        for trigger in triggers:
+            _validate_bounded_pattern(
+                trigger.pattern, f"policies.escalation_triggers[{trigger.id}].pattern"
+            )
+            if trigger.action == "require_approval" and not trigger.tools:
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}] requires at least one tool"
+                )
+            if trigger.action == "block" and trigger.tools:
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}] cannot specify tools for block"
+                )
+            if len(set(trigger.tools)) != len(trigger.tools):
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}].tools must be unique"
+                )
+            if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) for name in trigger.tools):
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}].tools has an invalid tool name"
+                )
     if "scope_rules" in policies:
         scope_rules = policies["scope_rules"]
         if not isinstance(scope_rules, dict):
@@ -1204,7 +1242,9 @@ def validate_agent_definition(definition: AgentDefinition) -> None:
         if contract.version != 1:
             raise ConfigError("persona.version must be 1")
         for item in contract.constraints.forbidden_patterns:
-            _validate_persona_pattern(item.pattern, item.id)
+            _validate_bounded_pattern(
+                item.pattern, f"persona.constraints.forbidden_patterns[{item.id}].pattern"
+            )
             if item.severity == "critical" and item.disposition == "repairable":
                 raise ConfigError(f"Critical persona constraint {item.id!r} cannot be repairable")
         for field_name, value in contract.guidance.model_dump().items():

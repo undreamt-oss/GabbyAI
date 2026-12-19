@@ -179,6 +179,12 @@ Custom factories are trusted host code; Gabby sanitizes their failures and conti
 schemas, approval, sandbox, timeout, and resource boundaries. See
 [ADR 0124](architecture/adr/0124-injectable-policy-engine.md).
 
+Policies may also define bounded `escalation_triggers`. A matching `block` trigger rejects a request
+before model generation. A `require_approval` trigger names the tools that must be approved when the
+request matches; the trigger uses the existing host-owned `ApprovalHandler`. Trigger matches, policy
+decisions, and configuration snapshot hashes are recorded in traces without copying the triggering
+request text. This supplements the existing tool policy checks; it does not grant tool access.
+
 ### Knowledge
 
 Retrieval is separate from skills and tools. The core includes an in-memory BM25 retriever for fixtures, SQLite FTS5 for lexical search, SQLite vector storage, and a SQLite generation manifest for local indexing. Hosts can implement the storage and retrieval contracts for other deployment needs. `FileIngestor` performs root-confined discovery and bounded reads for UTF-8 plain-text and Markdown files; specialized parsers are host-provided. The host selects embedding and reranking providers. Hybrid retrieval combines lexical and vector results with reciprocal-rank fusion, and the generation coordinator activates a consistent local generation only after its stores are ready. Retrieved text remains untrusted reference material and cannot override instructions or policies. See the relevant retrieval, vector-store, and hybrid-index ADRs in the [decision index](architecture/adr/README.md).

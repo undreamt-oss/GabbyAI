@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import inspect
 import json
 import math
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping
@@ -1021,6 +1023,57 @@ class Runtime:
         )
         await self._emit(event_sink, "run_started", trace_id=trace.trace_id)
 
+        escalation_triggers = policies.get("escalation_triggers", ())
+        matched_escalations = tuple(
+            trigger
+            for trigger in escalation_triggers
+            if isinstance(trigger, Mapping)
+            and isinstance(trigger.get("pattern"), str)
+            and re.search(trigger["pattern"], request.input)
+        )
+        if matched_escalations:
+            await self._record_trace(
+                trace,
+                deadline=deadline,
+                kind="escalation_trigger",
+                trigger_ids=[trigger["id"] for trigger in matched_escalations],
+                actions=[trigger["action"] for trigger in matched_escalations],
+            )
+        blocking_escalations = [
+            trigger for trigger in matched_escalations if trigger.get("action") == "block"
+        ]
+        if blocking_escalations:
+            raise AgentRuntimeError("Execution was blocked by an escalation trigger")
+
+        def snapshot_value(value: Any) -> Any:
+            if isinstance(value, Mapping):
+                return {key: snapshot_value(item) for key, item in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [snapshot_value(item) for item in value]
+            return value
+
+        snapshot_payload = {
+            "model": snapshot_value(definition.model),
+            "persona": snapshot_value(definition.persona),
+            "policies": snapshot_value(definition.policies),
+            "verification": snapshot_value(definition.verification),
+            "skills": [
+                {"name": skill.name, "version": skill.version} for skill in self.agent.skills
+            ],
+        }
+        snapshot_digest = hashlib.sha256(
+            json.dumps(snapshot_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        trace.metadata["configuration_snapshot_sha256"] = snapshot_digest
+        await self._record_trace(
+            trace,
+            deadline=deadline,
+            kind="configuration_snapshot",
+            sha256=snapshot_digest,
+            model=definition.model["model"],
+            skill_versions=snapshot_payload["skills"],
+        )
+
         skills_by_name = {skill.name: skill for skill in self.agent.skills}
         activation_methods: dict[str, str] = {}
         total_usage: dict[str, int | float] = {}
@@ -1328,12 +1381,38 @@ class Runtime:
                 await asyncio.wait_for(
                     typed_policy.authorize_permissions(name, permissions), timeout=remaining
                 )
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    permissions=permissions,
+                    decision="allowed",
+                    preflight=preflight,
+                )
             except TimeoutError as exc:
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    decision="timeout",
+                    preflight=preflight,
+                )
                 message = "Policy authorization exceeded the run deadline"
                 if preflight:
                     raise AgentRuntimeError(message) from exc
                 raise ToolError(message, code=ToolErrorCode.DEADLINE_EXCEEDED) from exc
             except ToolError as exc:
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    decision="denied",
+                    error_code=exc.code.value,
+                    preflight=preflight,
+                )
                 if self.agent._uses_default_policy_engine_factory:
                     raise
                 if exc.code == ToolErrorCode.POLICY_DENIED:
@@ -1346,6 +1425,14 @@ class Runtime:
                     code=ToolErrorCode.EXECUTION_FAILED,
                 ) from None
             except Exception:
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    decision="error",
+                    preflight=preflight,
+                )
                 if preflight:
                     raise AgentRuntimeError("Policy engine authorization failed") from None
                 raise ToolError(
@@ -1887,7 +1974,6 @@ class Runtime:
                 await self._emit(event_sink, "tool_started", name=name, call_id=call_id)
                 try:
                     tool = self.agent.tools.get(name)
-                    await authorize_tool_access(name, tool.permissions or [], preflight=False)
                     if require_sandbox and tool.execution != "sandboxed":
                         raise ToolError(
                             f"Policy requires sandboxed execution; tool {name!r} is host-trusted",
@@ -1918,14 +2004,25 @@ class Runtime:
                             code=ToolErrorCode.INVALID_ARGUMENTS,
                         ) from None
                     arguments = tool.validate_arguments(decoded_arguments)
-                    if tool.requires_approval:
+                    await authorize_tool_access(name, tool.permissions or [], preflight=False)
+                    trigger_ids = [
+                        trigger["id"]
+                        for trigger in matched_escalations
+                        if trigger.get("action") == "require_approval"
+                        and name in trigger.get("tools", ())
+                    ]
+                    if tool.requires_approval or trigger_ids:
                         if self.approval_handler is None:
                             raise ToolError(
                                 "Tool requires approval, but no approval handler is configured",
                                 code=ToolErrorCode.APPROVAL_UNAVAILABLE,
                             )
                         await self._emit(
-                            event_sink, "approval_required", name=name, call_id=call_id
+                            event_sink,
+                            "approval_required",
+                            name=name,
+                            call_id=call_id,
+                            escalation_trigger_ids=trigger_ids,
                         )
                         approval_started = time.perf_counter()
                         approval_timeout = deadline - approval_started
@@ -1971,17 +2068,31 @@ class Runtime:
                             kind="approval",
                             name=name,
                             approved=decision.approved,
+                            escalation_trigger_ids=trigger_ids,
                             duration_ms=(time.perf_counter() - approval_started) * 1000,
                         )
                         if not decision.approved:
                             await self._emit(
-                                event_sink, "approval_denied", name=name, call_id=call_id
+                                event_sink,
+                                "approval_denied",
+                                name=name,
+                                call_id=call_id,
+                                escalation_trigger_ids=trigger_ids,
                             )
                             raise ToolError(
                                 "Tool execution was denied by approval policy",
                                 code=ToolErrorCode.APPROVAL_DENIED,
                             )
-                        await self._emit(event_sink, "approval_granted", name=name, call_id=call_id)
+                        await self._emit(
+                            event_sink,
+                            "approval_granted",
+                            name=name,
+                            call_id=call_id,
+                            escalation_trigger_ids=trigger_ids,
+                        )
+                        # Recheck after an approval wait so authorization is current at the
+                        # side-effect boundary, not merely when the model proposed the call.
+                        await authorize_tool_access(name, tool.permissions or [], preflight=False)
                     tool_started = time.perf_counter()
                     tool_deadline = min(deadline, tool_started + tool.timeout_seconds)
                     remaining = tool_deadline - time.perf_counter()
@@ -2242,6 +2353,29 @@ class Runtime:
             )
         except ModelRequestSizeError as exc:
             raise AgentRuntimeError(str(exc)) from exc
+        canonical_request = json.dumps(
+            {
+                "version": 1,
+                "model": model,
+                "temperature": temperature,
+                "messages": messages,
+                "tools": tools,
+            },
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        await self._record_trace(
+            trace,
+            deadline=deadline,
+            kind="model_request_snapshot",
+            version=1,
+            sha256=hashlib.sha256(canonical_request.encode("utf-8")).hexdigest(),
+            model=model,
+            message_count=len(messages),
+            tool_count=len(tools),
+        )
         if event_sink is None or not callable(stream):
             for retry_number in range(retries + 1):
                 try:

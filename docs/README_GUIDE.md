@@ -85,6 +85,14 @@ tools: []
 
 policies:
   allowed_tools: []
+  escalation_triggers:
+    - id: suspected-compromise
+      pattern: "(?i)account compromise"
+      action: block # Reject before model generation.
+    - id: sensitive-report
+      pattern: "(?i)sensitive report"
+      action: require_approval
+      tools: [send_report] # Uses the host ApprovalHandler before execution.
   max_steps: 8
   max_tool_calls: 64 # per run; may be configured from 1 through 1024
   max_parallel_tool_calls: 1 # opt in up to 32; only explicitly parallel-safe host tools run together
