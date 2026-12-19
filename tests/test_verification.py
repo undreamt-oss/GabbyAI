@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -89,8 +89,8 @@ def test_persona_constraints_report_stable_ids_without_output_text() -> None:
 
     assert not result.passed
     assert result.method == "persona_constraints"
-    violations = result.details["violations"]
-    assert [item["id"] for item in violations] == [  # type: ignore[index]
+    violations = cast(list[dict[str, str]], result.details["violations"])
+    assert [item["id"] for item in violations] == [
         "no-passwords",
         "required_marker_0",
         "max_words",

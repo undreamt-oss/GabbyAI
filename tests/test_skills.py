@@ -183,9 +183,7 @@ def test_skill_symlink_cannot_escape_the_registry(tmp_path: Path) -> None:
     registry = project / "skills"
     registry.mkdir()
     try:
-        (registry / "linked").symlink_to(
-            tmp_path / "skills" / "private", target_is_directory=True
-        )
+        (registry / "linked").symlink_to(tmp_path / "skills" / "private", target_is_directory=True)
     except OSError as exc:
         if getattr(exc, "winerror", None) == 1314:
             pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
