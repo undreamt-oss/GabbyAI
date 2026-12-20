@@ -369,7 +369,7 @@ async def test_evaluation_records_model_and_configuration_versions() -> None:
             model={"provider": "fake", "model": "fixture-model-v3"},
             policies={"max_steps": 1, "timeout_seconds": 2},
         ),
-        model=EvaluationModel(),  # type: ignore[arg-type]
+        model=EvaluationModel(),
     )
 
     report = await evaluate_agent(
@@ -424,7 +424,7 @@ async def test_evaluation_protected_tool_denial_does_not_run_side_effect() -> No
             },
             tools=["send_payment"],
         ),
-        model=DeniedToolModel(),  # type: ignore[arg-type]
+        model=DeniedToolModel(),
         tools=registry,
     )
 
