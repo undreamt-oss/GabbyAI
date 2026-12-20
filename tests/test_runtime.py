@@ -117,15 +117,33 @@ class FailingVerifier(PassingVerifier):
 class DelayedVerifier(PassingVerifier):
     """Verifier that deliberately exceeds a configured stage deadline."""
 
+    def __init__(self, *, delay: float = 0.05) -> None:
+        super().__init__()
+        self.delay = delay
+
     async def verify(self, *, request: RunRequest, output: str, trace: Any) -> VerificationResult:
-        await asyncio.sleep(0.05)
-        return await super().verify(request=request, output=output, trace=trace)
+        self.calls.append((request.input, output))
+        await asyncio.sleep(self.delay)
+        return VerificationResult(passed=True, method="fixture")
+
+
+class PassingPersonaVerifier:
+    """Record persona-verifier calls and return a passing result."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def verify_persona(self, **_: Any) -> VerificationResult:
+        self.calls += 1
+        return VerificationResult(passed=True, method="persona-fixture")
 
 
 def make_agent(
     model: ModelProvider,
     *,
     verifier: Any | None = None,
+    persona_verifier: Any | None = None,
+    persona: dict[str, Any] | None = None,
     verification: dict[str, Any] | None = None,
     tools: ToolRegistry | None = None,
     policies: dict[str, Any] | None = None,
@@ -139,6 +157,7 @@ def make_agent(
     definition = AgentDefinition(
         name="test-agent",
         model={"provider": "fake", "model": "test-model"},
+        persona=persona or {},
         policies=effective_policies,
         verification=verification or {},
         tools=declared_tools or [],
@@ -149,6 +168,7 @@ def make_agent(
         model=model,
         tools=tools,
         verifier=verifier,
+        persona_verifier=persona_verifier,
         approval_handler=approval_handler,
     )
 
@@ -561,6 +581,58 @@ async def test_verification_timeout_is_bounded_by_its_stage_limit() -> None:
     with pytest.raises(AgentRuntimeError, match="policies.verification_timeout_seconds"):
         await agent.arun("Answer")
 
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_verification_stage_timeout_can_fail_open_before_run_deadline() -> None:
+    persona_verifier = PassingPersonaVerifier()
+    verifier = DelayedVerifier()
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Candidate response")]),
+        verifier=verifier,
+        persona_verifier=persona_verifier,
+        persona={"tone": "clear"},
+        verification={
+            "enabled": True,
+            "persona_compliance": True,
+            "failure_mode": "fail_open",
+        },
+        policies={"verification_timeout_seconds": 0.01},
+    )
+
+    result = await agent.arun("Answer")
+
+    assert result.output == "Candidate response"
+    assert result.metadata["verification_failure_action"] == "fail_open"
+    assert persona_verifier.calls == 0
+    assert len(verifier.calls) == 1
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure_settings",
+    [
+        {"failure_mode": "fail_open"},
+        {"fallback_response": "Temporary verification failure"},
+    ],
+)
+async def test_verification_recovery_fails_closed_after_overall_deadline(
+    failure_settings: dict[str, str],
+) -> None:
+    verifier = DelayedVerifier(delay=0.25)
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Candidate response")]),
+        verifier=verifier,
+        verification={"mode": "always_model", **failure_settings},
+        policies={"timeout_seconds": 0.2},
+    )
+
+    with pytest.raises(AgentRuntimeError, match="Execution exceeded timeout_seconds=0.2"):
+        await agent.arun("Answer")
+
+    assert len(verifier.calls) == 1
     await agent.aclose()
 
 
