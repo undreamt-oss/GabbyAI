@@ -1400,6 +1400,8 @@ recovery events, the last boolean `succeeded` value is used. A resume rejected b
 uses a different configuration version should be reported as a failed recovery.
 An attempt made before a required approval is resolved should also be reported as failed, while the
 checkpoint remains paused for the host to resolve.
+A resume attempt using a stale checkpoint version should be reported as failed without changing the
+checkpoint; the host can reload the current record before retrying.
 This host-owned trace contract is described in
 [ADR 0135](architecture/adr/0135-host-reported-recovery-evaluation.md) and
 [ADR 0136](architecture/adr/0136-host-scoped-lifecycle-tracing.md).
