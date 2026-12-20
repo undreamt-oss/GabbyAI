@@ -62,13 +62,17 @@ export interface StreamEvent {
   event_id?: string;
 }
 
-export interface GabbyClientOptions {
+interface GabbyClientCommonOptions {
   baseUrl: string;
-  agentName: string;
   bearerToken?: string;
   headers?: Record<string, string>;
   fetch?: typeof fetch;
 }
+
+export type GabbyClientOptions = GabbyClientCommonOptions & (
+  | { agentName: string; tenantId?: never; routeName?: never; modelAlias?: never }
+  | { agentName?: never; tenantId: string; routeName: string; modelAlias?: string }
+);
 
 export class GabbyError extends Error {
   constructor(
@@ -97,26 +101,68 @@ export class GabbyClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly headers: Record<string, string>;
+  private readonly agentName?: string;
+  private readonly tenantId?: string;
+  private readonly routeName?: string;
+  private readonly modelAlias?: string;
 
   constructor(options: GabbyClientOptions) {
-    if (!options.agentName.trim()) throw new TypeError("agentName must not be empty");
+    const agentName = options.agentName;
+    const hasAgent = typeof agentName === "string" && agentName.trim().length > 0;
+    const hasTenantRoute = options.tenantId !== undefined || options.routeName !== undefined;
+    if (hasAgent === hasTenantRoute) {
+      throw new TypeError("provide agentName or both tenantId and routeName");
+    }
+    if (hasTenantRoute) {
+      for (const [name, value] of [["tenantId", options.tenantId], ["routeName", options.routeName]] as const) {
+        if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) {
+          throw new TypeError(`${name} must be a URL-safe route identifier`);
+        }
+      }
+    }
+    if (options.modelAlias !== undefined &&
+      (typeof options.modelAlias !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(options.modelAlias))) {
+      throw new TypeError("modelAlias must be a URL-safe route identifier");
+    }
+    if (options.modelAlias !== undefined && !hasTenantRoute) {
+      throw new TypeError("modelAlias requires tenantId and routeName");
+    }
     this.baseUrl = validateBaseUrl(options.baseUrl).toString().replace(/\/$/, "");
     this.fetchImpl = options.fetch ?? fetch;
     this.headers = { "content-type": "application/json", ...options.headers };
+    if (options.modelAlias !== undefined && Object.keys(this.headers).some((name) => name.toLowerCase() === "x-gabby-model")) {
+      throw new TypeError("set modelAlias or X-Gabby-Model in headers, not both");
+    }
     if (options.bearerToken) this.headers.authorization = `Bearer ${options.bearerToken}`;
-    this.agentName = options.agentName;
+    if (hasAgent) this.agentName = agentName;
+    if (hasTenantRoute) {
+      this.tenantId = options.tenantId;
+      this.routeName = options.routeName;
+      this.modelAlias = options.modelAlias;
+    }
   }
 
-  private readonly agentName: string;
-
   private endpoint(action: "greeting" | "run" | "stream"): string {
-    return `${this.baseUrl}/v1/agents/${encodeURIComponent(this.agentName)}/${action}`;
+    if (this.tenantId !== undefined && this.routeName !== undefined) {
+      return `${this.baseUrl}/v1/tenants/${this.tenantId}/routes/${this.routeName}/${action}`;
+    }
+    return `${this.baseUrl}/v1/agents/${encodeURIComponent(this.agentName!)}/${action}`;
+  }
+
+  private requestHeaders(accept?: string): Record<string, string> {
+    const headers = { ...this.headers };
+    if (this.modelAlias !== undefined) headers["X-Gabby-Model"] = this.modelAlias;
+    if (accept !== undefined) headers.accept = accept;
+    return headers;
   }
 
   async greeting(signal?: AbortSignal): Promise<string | null> {
+    if (this.tenantId !== undefined) {
+      throw new TypeError("greeting is only available for named-agent routes");
+    }
     const response = await this.fetchImpl(this.endpoint("greeting"), {
       method: "GET",
-      headers: this.headers,
+      headers: this.requestHeaders(),
       signal,
     });
     if (!response.ok) throw await this.toError(response);
@@ -134,7 +180,7 @@ export class GabbyClient {
   async run(request: RunRequest, signal?: AbortSignal): Promise<RunResponse> {
     const response = await this.fetchImpl(this.endpoint("run"), {
       method: "POST",
-      headers: this.headers,
+      headers: this.requestHeaders(),
       body: JSON.stringify(request),
       signal,
     });
@@ -146,7 +192,7 @@ export class GabbyClient {
     request: RunRequest,
     options: { signal?: AbortSignal; idempotencyKey?: string; lastEventId?: string } = {},
   ): AsyncGenerator<StreamEvent> {
-    const headers: Record<string, string> = { ...this.headers, accept: "text/event-stream" };
+    const headers = this.requestHeaders("text/event-stream");
     if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
     if (options.lastEventId) headers["Last-Event-ID"] = options.lastEventId;
     const response = await this.fetchImpl(this.endpoint("stream"), {
