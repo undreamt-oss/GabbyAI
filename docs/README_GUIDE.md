@@ -1398,6 +1398,8 @@ check that outcome. The report counts successful and failed observed outcomes an
 rate; runs without a terminal recovery event are unobserved. When one run records multiple terminal
 recovery events, the last boolean `succeeded` value is used. A resume rejected because the checkpoint
 uses a different configuration version should be reported as a failed recovery.
+An attempt made before a required approval is resolved should also be reported as failed, while the
+checkpoint remains paused for the host to resolve.
 This host-owned trace contract is described in
 [ADR 0135](architecture/adr/0135-host-reported-recovery-evaluation.md) and
 [ADR 0136](architecture/adr/0136-host-scoped-lifecycle-tracing.md).
