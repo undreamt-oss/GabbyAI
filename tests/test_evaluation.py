@@ -595,12 +595,13 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
         name = "checkpoint-recovery-fixture"
 
         def __init__(self) -> None:
-            self.outcomes = iter((True, False))
+            self.outcomes = iter(("success", "rejected", "config-mismatch"))
             self.recovery_succeeded: bool | None = None
             self.store_index = 0
 
         async def complete(self, **_kwargs: Any) -> ModelResponse:
-            recovered = next(self.outcomes)
+            outcome = next(self.outcomes)
+            recovered = outcome == "success"
             store = create_store(self.store_index)
             self.store_index += 1
             manager = ExecutionManager(store)
@@ -613,7 +614,7 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
             resolved = await manager.resolve_pause(
                 record.execution_id,
                 expected_version=paused.version,
-                decision="resolved" if recovered else "rejected",
+                decision="rejected" if outcome == "rejected" else "resolved",
             )
             restarted_store = (
                 SQLiteCheckpointStore(store.path)
@@ -633,12 +634,20 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                     status="completed",
                 )
                 self.recovery_succeeded = True
-            else:
+            elif outcome == "rejected":
                 with pytest.raises(ExecutionRecoveryError, match="rejected execution"):
                     await restarted_manager.resume(
                         record.execution_id,
                         expected_version=resolved.version,
                         config_version="evaluation-agent:1",
+                    )
+                self.recovery_succeeded = False
+            else:
+                with pytest.raises(ExecutionRecoveryError, match="configuration version"):
+                    await restarted_manager.resume(
+                        record.execution_id,
+                        expected_version=resolved.version,
+                        config_version="evaluation-agent:2",
                     )
                 self.recovery_succeeded = False
             return ModelResponse(content="done")
@@ -693,22 +702,28 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                 expected_output="done",
                 expected_recovery_success=False,
             ),
+            EvaluationCase(
+                id="checkpoint-recovery-config-mismatch",
+                input="recover with a changed configuration",
+                expected_output="done",
+                expected_recovery_success=False,
+            ),
         ],
     )
 
-    assert report.passed_count == 2
-    assert [result.recovery_succeeded for result in report.results] == [True, False]
+    assert report.passed_count == 3
+    assert [result.recovery_succeeded for result in report.results] == [True, False, False]
     assert report.recovery_metrics == {
         "successful_recoveries": 1,
-        "failed_recoveries": 1,
-        "observed_runs": 2,
+        "failed_recoveries": 2,
+        "observed_runs": 3,
         "unobserved_runs": 0,
-        "success_rate": 0.5,
+        "success_rate": 1 / 3,
     }
     assert [result.trace_id for result in report.results] == [
         trace.trace_id for trace in agent.traces
     ]
-    assert len({trace.trace_id for trace in agent.traces}) == 2
+    assert len({trace.trace_id for trace in agent.traces}) == 3
     assert [
         event.kind for event in agent.traces[0].events if event.kind.startswith("execution_")
     ] == [
@@ -730,6 +745,17 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
     ]
     assert failed_events[2].details["decision"] == "rejected"
     assert failed_events[3].details["succeeded"] is False
+    mismatch_events = [
+        event for event in agent.traces[2].events if event.kind.startswith("execution_")
+    ]
+    assert [event.kind for event in mismatch_events] == [
+        "execution_started",
+        "execution_paused",
+        "execution_pause_resolved",
+        "execution_recovery",
+    ]
+    assert mismatch_events[2].details["decision"] == "resolved"
+    assert mismatch_events[3].details["succeeded"] is False
 
 
 def test_evaluation_rejects_combined_expected_error_and_output_assertions() -> None:
