@@ -313,6 +313,7 @@ from .tracing import (
     TraceEvent,
     Tracer,
     create_otlp_tracer,
+    trace_scope,
 )
 from .vector import SQLiteVectorStore
 from .verification import PersonaVerifier, VerificationResult, Verifier
@@ -528,6 +529,7 @@ __all__ = [
     "crewai_tool",
     "n8n_request",
     "create_otlp_tracer",
+    "trace_scope",
     "VectorStore",
     "WorkspaceMount",
     "VerificationResult",

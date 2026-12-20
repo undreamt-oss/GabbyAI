@@ -81,7 +81,15 @@ from .tools import (
     ToolError,
     ToolErrorCode,
 )
-from .tracing import _CURRENT_TRACE_ID, _PARENT_TRACE_ID, ExecutionTrace, TraceEvent, Tracer
+from .tracing import (
+    _CURRENT_AGENT_NAME,
+    _CURRENT_EXECUTION_TRACE,
+    _CURRENT_TRACE_ID,
+    _PARENT_TRACE_ID,
+    ExecutionTrace,
+    TraceEvent,
+    Tracer,
+)
 from .verification import (
     PersonaVerifier,
     VerificationResult,
@@ -752,7 +760,9 @@ class Runtime:
     ) -> ExecutionResult:
         """Run with one stable trace ID and report sanitized failures to exporters."""
         trace_id = str(uuid.uuid4())
+        previous_trace = _CURRENT_EXECUTION_TRACE.get()
         token = _CURRENT_TRACE_ID.set(trace_id)
+        agent_token = _CURRENT_AGENT_NAME.set(self.agent.definition.name)
         try:
             return await self._run(request, event_sink=event_sink)
         except BaseException as exc:
@@ -771,6 +781,8 @@ class Runtime:
                     )
             raise
         finally:
+            _CURRENT_EXECUTION_TRACE.set(previous_trace)
+            _CURRENT_AGENT_NAME.reset(agent_token)
             _CURRENT_TRACE_ID.reset(token)
 
     async def _run(
@@ -1037,6 +1049,7 @@ class Runtime:
             trace_id=_CURRENT_TRACE_ID.get() or str(uuid.uuid4()),
             metadata=trace_metadata,
         )
+        _CURRENT_EXECUTION_TRACE.set(trace)
         if skill_integrity_check_ms is not None:
             await self._record_trace(
                 trace,

@@ -41,6 +41,9 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 - Added expected recovery outcomes and aggregate recovery-success metrics to evaluation reports.
   Host-integrated recovery fixtures provide terminal trace events; cases without an observed event
   remain unobserved rather than being counted as successful or failed recoveries.
+- Added host-scoped correlation for session and execution lifecycle tracing. Optional manager tracers
+  export sanitized events after successful persistence; active agent traces also retain them, and
+  nested agent traces record their parent ID.
 - Increased the bounded SQLite busy timeout for concurrent stream-journal writers after Windows CI
   exposed intermittent lock failures under cross-process append contention.
 - Changed immutable GitHub release creation to collect distribution and SDK assets after PyPI

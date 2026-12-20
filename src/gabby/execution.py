@@ -32,6 +32,8 @@ from pydantic import (
     StringConstraints,
 )
 
+from .tracing import Tracer, _emit_lifecycle_event
+
 MAX_EXECUTION_STEPS = 500
 MAX_EXECUTION_RECORD_BYTES = 1_048_576
 MAX_EXECUTION_JSON_BYTES = 262_144
@@ -154,8 +156,9 @@ class CheckpointStore(Protocol):
 class ExecutionManager:
     """Coordinate execution state without retaining worker-local lifecycle data."""
 
-    def __init__(self, store: CheckpointStore) -> None:
+    def __init__(self, store: CheckpointStore, *, tracer: Tracer | None = None) -> None:
         self.store = store
+        self.tracer = tracer
 
     async def create(
         self,
@@ -181,7 +184,13 @@ class ExecutionManager:
             task_label=task_label,
             recovery_metadata=dict(recovery_metadata or {}),
         )
-        return await self.store.create(record)
+        created = await self.store.create(record)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_started",
+            details={"version": created.version, "status": created.status},
+        )
+        return created
 
     async def get(self, execution_id: str) -> ExecutionRecord | None:
         """Read an execution snapshot from the configured store."""
@@ -204,7 +213,13 @@ class ExecutionManager:
             if not isinstance(recovery_metadata, Mapping):
                 raise TypeError("recovery_metadata must be a mapping")
             changes["recovery_metadata"] = dict(recovery_metadata)
-        return await self._save(current, **changes)
+        updated = await self._save(current, **changes)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_progress_updated",
+            details={"version": updated.version, "status": updated.status},
+        )
+        return updated
 
     async def pause(
         self,
@@ -227,7 +242,13 @@ class ExecutionManager:
         }
         if recovery_metadata is not None:
             changes["recovery_metadata"] = dict(recovery_metadata)
-        return await self._save(current, **changes)
+        paused = await self._save(current, **changes)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_paused",
+            details={"version": paused.version, "status": paused.status, "reason": reason},
+        )
+        return paused
 
     async def resolve_pause(
         self,
@@ -246,7 +267,13 @@ class ExecutionManager:
             update={"decision": decision, "resolved_at": max(time.time(), current.pause.created_at)}
         )
         status: ExecutionStatus = "failed" if decision == "rejected" else current.status
-        return await self._save(current, pause=pause, status=status)
+        resolved = await self._save(current, pause=pause, status=status)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_pause_resolved",
+            details={"version": resolved.version, "status": resolved.status, "decision": decision},
+        )
+        return resolved
 
     async def resume(
         self,
@@ -267,7 +294,13 @@ class ExecutionManager:
             raise ExecutionRecoveryError("execution checkpoint has no pause record")
         if current.pause.decision == "pending":
             raise ExecutionRecoveryError("execution pause requires an approval or resolution")
-        return await self._save(current, status="running", pause=None)
+        resumed = await self._save(current, status="running", pause=None)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_resumed",
+            details={"version": resumed.version, "status": resumed.status},
+        )
+        return resumed
 
     async def claim_step(
         self,
@@ -303,7 +336,13 @@ class ExecutionManager:
             steps = (*current.steps, step)
         else:
             steps = tuple(step if item.step_id == step_id else item for item in current.steps)
-        return await self._save(current, steps=steps)
+        claimed = await self._save(current, steps=steps)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_step_claimed",
+            details={"version": claimed.version, "step_count": len(claimed.steps)},
+        )
+        return claimed
 
     async def complete_step(
         self,
@@ -331,7 +370,13 @@ class ExecutionManager:
             }
         )
         steps = tuple(updated if item.step_id == step_id else item for item in current.steps)
-        return await self._save(current, steps=steps)
+        completed = await self._save(current, steps=steps)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_step_completed",
+            details={"version": completed.version, "step_count": len(completed.steps)},
+        )
+        return completed
 
     async def fail_step(
         self,
@@ -356,7 +401,13 @@ class ExecutionManager:
             }
         )
         steps = tuple(updated if item.step_id == step_id else item for item in current.steps)
-        return await self._save(current, steps=steps)
+        failed = await self._save(current, steps=steps)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_step_failed",
+            details={"version": failed.version, "step_count": len(failed.steps)},
+        )
+        return failed
 
     async def reconcile_step(
         self,
@@ -406,7 +457,13 @@ class ExecutionManager:
                 }
             )
         steps = tuple(updated if item.step_id == step_id else item for item in current.steps)
-        return await self._save(current, steps=steps)
+        reconciled = await self._save(current, steps=steps)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_step_reconciled",
+            details={"version": reconciled.version, "step_count": len(reconciled.steps)},
+        )
+        return reconciled
 
     async def finish(
         self,
@@ -423,7 +480,13 @@ class ExecutionManager:
             raise ExecutionRecoveryError(
                 "execution has a side-effect step requiring reconciliation"
             )
-        return await self._save(current, status=status, progress=progress, pause=None)
+        finished = await self._save(current, status=status, progress=progress, pause=None)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="execution_finished",
+            details={"version": finished.version, "status": finished.status},
+        )
+        return finished
 
     async def _current(self, execution_id: str, expected_version: int) -> ExecutionRecord:
         _validate_identifier(execution_id, "execution_id")

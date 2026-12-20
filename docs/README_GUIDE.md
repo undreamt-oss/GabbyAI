@@ -1134,6 +1134,24 @@ database file, backup, access control, and retention policy. Loading a session d
 automatically add its contents to a model request; select and pass only the context needed for each
 stateless run.
 
+To export session lifecycle events, pass a host `Tracer` to `SessionManager` and establish a
+correlation ID around host work with `trace_scope`. Successful creation, updates, and deletion emit
+`session_created`, `session_updated`, and `session_deleted` events. Events include only versions and
+turn counts; they omit session IDs, metadata, state, and message content. The scope is restored on
+exit and propagates across awaited calls. When a manager operation runs inside `Agent.run()`, its
+event is also added to that run's returned trace; an injected manager tracer exports it as well.
+
+```python
+from gabby import SessionManager, trace_scope
+
+sessions = SessionManager(session_store, tracer=host_tracer)
+with trace_scope("request-842", agent_name="support-host"):
+    session = await sessions.create()
+```
+
+An agent run started inside the scope creates its own trace and records the scope ID as
+`parent_trace_id`. Lifecycle events emitted during that run use its trace ID and agent name.
+
 ### Context assembly
 
 `ContextManager` selects and serializes context that the host has already chosen. It does not read a
@@ -1205,7 +1223,9 @@ but does not own task execution, approval UI, identity, or external tool effects
 ```python
 from gabby import ExecutionManager, SQLiteCheckpointStore
 
-executions = ExecutionManager(SQLiteCheckpointStore("./.gabby/executions.sqlite3"))
+executions = ExecutionManager(
+    SQLiteCheckpointStore("./.gabby/executions.sqlite3"), tracer=host_tracer
+)
 record = await executions.create(
     execution_id="job-842",
     config_version="support-agent:12",
@@ -1251,6 +1271,13 @@ replay is safe only when the downstream system honors that same idempotency key 
 explicitly authorizes replay. Storage does not make non-idempotent external effects exactly once. The
 host should store sanitized task labels and external references, protect the SQLite file, and define
 its own retention and tenant isolation policy.
+
+An optional `Tracer` can also be passed to `ExecutionManager`. Under `trace_scope`, successful
+checkpoint changes emit events for execution start/progress, pause decisions, resume, step claim,
+completion, failure, reconciliation, and finish. Events include status, decision/reason, version,
+and step count where applicable; they omit execution IDs, task text, references, idempotency keys,
+and step results. When called inside `Agent.run()`, events are also added to its returned trace.
+Tracer failures or timeouts do not undo checkpoint writes.
 
 ### Multi-agent context and shared task state
 

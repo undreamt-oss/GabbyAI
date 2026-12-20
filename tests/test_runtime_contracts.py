@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 
+from gabby import trace_scope
 from gabby._sync import SyncCallbackPool
 from gabby.agent import Agent
 from gabby.auth import Principal
@@ -40,6 +41,7 @@ from gabby.models import (
 from gabby.planning import ExecutionPlan, ModelPlanner, PlanningResult, PlanStep
 from gabby.runtime import AgentRuntimeError, RunRequest, Runtime
 from gabby.sandbox import SandboxOutputLimit, SandboxTimeout, SandboxUnavailable
+from gabby.sessions import SessionManager, SessionRecord
 from gabby.skill_selection import ModelSkillSelector, SkillActivation, SkillSelection
 from gabby.tools import (
     DefaultPolicyEngineFactory,
@@ -2276,6 +2278,50 @@ async def test_custom_tool_error_exposes_code_and_redacts_handler_message() -> N
         event.kind == "tool_error" and event.details["error_code"] == "policy_denied"
         for event in result.trace.events
     )
+
+
+@pytest.mark.asyncio
+async def test_agent_trace_records_parent_from_host_trace_scope() -> None:
+    agent = _agent(SequenceModel(ModelResponse(content="finished")))
+
+    with trace_scope("host-workflow-44", agent_name="support-host"):
+        result = await agent.arun("run under the host trace")
+
+    assert result.trace.metadata["parent_trace_id"] == "host-workflow-44"
+
+
+@pytest.mark.asyncio
+async def test_session_lifecycle_events_join_active_agent_trace() -> None:
+    class MemoryStore:
+        async def create(self, record: SessionRecord) -> SessionRecord:
+            return record
+
+        async def get(self, _session_id: str) -> SessionRecord | None:
+            return None
+
+        async def update(self, record: SessionRecord, *, expected_version: int) -> SessionRecord:
+            assert expected_version == 1
+            return record
+
+        async def delete(self, _session_id: str, *, expected_version: int) -> None:
+            assert expected_version == 1
+
+    sessions = SessionManager(MemoryStore())
+
+    class SessionCreatingModel:
+        name = "session-test"
+
+        async def complete(self, **_: Any) -> ModelResponse:
+            await sessions.create(session_id="private-session-id")
+            return ModelResponse(content="finished")
+
+    result = await _agent(SessionCreatingModel()).arun("create a session")
+    lifecycle_event = next(
+        event for event in result.trace.events if event.kind == "session_created"
+    )
+
+    assert lifecycle_event.details == {"version": 1, "turn_count": 0}
+    assert result.trace.metadata["agent"] == "contract-agent"
 
 
 @pytest.mark.asyncio

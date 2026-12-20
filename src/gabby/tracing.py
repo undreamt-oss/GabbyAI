@@ -26,8 +26,9 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
@@ -38,6 +39,14 @@ _TRACE_IO_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="gabby
 
 _PARENT_TRACE_ID: ContextVar[str | None] = ContextVar("gabby_parent_trace_id", default=None)
 _CURRENT_TRACE_ID: ContextVar[str | None] = ContextVar("gabby_current_trace_id", default=None)
+_CURRENT_EXECUTION_TRACE: ContextVar[ExecutionTrace | None] = ContextVar(
+    "gabby_current_execution_trace", default=None
+)
+_TRACE_SCOPE_AGENT_NAME: ContextVar[str | None] = ContextVar(
+    "gabby_trace_scope_agent_name", default=None
+)
+_CURRENT_AGENT_NAME: ContextVar[str | None] = ContextVar("gabby_current_agent_name", default=None)
+_TRACE_EXPORT_TIMEOUT_SECONDS = 0.25
 
 
 def _safe_tool_name(value: Any) -> str:
@@ -89,6 +98,76 @@ class Tracer(Protocol):
     async def on_event(self, *, trace_id: str, agent_name: str, event: TraceEvent) -> None:
         """Export one event; callbacks can overlap across runs and should avoid blocking."""
         ...
+
+
+@contextmanager
+def trace_scope(trace_id: str, *, agent_name: str = "host") -> Iterator[None]:
+    """Correlate host lifecycle events and nested agent runs under one trace ID.
+
+    Session and execution managers use this scope ID for their optional tracer events. Agent runs
+    create their own trace IDs and record this ID as ``parent_trace_id``.
+    """
+    if not isinstance(trace_id, str) or not trace_id.strip() or len(trace_id) > 256:
+        raise ValueError("trace_id must contain 1 through 256 characters")
+    if not isinstance(agent_name, str) or not agent_name.strip() or len(agent_name) > 128:
+        raise ValueError("agent_name must contain 1 through 128 characters")
+    parent_token = _PARENT_TRACE_ID.set(trace_id)
+    agent_token = _TRACE_SCOPE_AGENT_NAME.set(agent_name)
+    try:
+        yield
+    finally:
+        _TRACE_SCOPE_AGENT_NAME.reset(agent_token)
+        _PARENT_TRACE_ID.reset(parent_token)
+
+
+def _consume_trace_export_result(task: asyncio.Task[None]) -> None:
+    """Read a detached exporter task result so failures do not reach the loop handler."""
+    try:
+        task.result()
+    except BaseException:
+        return
+
+
+async def _emit_lifecycle_event(
+    tracer: Tracer | None, *, kind: str, details: Mapping[str, Any]
+) -> None:
+    """Record a sanitized manager event and optionally export it without requiring telemetry."""
+    active_trace = _CURRENT_EXECUTION_TRACE.get()
+    trace_id = (
+        active_trace.trace_id
+        if active_trace is not None
+        else _CURRENT_TRACE_ID.get() or _PARENT_TRACE_ID.get()
+    )
+    if active_trace is not None:
+        event = active_trace.add(kind, **dict(details))
+    else:
+        event = TraceEvent(kind=kind, details=dict(details))
+    if tracer is None or trace_id is None:
+        return
+    agent_name = _CURRENT_AGENT_NAME.get() or _TRACE_SCOPE_AGENT_NAME.get() or "host"
+    task: asyncio.Task[None] | None = None
+    try:
+        task = asyncio.create_task(
+            tracer.on_event(trace_id=trace_id, agent_name=agent_name, event=event)
+        )
+        done, _ = await asyncio.wait({task}, timeout=_TRACE_EXPORT_TIMEOUT_SECONDS)
+        if not done:
+            task.cancel()
+            task.add_done_callback(_consume_trace_export_result)
+            return
+        task.result()
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            if task is not None:
+                task.cancel()
+                task.add_done_callback(_consume_trace_export_result)
+            raise
+        # A tracer cancelling its own callback must not cancel persisted lifecycle work.
+        return
+    except Exception:
+        # Lifecycle persistence must not depend on optional telemetry availability.
+        return
 
 
 class CompositeTracer:
