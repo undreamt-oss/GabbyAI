@@ -21,6 +21,11 @@ display text; the clients do not retain conversation history. Pass context, memo
 host context explicitly for each run. Use HTTPS outside loopback and read API tokens from your
 deployment's secret store.
 
+All three clients also support tenant-bound routes for run and stream requests. Use the authenticated
+tenant ID and route name issued by the host; the SDK does not authenticate users or choose tenant
+identity. A configured model alias is sent in the `X-Gabby-Model` header. Tenant routes do not expose
+the named-agent greeting endpoint.
+
 ## TypeScript / Node.js
 
 ```ts
@@ -35,6 +40,16 @@ const greeting = await client.greeting();
 if (greeting) console.log(greeting); // display in the host application's chat UI
 const result = await client.run({ input: "Triage this ticket", include_trace: false });
 console.log(result.output);
+
+const tenantClient = new GabbyClient({
+  baseUrl: "https://agents.example.com",
+  tenantId: "team-7",
+  routeName: "support",
+  modelAlias: "fast",
+  bearerToken: process.env.GABBY_API_TOKEN,
+});
+const tenantResult = await tenantClient.run({ input: "Triage this ticket" });
+console.log(tenantResult.output);
 
 for await (const event of client.stream({ input: "Summarize this report" })) {
   if (event.type === "text_delta") process.stdout.write(String(event.data.text ?? ""));
@@ -53,6 +68,14 @@ if greeting != nil { fmt.Println(*greeting) }
 result, err := client.Run(ctx, gabby.Request{Input: "Triage this ticket"})
 if err != nil { return err }
 fmt.Println(result.Output)
+
+tenantClient, err := gabby.NewForRoute("https://agents.example.com", "team-7", "support")
+if err != nil { return err }
+tenantClient.ModelAlias = "fast"
+tenantClient.Token = os.Getenv("GABBY_API_TOKEN")
+tenantResult, err := tenantClient.Run(ctx, gabby.Request{Input: "Triage this ticket"})
+if err != nil { return err }
+fmt.Println(tenantResult.Output)
 ```
 
 ## Rust
@@ -68,6 +91,15 @@ let result = client.run(&gabby_client::RunRequest {
     ..Default::default()
 }).await?;
 println!("{}", result.output);
+
+let tenant_client = gabby_client::Client::for_route(
+    "https://agents.example.com", "team-7", "support"
+)?.with_model_alias("fast")?.with_bearer_token(std::env::var("GABBY_API_TOKEN")?);
+let tenant_result = tenant_client.run(&gabby_client::RunRequest {
+    input: "Triage this ticket".into(),
+    ..Default::default()
+}).await?;
+println!("{}", tenant_result.output);
 ```
 
 SSE clients yield the API's typed JSON event envelopes. Resume a disconnected stream by reusing the

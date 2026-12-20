@@ -64,6 +64,10 @@ struct GreetingResponse {
 pub enum GabbyError {
     #[error("invalid base URL: {0}")]
     InvalidUrl(String),
+    #[error("invalid tenant route: {0}")]
+    InvalidRoute(String),
+    #[error("greeting is only available for named-agent routes")]
+    UnsupportedRouteOperation,
     #[error("{error_type}: {message} (HTTP {status})")]
     Http { status: u16, error_type: String, message: String },
     #[error(transparent)]
@@ -82,8 +86,15 @@ pub enum GabbyError {
 pub struct Client {
     http: HttpClient,
     base_url: Url,
-    agent_name: String,
+    target: ClientTarget,
+    model_alias: Option<String>,
     bearer_token: Option<String>,
+}
+
+#[derive(Clone)]
+enum ClientTarget {
+    Agent(String),
+    TenantRoute { tenant_id: String, route_name: String },
 }
 
 impl Client {
@@ -108,9 +119,38 @@ impl Client {
         Ok(Self {
             http: HttpClient::new(),
             base_url: url,
-            agent_name,
+            target: ClientTarget::Agent(agent_name),
+            model_alias: None,
             bearer_token: None,
         })
+    }
+
+    /// Create a client for a tenant-bound route.
+    pub fn for_route(
+        base_url: &str,
+        tenant_id: impl Into<String>,
+        route_name: impl Into<String>,
+    ) -> Result<Self, GabbyError> {
+        let mut client = Self::new(base_url, "tenant-route")?;
+        let tenant_id = tenant_id.into();
+        let route_name = route_name.into();
+        validate_route_identifier("tenant ID", &tenant_id)?;
+        validate_route_identifier("route name", &route_name)?;
+        client.target = ClientTarget::TenantRoute { tenant_id, route_name };
+        Ok(client)
+    }
+
+    /// Select a model alias configured for this tenant-bound route.
+    pub fn with_model_alias(mut self, model_alias: impl Into<String>) -> Result<Self, GabbyError> {
+        let model_alias = model_alias.into();
+        validate_route_identifier("model alias", &model_alias)?;
+        if !matches!(&self.target, ClientTarget::TenantRoute { .. }) {
+            return Err(GabbyError::InvalidRoute(
+                "model alias requires a tenant-bound route".into(),
+            ));
+        }
+        self.model_alias = Some(model_alias);
+        Ok(self)
     }
 
     pub fn with_bearer_token(mut self, token: impl Into<String>) -> Self {
@@ -123,13 +163,29 @@ impl Client {
         {
             let mut segments = url.path_segments_mut().expect("HTTP URL is hierarchical");
             segments.pop_if_empty();
-            segments.push("v1").push("agents").push(&self.agent_name).push(action);
+            match &self.target {
+                ClientTarget::Agent(agent_name) => {
+                    segments.push("v1").push("agents").push(agent_name).push(action);
+                }
+                ClientTarget::TenantRoute { tenant_id, route_name } => {
+                    segments
+                        .push("v1")
+                        .push("tenants")
+                        .push(tenant_id)
+                        .push("routes")
+                        .push(route_name)
+                        .push(action);
+                }
+            }
         }
         url
     }
 
     fn request(&self, action: &str, body: &RunRequest) -> reqwest::RequestBuilder {
-        let request = self.http.post(self.endpoint(action)).json(body);
+        let mut request = self.http.post(self.endpoint(action)).json(body);
+        if let Some(model_alias) = &self.model_alias {
+            request = request.header("X-Gabby-Model", model_alias);
+        }
         match &self.bearer_token {
             Some(token) => request.bearer_auth(token),
             None => request,
@@ -137,6 +193,9 @@ impl Client {
     }
 
     pub async fn greeting(&self) -> Result<Option<String>, GabbyError> {
+        if matches!(&self.target, ClientTarget::TenantRoute { .. }) {
+            return Err(GabbyError::UnsupportedRouteOperation);
+        }
         let request = self.http.get(self.endpoint("greeting"));
         let response = match &self.bearer_token {
             Some(token) => request.bearer_auth(token).send().await?,
@@ -165,6 +224,21 @@ impl Client {
         if !response.status().is_success() { return Err(decode_error(response).await); }
         Ok(parse_sse(response))
     }
+}
+
+fn validate_route_identifier(name: &str, value: &str) -> Result<(), GabbyError> {
+    let valid = !value.is_empty()
+        && value.len() <= 64
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    if !valid {
+        return Err(GabbyError::InvalidRoute(format!(
+            "{name} must be a URL-safe route identifier"
+        )));
+    }
+    Ok(())
 }
 
 async fn decode_error(response: Response) -> GabbyError {

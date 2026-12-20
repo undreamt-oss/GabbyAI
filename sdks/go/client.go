@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -58,15 +59,20 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.ErrorType, e.Message) }
 
 type Client struct {
-	BaseURL   string
-	AgentName string
-	Token     string
-	Headers   http.Header
-	HTTP      *http.Client
+	BaseURL    string
+	AgentName  string
+	TenantID   string
+	RouteName  string
+	ModelAlias string
+	Token      string
+	Headers    http.Header
+	HTTP       *http.Client
 }
 
 const maxSSELineBytes = 4 * 1024 * 1024
 const maxSSEEventBytes = 4 * 1024 * 1024
+
+var routeIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func New(baseURL, agentName string) (*Client, error) {
 	parsed, err := url.Parse(baseURL)
@@ -83,11 +89,52 @@ func New(baseURL, agentName string) (*Client, error) {
 	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), AgentName: agentName, Headers: make(http.Header), HTTP: http.DefaultClient}, nil
 }
 
+// NewForRoute creates a client for a tenant-bound route. Set ModelAlias to select
+// one of the models configured for that route.
+func NewForRoute(baseURL, tenantID, routeName string) (*Client, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("base URL must be an HTTP(S) URL without credentials, query, or fragment")
+	}
+	loopback := parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "::1"
+	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && loopback) {
+		return nil, fmt.Errorf("base URL must use HTTPS outside loopback")
+	}
+	for name, value := range map[string]string{"tenant ID": tenantID, "route name": routeName} {
+		if !routeIdentifier.MatchString(value) {
+			return nil, fmt.Errorf("%s must be a URL-safe route identifier", name)
+		}
+	}
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), TenantID: tenantID, RouteName: routeName, Headers: make(http.Header), HTTP: http.DefaultClient}, nil
+}
+
 func (c *Client) endpoint(action string) string {
+	if c.TenantID != "" && c.RouteName != "" {
+		return c.BaseURL + "/v1/tenants/" + c.TenantID + "/routes/" + c.RouteName + "/" + action
+	}
 	return c.BaseURL + "/v1/agents/" + url.PathEscape(c.AgentName) + "/" + action
 }
 
+func (c *Client) validateModelAlias() error {
+	if c.ModelAlias == "" {
+		return nil
+	}
+	if c.TenantID == "" || c.RouteName == "" {
+		return fmt.Errorf("model alias requires a tenant-bound route")
+	}
+	if !routeIdentifier.MatchString(c.ModelAlias) {
+		return fmt.Errorf("model alias must be a URL-safe route identifier")
+	}
+	if len(c.Headers.Values("X-Gabby-Model")) > 0 {
+		return fmt.Errorf("set ModelAlias or X-Gabby-Model in Headers, not both")
+	}
+	return nil
+}
+
 func (c *Client) Greeting(ctx context.Context) (*string, error) {
+	if c.TenantID != "" {
+		return nil, fmt.Errorf("greeting is only available for named-agent routes")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint("greeting"), nil)
 	if err != nil {
 		return nil, err
@@ -118,6 +165,9 @@ func (c *Client) Greeting(ctx context.Context) (*string, error) {
 }
 
 func (c *Client) request(ctx context.Context, action string, body Request) (*http.Request, error) {
+	if err := c.validateModelAlias(); err != nil {
+		return nil, err
+	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -134,6 +184,9 @@ func (c *Client) request(ctx context.Context, action string, body Request) (*htt
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if c.ModelAlias != "" {
+		req.Header.Set("X-Gabby-Model", c.ModelAlias)
 	}
 	return req, nil
 }
