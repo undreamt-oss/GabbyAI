@@ -33,9 +33,10 @@ product boundary.
 - Explicit, stateless child-agent delegation through `AgentTool`. The host still owns workflow
   orchestration, shared state, and coordination among agents; the optional router dispatches only
   fixed route/model bindings.
-- Reviewed source starter packs for support, read-only SQL, and sandboxed Git; a release job can
-  publish signed packages when a publisher key is configured. Generated TypeScript, Go, and Rust
-  HTTP/SSE clients and an opt-in warm Linux sandbox pool are also implemented.
+- Reviewed source starter packs for support, read-only SQL, sandboxed Git inspection, and sandboxed
+  coding in disposable writable checkouts; a release job can publish signed packages when a
+  publisher key is configured. Generated TypeScript, Go, and Rust HTTP/SSE clients and an opt-in
+  warm Linux sandbox pool are also implemented.
 
 The [feature catalog](FEATURES.md#capability-classification) classifies these as core, optional,
 experimental, or host-owned. Availability in the repository is separate from the v0.1.x

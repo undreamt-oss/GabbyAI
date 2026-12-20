@@ -2,7 +2,7 @@
 
 # Starter bundles
 
-The repository contains three reviewed **source** packs. Each has an `agent.yaml`, a versioned
+The repository contains four reviewed **source** packs. Each has an `agent.yaml`, a versioned
 `skills/<name>/skill.yaml`, and an `AUDIT.md`. The source tree is editable and is not a signed
 release. Review the pack and its audit note before running it; YAML validation alone does not make
 an agent production-ready.
@@ -16,9 +16,9 @@ uv sync --frozen --extra skill-signing
 cp -R bundles/starter-packs/customer-support-triage ./customer-support-demo
 ```
 
-The same procedure applies to `read-only-sql-analyst` and `sandboxed-git-assistant`. Edit the copied
-`agent.yaml` and choose a model configuration supported by the service. Gabby offers the same bundle
-with GPT, Claude, or Gemini by changing the `model` block:
+The same procedure applies to `read-only-sql-analyst`, `sandboxed-git-assistant`, and
+`sandboxed-coding-agent`. Edit the copied `agent.yaml` and choose a model configuration supported by
+the service. Gabby offers the same bundle with GPT, Claude, or Gemini by changing the `model` block:
 
 ```yaml
 # GPT
@@ -105,6 +105,7 @@ gabby run ./customer-support-triage.agent.yaml "Summarize this support request" 
 | Customer support triage | Approved model, credentials, support policy and category context. No tools or external service are configured. Authenticate callers if served. |
 | Read-only SQL analyst | Approved, tenant-scoped SQLite file and host-registered `sqlite_query_tool(name="sql_read_only_query")`. The agent grants only `database:read`, caps tool calls, and explicitly sets `require_sandbox: false` for this trusted host handler. The host must authorize database access per tenant and authenticate served callers. The generic `gabby run` CLI cannot inject this tool. |
 | Sandboxed Git assistant | Docker daemon and a reviewed Git image pinned by a real SHA-256 digest. Replace the all-zero digest placeholder; `require_image_digest: true` rejects mutable tags. Place a disposable, credential-free checkout directly in `workspace/`, with no engine sockets or secrets. The mount is read-only and Gabby registers `shell_run`. Authenticate served callers and run live sandbox acceptance on the deployment host. |
+| Sandboxed coding agent | Docker daemon and a reviewed coding image pinned by a real SHA-256 digest. Replace the placeholder and provide the language tools and project dependencies in that image; the sandbox has no network access. Place a disposable checkout in `workspace/`. Its writable mount lets `shell_run` edit files and run checks, so inspect the diff before copying changes into a trusted checkout. Never mount credentials, package-manager auth, SSH agents, or engine sockets. Authenticate served callers and run live sandbox acceptance on the deployment host. |
 
 For the Git pack, create `workspace/` beside the agent YAML and populate its root with the
 disposable checkout. After replacing the image and model placeholders, validate and run it on a
@@ -116,6 +117,22 @@ gabby validate ./sandboxed-git-assistant.agent.yaml \
 gabby run ./sandboxed-git-assistant.agent.yaml "Explain the current Git status" \
   --trusted-key-dir ./trusted-publishers
 ```
+
+For code changes, use the separate `sandboxed-coding-agent` pack. Prepare a disposable checkout at
+`workspace/`, replace the image placeholder with an approved digest-pinned image containing the
+project's toolchain and dependencies, then run:
+
+```sh
+gabby validate ./sandboxed-coding-agent.agent.yaml \
+  --trusted-key-dir ./trusted-publishers
+gabby run ./sandboxed-coding-agent.agent.yaml "Fix the failing parser test and report the checks run" \
+  --trusted-key-dir ./trusted-publishers
+```
+
+The coding pack cannot fetch dependencies because sandbox networking is disabled. Bake required
+tools and dependencies into the reviewed image. Treat the workspace as disposable: the runtime
+permits the agent to change or delete files there, and its prompt does not enforce command-level
+restrictions.
 
 For the SQL pack, construct the host-owned tool and environment explicitly. Use the source
 `read-only-sql-analyst/agent.yaml` path for a source copy, or the release
@@ -160,7 +177,7 @@ GABBY_STARTER_SIGNING_KEY="$GABBY_SKILL_SIGNING_KEY" \
 python scripts/build_starter_bundles.py --output dist/starter-bundles
 ```
 
-The build validates the three source configurations and pinned skill references before writing
+The build validates all four source configurations and pinned skill references before writing
 output. It signs and verifies each package against the derived public key and emits that key under
 `trusted-publishers/`. Keep the private key outside this repository and review the source before
 signing. A valid package signature proves archive integrity and signer identity, not safe behavior.
