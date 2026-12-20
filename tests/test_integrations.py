@@ -25,6 +25,7 @@ from typing import Any, cast
 
 import pytest
 
+from gabby import AutoRAGRetriever
 from gabby.agent import Agent
 from gabby.client import GabbyClient
 from gabby.config import AgentDefinition, ConfigError
@@ -215,6 +216,173 @@ async def test_mcp_default_client_uses_supported_v1_session_transport(monkeypatc
 
     assert initialized == [True]
     assert used_urls == ["https://mcp.example.test"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_client_passes_auth_headers_through_v1_http_client(monkeypatch: Any) -> None:
+    import contextlib
+    import types
+
+    seen: dict[str, Any] = {}
+
+    class HttpClient:
+        def __init__(self, *, headers: dict[str, str], timeout: Any) -> None:
+            seen["headers"] = headers
+            seen["timeout"] = timeout
+
+        async def __aenter__(self) -> HttpClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+    class ClientSession:
+        def __init__(self, read_stream: Any, write_stream: Any) -> None:
+            assert (read_stream, write_stream) == ("read", "write")
+
+        async def __aenter__(self) -> ClientSession:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def initialize(self) -> None:
+            return None
+
+    @contextlib.asynccontextmanager
+    async def streamable_http_client(url: str, *, http_client: Any) -> Any:
+        seen["url"] = url
+        assert isinstance(http_client, HttpClient)
+        yield "read", "write", None
+
+    httpx_module = types.ModuleType("httpx")
+    httpx_module.AsyncClient = HttpClient  # type: ignore[attr-defined]
+    httpx_module.Timeout = lambda connect, *, read: (connect, read)  # type: ignore[attr-defined]
+    mcp_module = types.ModuleType("mcp")
+    mcp_module.__path__ = []
+    client_module = types.ModuleType("mcp.client")
+    client_module.__path__ = []
+    session_module = types.ModuleType("mcp.client.session")
+    session_module.ClientSession = ClientSession  # type: ignore[attr-defined]
+    transport_module = types.ModuleType("mcp.client.streamable_http")
+    transport_module.streamable_http_client = streamable_http_client  # type: ignore[attr-defined]
+    client_module.session = session_module  # type: ignore[attr-defined]
+    client_module.streamable_http = transport_module  # type: ignore[attr-defined]
+    mcp_module.client = client_module  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "httpx", httpx_module)
+    monkeypatch.setitem(sys.modules, "mcp", mcp_module)
+    monkeypatch.setitem(sys.modules, "mcp.client", client_module)
+    monkeypatch.setitem(sys.modules, "mcp.client.session", session_module)
+    monkeypatch.setitem(sys.modules, "mcp.client.streamable_http", transport_module)
+
+    async with _client_type(headers={"Authorization": "Bearer " + "x" * 32})(
+        "https://autorag.example.test/mcp"
+    ):
+        pass
+
+    assert seen["headers"] == {"Authorization": "Bearer " + "x" * 32}
+    assert seen["timeout"] == (30.0, 300.0)
+    assert seen["url"] == "https://autorag.example.test/mcp"
+
+
+@pytest.mark.asyncio
+async def test_autorag_retriever_maps_ranked_results_and_keeps_tenant_scope() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            calls.append((name, arguments))
+            return SimpleNamespace(
+                isError=False,
+                structuredContent={
+                    "results": [
+                        {
+                            "number": 1,
+                            "source": "drive://acme/handbook.pdf",
+                            "method": "semantic",
+                            "score": 0.91,
+                            "metadata": {"page": 4},
+                            "content": "Tenant scoped guidance",
+                        }
+                    ]
+                },
+            )
+
+    retriever = AutoRAGRetriever(
+        "https://autorag.example.test/mcp",
+        token="x" * 32,
+        datasource_ids=("acme-drive",),
+        scope="/tenants/acme",
+        client_factory=lambda _: FakeClient(),
+    )
+    documents = await retriever.retrieve("support policy", limit=3)
+
+    assert calls == [
+        (
+            "autorag.search",
+            {
+                "query": "support policy",
+                "topK": 3,
+                "includeFullContent": True,
+                "datasourceIds": ["acme-drive"],
+                "scope": "/tenants/acme",
+            },
+        )
+    ]
+    assert len(documents) == 1
+    assert documents[0].text == "Tenant scoped guidance"
+    assert documents[0].source == "drive://acme/handbook.pdf"
+    assert documents[0].id == "drive://acme/handbook.pdf#1"
+    assert documents[0].metadata == {"page": 4, "method": "semantic", "score": 0.91, "number": 1}
+
+
+@pytest.mark.asyncio
+async def test_autorag_retriever_bounds_content_and_rejects_dynamic_filters() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(
+                isError=False,
+                structuredContent={
+                    "results": [
+                        {
+                            "source": "file:///tenant/manual.txt",
+                            "content": "abcdef",
+                            "metadata": {},
+                        }
+                    ]
+                },
+            )
+
+    retriever = AutoRAGRetriever(
+        "http://127.0.0.1:8765/mcp",
+        token="x" * 32,
+        client_factory=lambda _: FakeClient(),
+        max_document_chars=3,
+    )
+    documents = await retriever.retrieve("manual")
+    assert documents[0].text == "abc"
+    assert documents[0].metadata["gabby_truncated"] is True
+    with pytest.raises(ValueError, match="per-query filters"):
+        await retriever.retrieve("manual", filters={"tenant_id": "other"})
+
+    with pytest.raises(ValueError, match="must use HTTPS"):
+        AutoRAGRetriever("http://autorag.example.test/mcp", token="x" * 32)
+    with pytest.raises(ValueError, match="at least 32"):
+        AutoRAGRetriever("https://autorag.example.test/mcp", token="short")
+    with pytest.raises(ValueError, match="at least one non-empty string"):
+        AutoRAGRetriever("https://autorag.example.test/mcp", token="x" * 32, datasource_ids=[])
 
 
 def test_mcp_server_can_read_resolved_agent_configuration(monkeypatch: Any) -> None:

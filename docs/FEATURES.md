@@ -167,6 +167,9 @@ the [bundle source directory](https://github.com/undreamt-oss/gabby/tree/main/bu
   and `.markdown` files, chunks them deterministically, and replaces each source atomically.
   Parsers and chunkers are replaceable; format-specific extraction beyond these built-ins belongs
   to a host-supplied parser.
+- **AutoRAG retrieval:** the optional `AutoRAGRetriever` uses AutoRAG's model-free MCP search for
+  broader file formats and configured connected sources. Tenant-specific AutoRAG endpoints and
+  indexes remain host-managed; see [runtime integrations](INTEGRATIONS.md#autorag-knowledge-retrieval).
 - **Evaluation:** the CLI and Python APIs support agent regression datasets, retrieval ranking
   evaluation (precision, recall, reciprocal rank, and nDCG), and embedding evaluation. These tools
   report measured behavior for the supplied dataset; they do not certify a model or production
