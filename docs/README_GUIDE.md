@@ -153,6 +153,14 @@ verification limit covers the configured verifier checks for one response, and t
 covers the bounded persona repair call. When omitted, each stage continues to use the overall run
 deadline.
 
+Tier 2 operational failures (exceptions, timeouts, and invalid verifier results) fail closed by
+default. Set `verification.failure_mode: fail_open` to allow the candidate response through when a
+verifier cannot complete; this setting does not override a verifier's valid `passed: false` result.
+To return a fixed response instead, set `verification.fallback_response`. Gabby checks that response
+against active output schemas, deterministic persona constraints, and common personal-data and
+secret patterns before returning it. Fallback and failure actions are recorded in the execution
+trace without including the configured response body. The failure settings require a Tier 2 check.
+
 For plain-language agent creation, see the [custom persona builder guide](PERSONA_BUILDER.md). It
 uses the configured provider to draft a role, goals, tone, communication style, boundaries, and
 capability selection, then asks the model to review the draft. The result remains a draft until a

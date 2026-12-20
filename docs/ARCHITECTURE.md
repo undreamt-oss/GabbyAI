@@ -384,8 +384,10 @@ opt-in Tier 1 detection for common personal-data and secret patterns.
 Cascade mode selects Tier 2 verification with bounded request/response risk patterns or a
 trace-ID-based sample; the default remains compatible with the existing `enabled` and
 `persona_compliance` fields. Stage deadlines for generation, verification, and repair are bounded by
-the overall run deadline. Remaining consistency work includes explicit verifier failure and safe
-fallback behavior. Aggregate token and cost budgets are also enforced.
+the overall run deadline. Operational verifier failures default to fail-closed and can be configured
+to fail open or use a static fallback that passes deterministic output checks. Audit events record
+failure, rejection, and fallback actions without the fallback response body. Aggregate token and
+cost budgets are also enforced.
 Critical persona constraints are already rejected during configuration if marked repairable; keep
 that governance rule outside any ordinary repair path and never expose rejected output.
 
@@ -528,7 +530,7 @@ current component boundaries and implementations.
 | Area | Status | Remaining work |
 |---|---|---|
 | Stateless runtime and snapshots | Agent runs are request-local and definitions are frozen at construction. | Add `top_p` and seed settings where providers support them; record effective settings and provider identity. |
-| Persona and output validation | Versioned guidance, deterministic constraints, structured output validation, bounded repair, blocking critical violations, Tier 2 selection modes, configurable common PII/secret detectors, and generation/verification/repair deadlines are implemented. | Add explicit verifier error and safe-fallback behavior. |
+| Persona and output validation | Versioned guidance, deterministic constraints, structured output validation, bounded repair, blocking critical violations, Tier 2 selection modes, configurable common PII/secret detectors, generation/verification/repair deadlines, configurable verifier failure behavior, validated static fallbacks, and audit events are implemented. | Add broader evaluation coverage for fallback and failure outcomes. |
 | Escalation and tool governance | Input triggers run before generation; tool calls are authorized immediately before invocation. | Retain separate tests for blocking, approval, and failure paths; verify authorization after an escalation is resolved. |
 | Sessions and context | Optional versioned session storage and bounded context assembly with provenance, conflict handling, and token/byte budgets are implemented. | Validate end-to-end host examples and adapter lifecycle behavior. Identity, application knowledge, and retention remain host-owned. |
 | Execution recovery | Checkpoint persistence, pause/resume records, CAS updates, and side-effect claims are implemented. | Complete worker-independent continuation from durable state and test reconciliation of uncertain external effects. Do not promise exactly-once effects without downstream support. |
@@ -618,12 +620,11 @@ they are not a shared private-reasoning store.
 
 #### Remaining work
 
-1. Define explicit verifier failure and safe-fallback behavior.
-2. Add provider-supported sampling controls and record them in execution snapshots.
-3. Extend evaluation fixtures and metrics to cover sessions, authorization, recovery, and verifier
+1. Add provider-supported sampling controls and record them in execution snapshots.
+2. Extend evaluation fixtures and metrics to cover sessions, authorization, recovery, and verifier
    outcomes.
-4. Correlate session and checkpoint lifecycle events with execution traces.
-5. Verify worker-independent recovery from durable execution state, including reconciliation and
+3. Correlate session and checkpoint lifecycle events with execution traces.
+4. Verify worker-independent recovery from durable execution state, including reconciliation and
    idempotency behavior.
-6. Complete end-to-end acceptance for context ownership, multi-agent isolation, and concurrent state
+5. Complete end-to-end acceptance for context ownership, multi-agent isolation, and concurrent state
    updates.

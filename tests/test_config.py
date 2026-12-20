@@ -136,6 +136,8 @@ def test_load_agent_accepts_versioned_persona_guidance_and_constraints(tmp_path:
         },
         {"mode": "cascade", "cascade_sample_rate": 1.0},
         {"detect_pii": True, "detect_secrets": True},
+        {"mode": "always_model", "failure_mode": "fail_open"},
+        {"mode": "always_model", "fallback_response": "Service unavailable"},
     ],
 )
 def test_validate_agent_accepts_verification_modes(verification: dict[str, object]) -> None:
@@ -179,6 +181,10 @@ def test_validate_agent_accepts_stage_timeout_policies() -> None:
         },
         {"detect_pii": "true"},
         {"detect_secrets": 1},
+        {"mode": "always_model", "failure_mode": "open"},
+        {"mode": "always_model", "fallback_response": "  "},
+        {"mode": "tier1_only", "failure_mode": "fail_open"},
+        {"fallback_response": "Service unavailable"},
     ],
 )
 def test_validate_agent_rejects_invalid_verification_modes(

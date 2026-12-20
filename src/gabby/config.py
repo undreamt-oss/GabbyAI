@@ -993,6 +993,8 @@ def _validate_execution_config(
                 "cascade_sample_rate",
                 "detect_pii",
                 "detect_secrets",
+                "failure_mode",
+                "fallback_response",
             }
         ),
     )
@@ -1199,9 +1201,31 @@ def _validate_execution_config(
     for key in ("detect_pii", "detect_secrets"):
         if key in verification and not isinstance(verification[key], bool):
             raise ConfigError(f"verification.{key} must be a boolean")
+    failure_mode = verification.get("failure_mode")
+    if "failure_mode" in verification and failure_mode not in ("fail_closed", "fail_open"):
+        raise ConfigError("verification.failure_mode must be 'fail_closed' or 'fail_open'")
+    if "fallback_response" in verification:
+        fallback_response = verification["fallback_response"]
+        if (
+            not isinstance(fallback_response, str)
+            or not fallback_response.strip()
+            or len(fallback_response) > 16_384
+        ):
+            raise ConfigError(
+                "verification.fallback_response must be non-empty and at most 16384 characters"
+            )
     mode = verification.get("mode")
     if mode is not None and mode not in ("tier1_only", "cascade", "always_model"):
         raise ConfigError("verification.mode must be 'tier1_only', 'cascade', or 'always_model'")
+    has_tier2_check = (
+        mode in ("cascade", "always_model")
+        or verification.get("enabled", False)
+        or verification.get("persona_compliance", False)
+    )
+    if ("failure_mode" in verification or "fallback_response" in verification) and not (
+        has_tier2_check
+    ):
+        raise ConfigError("verification failure handling requires a Tier 2 verifier")
     if mode == "tier1_only" and (
         verification.get("enabled", False) or verification.get("persona_compliance", False)
     ):
