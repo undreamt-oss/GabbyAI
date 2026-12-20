@@ -876,6 +876,12 @@ parsers and the paragraph chunker are replaceable. The default parser set stays 
 hosts can inject a trusted `FileParser` for formats they need, and should isolate complex parsers
 when processing untrusted files. `TextFileIngestor` remains an alias of `FileIngestor`.
 
+For broader document formats and connected sources, the optional
+[`AutoRAGRetriever` integration](INTEGRATIONS.md#autorag-knowledge-retrieval) uses AutoRAG's
+read-only MCP search while keeping answer generation on the Gabby agent's configured model.
+Tenant-specific sources require a separately configured AutoRAG endpoint and index per tenant; the
+host selects the corresponding retriever after authentication.
+
 `FileParser` receives file bytes and returns ordered `ParsedPage` values. `FileIngestor` owns
 root-confined paths, byte and output limits, chunking, metadata, and source replacement. It does not
 include PDF, OCR, office-document, email, archive, or structured-data parsers.

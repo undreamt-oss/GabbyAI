@@ -44,6 +44,7 @@ from .auth import (
     Principal,
     TokenRevocationChecker,
 )
+from .autorag import AutoRAGRetriever
 from .client import GabbyAPIError, GabbyClient, RunResult, StreamEvent
 from .composition import AgentTool
 from .config import (
@@ -423,6 +424,7 @@ __all__ = [
     "OpenAICompatibleEmbeddingProvider",
     "ActiveGenerationReader",
     "AsymmetricEmbeddingProvider",
+    "AutoRAGRetriever",
     "EmbeddingProvider",
     "Document",
     "DefaultPolicyEngineFactory",

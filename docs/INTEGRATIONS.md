@@ -53,6 +53,60 @@ boundary protects the server. The function returns an MCP Python SDK server expo
 `Agent.arun()` and does not expose host Python handlers directly. The host owns starting and closing
 the MCP server and the agent.
 
+## AutoRAG knowledge retrieval
+
+Install `gabby-ai[mcp]` and configure AutoRAG's model-free MCP server (called AutoRAG Lite upstream)
+as a read-only Streamable HTTP service. The adapter calls only `autorag.search`; it returns ranked
+chunks to Gabby's existing retrieval context, so the model configured for the Gabby agent remains
+responsible for composing the answer. AutoRAG handles indexing, local document parsing, and connected
+datasource access. Build or refresh the index before connecting a read-only server.
+
+For a local AutoRAG server, use a tenant-specific configuration file and owner token:
+
+```sh
+AUTORAG_CONFIG=/srv/tenants/acme/autorag.json \
+AUTORAG_MCP_TOKEN="$AUTORAG_MCP_TOKEN" \
+npx -y @autorag/librarian --http --host 127.0.0.1 --port 8765
+```
+
+The HTTP server is read-only by default. Do not pass `--allow-write` to a retrieval-only instance.
+The token above should come from a secret manager and must contain at least 32 characters.
+
+```python
+import os
+
+from gabby import Agent, AutoRAGRetriever
+
+retriever = AutoRAGRetriever(
+    "http://127.0.0.1:8765/mcp",
+    token=os.environ["AUTORAG_MCP_TOKEN"],
+    scope="/srv/tenants/acme/docs",
+)
+agent = Agent.from_file("agent.yaml", retriever=retriever)
+```
+
+The endpoint must use HTTPS outside loopback, and the owner token must contain at least 32
+printable non-space ASCII characters. Store it in the host's secret manager. Set `datasource_ids` to
+restrict searches to configured AutoRAG connections; omit it to search all sources configured on
+that AutoRAG server. `scope` can further restrict the search path. The adapter requests full chunk
+text, maps AutoRAG's source into `Document.source`, carries method, score, and source metadata into
+`Document.metadata`, and caps each returned document at 100,000 characters and each retrieval at 100
+results. Gabby's knowledge context limits still apply after retrieval.
+
+AutoRAG's HTTP owner token can access the complete configuration of its server. For tenant-bound
+data, run a separately configured AutoRAG instance and index for each tenant, and inject the matching
+`AutoRAGRetriever` into that tenant's agent. Do not share an endpoint or token across tenants when
+their configured sources differ. The adapter does not infer tenant identity from query text or
+model-controlled filters; non-empty per-query `filters` are rejected. This deployment shape requires
+the host to manage AutoRAG processes, index refresh, credentials, and lifecycle.
+
+See the [AutoRAG MCP server guide](https://github.com/Marker-Inc-Korea/AutoRAG/blob/main/docs/agents/mcp-server.md)
+for installation, datasource configuration, and the current tool contract. AutoRAG owns supported
+file formats and connected source implementations. Its current standalone requirements are macOS,
+Linux, or Windows, at least 8 GB RAM, and Node.js 24 or newer (or Bun 1.2 or newer); individual
+connected sources can have additional platform requirements. See the [AutoRAG installation guide](https://github.com/Marker-Inc-Korea/AutoRAG/blob/main/docs/guide/installation.md)
+for current deployment prerequisites.
+
 ## OpenTelemetry and signed audit evidence
 
 Install `gabby-ai[opentelemetry]` and configure an OTLP endpoint:

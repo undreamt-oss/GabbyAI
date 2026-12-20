@@ -25,7 +25,7 @@ from .config import _validate_output_schema
 from .tools import Tool, ToolRegistry
 
 
-def _client_type() -> Any:
+def _client_type(*, headers: Mapping[str, str] | None = None) -> Any:
     try:
         from mcp.client.session import ClientSession
         from mcp.client.streamable_http import streamable_http_client
@@ -34,8 +34,30 @@ def _client_type() -> Any:
 
     @asynccontextmanager
     async def open_client(url: str) -> Any:
+        if headers is None:
+            transport = streamable_http_client(url)
+            async with (
+                transport as (read_stream, write_stream, _),
+                ClientSession(read_stream, write_stream) as session,
+            ):
+                await session.initialize()
+                yield session
+            return
+
+        try:
+            import httpx
+        except ImportError as exc:
+            raise RuntimeError("MCP support requires gabby-ai[mcp]") from exc
+
         async with (
-            streamable_http_client(url) as (read_stream, write_stream, _),
+            httpx.AsyncClient(
+                headers=dict(headers), timeout=httpx.Timeout(30.0, read=300.0)
+            ) as http_client,
+            streamable_http_client(url, http_client=http_client) as (
+                read_stream,
+                write_stream,
+                _,
+            ),
             ClientSession(read_stream, write_stream) as session,
         ):
             await session.initialize()

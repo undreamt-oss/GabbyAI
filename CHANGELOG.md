@@ -14,6 +14,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 
 **Changes since the `v0.1.0b5` tag**
 
+- Added an optional AutoRAG retriever that uses its read-only MCP search, preserves source metadata,
+  and binds each retriever instance to one tenant's AutoRAG endpoint and index.
 - Added Typer and Rich based interactive CLI workflows for agent setup, validation, execution,
   local knowledge operations, and evaluation while preserving existing command syntax.
 - Added configurable fail-closed and fail-open behavior for operational Tier 2 verifier failures,
