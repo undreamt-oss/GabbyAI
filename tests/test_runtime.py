@@ -585,7 +585,7 @@ async def test_verification_timeout_is_bounded_by_its_stage_limit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_verification_stage_timeout_can_fail_open_before_run_deadline() -> None:
+async def test_exhausted_verification_stage_uses_fail_open_for_both_verifiers() -> None:
     persona_verifier = PassingPersonaVerifier()
     verifier = DelayedVerifier()
     agent = make_agent(
@@ -598,7 +598,7 @@ async def test_verification_stage_timeout_can_fail_open_before_run_deadline() ->
             "persona_compliance": True,
             "failure_mode": "fail_open",
         },
-        policies={"verification_timeout_seconds": 0.01},
+        policies={"verification_timeout_seconds": 1e-300},
     )
 
     result = await agent.arun("Answer")
@@ -606,7 +606,7 @@ async def test_verification_stage_timeout_can_fail_open_before_run_deadline() ->
     assert result.output == "Candidate response"
     assert result.metadata["verification_failure_action"] == "fail_open"
     assert persona_verifier.calls == 0
-    assert len(verifier.calls) == 1
+    assert verifier.calls == []
     await agent.aclose()
 
 
