@@ -158,6 +158,19 @@ _MAX_SANDBOX_ID = 2**32 - 1
 def validate_model_credentials(model: Mapping[str, Any], *, provider: str | None = None) -> None:
     """Reject model credentials embedded in agent configuration mappings."""
     selected_provider = provider or model.get("provider", "openai_compatible")
+    top_p = model.get("top_p")
+    if top_p is not None and (
+        isinstance(top_p, bool)
+        or not isinstance(top_p, (int, float))
+        or not math.isfinite(top_p)
+        or not 0 <= top_p <= 1
+    ):
+        raise ConfigError("'model.top_p' must be a finite number from 0 through 1")
+    seed = model.get("seed")
+    if seed is not None and (type(seed) is not int or seed < 0):
+        raise ConfigError("'model.seed' must be a non-negative integer")
+    if selected_provider == "anthropic" and seed is not None:
+        raise ConfigError("'model.seed' is not supported by the Anthropic Messages API")
     removed_adapter_fields = sorted({"adapter_id", "adapter_revision"}.intersection(model))
     if removed_adapter_fields:
         names = ", ".join(f"model.{name}" for name in removed_adapter_fields)

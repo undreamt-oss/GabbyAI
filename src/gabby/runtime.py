@@ -1685,6 +1685,10 @@ class Runtime:
                 configured_timeout=policies.get("generation_timeout_seconds"),
             )
             model_name = definition.model["model"]
+            model_temperature = definition.model.get("temperature")
+            model_top_p = definition.model.get("top_p")
+            model_seed = definition.model.get("seed")
+            model_provider = definition.model.get("provider")
             model_call_started = time.perf_counter()
             await self._record_trace(
                 trace,
@@ -1692,6 +1696,10 @@ class Runtime:
                 kind="model_call",
                 step=step + 1,
                 model=model_name,
+                provider=model_provider,
+                temperature=model_temperature,
+                top_p=model_top_p,
+                seed=model_seed,
                 timeout_seconds=generation_deadline - time.perf_counter(),
             )
             generation_timeout = generation_deadline - time.perf_counter()
@@ -1708,7 +1716,9 @@ class Runtime:
                         messages=messages,
                         tools=exposed,
                         model=model_name,
-                        temperature=definition.model.get("temperature"),
+                        temperature=model_temperature,
+                        top_p=model_top_p,
+                        seed=model_seed,
                         timeout_seconds=generation_timeout,
                         event_sink=event_sink,
                         trace=trace,
@@ -1891,6 +1901,8 @@ class Runtime:
                                 tools=[],
                                 model=definition.model["model"],
                                 temperature=definition.model.get("temperature"),
+                                top_p=definition.model.get("top_p"),
+                                seed=definition.model.get("seed"),
                                 timeout_seconds=repair_timeout,
                                 event_sink=None,
                                 trace=trace,
@@ -2785,6 +2797,8 @@ class Runtime:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None,
+        top_p: float | None,
+        seed: int | None,
         timeout_seconds: float,
         event_sink: Callable[[AgentStreamEvent], Awaitable[None]] | None,
         trace: ExecutionTrace,
@@ -2808,6 +2822,8 @@ class Runtime:
                 tools=tools,
                 model=model,
                 temperature=temperature,
+                top_p=top_p,
+                seed=seed,
                 max_bytes=getattr(
                     self.agent,
                     "max_model_request_bytes",
@@ -2818,11 +2834,17 @@ class Runtime:
             )
         except ModelRequestSizeError as exc:
             raise AgentRuntimeError(str(exc)) from exc
+        provider_name = getattr(provider, "name", None) or self.agent.definition.model.get(
+            "provider"
+        )
         canonical_request = json.dumps(
             {
                 "version": 1,
+                "provider": provider_name,
                 "model": model,
                 "temperature": temperature,
+                "top_p": top_p,
+                "seed": seed,
                 "messages": messages,
                 "tools": tools,
             },
@@ -2837,7 +2859,11 @@ class Runtime:
             kind="model_request_snapshot",
             version=1,
             sha256=hashlib.sha256(canonical_request.encode("utf-8")).hexdigest(),
+            provider=provider_name,
             model=model,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
             message_count=len(messages),
             tool_count=len(tools),
         )
@@ -2850,6 +2876,8 @@ class Runtime:
                         tools=tools,
                         model=model,
                         temperature=temperature,
+                        top_p=top_p,
+                        seed=seed,
                         timeout_seconds=max(0.001, deadline - time.perf_counter()),
                         max_response_bytes=getattr(
                             self.agent,
@@ -2891,6 +2919,8 @@ class Runtime:
                     tools=tools,
                     model=model,
                     temperature=temperature,
+                    top_p=top_p,
+                    seed=seed,
                     timeout_seconds=max(0.001, deadline - time.perf_counter()),
                     max_response_bytes=getattr(
                         self.agent,

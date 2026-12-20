@@ -531,7 +531,7 @@ current component boundaries and implementations.
 
 | Area | Status | Remaining work |
 |---|---|---|
-| Stateless runtime and snapshots | Agent runs are request-local and definitions are frozen at construction. | Add `top_p` and seed settings where providers support them; record effective settings and provider identity. |
+| Stateless runtime and snapshots | Agent runs are request-local and definitions are frozen at construction. Provider request snapshots record provider, model, and configured sampling values; built-in adapters forward supported `top_p` and seed settings. | Verify provider/model-specific acceptance through opt-in live checks. |
 | Persona and output validation | Versioned guidance, deterministic constraints, structured output validation, bounded repair, blocking critical violations, Tier 2 selection modes, configurable common PII/secret detectors, generation/verification/repair deadlines, configurable verifier failure behavior, validated static fallbacks, and audit events are implemented. | Add broader evaluation coverage for fallback and failure outcomes. |
 | Escalation and tool governance | Input triggers run before generation; tool calls are authorized immediately before invocation. | Retain separate tests for blocking, approval, and failure paths; verify authorization after an escalation is resolved. |
 | Sessions and context | Optional versioned session storage and bounded context assembly with provenance, conflict handling, and token/byte budgets are implemented. | Validate end-to-end host examples and adapter lifecycle behavior. Identity, application knowledge, and retention remain host-owned. |
@@ -622,11 +622,10 @@ they are not a shared private-reasoning store.
 
 #### Remaining work
 
-1. Add provider-supported sampling controls and record them in execution snapshots.
-2. Extend evaluation fixtures and metrics to cover sessions, authorization, recovery, and verifier
+1. Extend evaluation fixtures and metrics to cover sessions, authorization, recovery, and verifier
    outcomes.
-3. Correlate session and checkpoint lifecycle events with execution traces.
-4. Verify worker-independent recovery from durable execution state, including reconciliation and
+2. Correlate session and checkpoint lifecycle events with execution traces.
+3. Verify worker-independent recovery from durable execution state, including reconciliation and
    idempotency behavior.
-5. Complete end-to-end acceptance for context ownership, multi-agent isolation, and concurrent state
+4. Complete end-to-end acceptance for context ownership, multi-agent isolation, and concurrent state
    updates.

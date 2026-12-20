@@ -159,6 +159,8 @@ async def test_gemini_completion_maps_tools_usage_and_thought_signatures(
             ],
             model="gemini-test-model",
             temperature=0.2,
+            top_p=0.8,
+            seed=42,
         )
     finally:
         await provider.aclose()
@@ -184,7 +186,12 @@ async def test_gemini_completion_maps_tools_usage_and_thought_signatures(
             ]
         }
     ]
-    assert payload["generationConfig"] == {"maxOutputTokens": 321, "temperature": 0.2}
+    assert payload["generationConfig"] == {
+        "maxOutputTokens": 321,
+        "temperature": 0.2,
+        "topP": 0.8,
+        "seed": 42,
+    }
     assert response.content == "I will inspect the data."
     call = response.tool_calls[0]
     assert call["function"]["name"] == "lookup"
@@ -320,6 +327,9 @@ async def test_gemini_stream_maps_text_calls_usage_and_preserved_parts(
                 messages=[{"role": "user", "content": "Find x."}],
                 tools=[],
                 model="gemini-test-model",
+                temperature=0.4,
+                top_p=0.7,
+                seed=19,
             )
         ]
     finally:
@@ -328,6 +338,10 @@ async def test_gemini_stream_maps_text_calls_usage_and_preserved_parts(
     assert requests[0].url.path == "/v1beta/models/gemini-test-model:streamGenerateContent"
     assert requests[0].url.query == b"alt=sse"
     assert requests[0].headers["accept"] == "text/event-stream"
+    stream_config = json.loads(requests[0].content)["generationConfig"]
+    assert stream_config["temperature"] == 0.4
+    assert stream_config["topP"] == 0.7
+    assert stream_config["seed"] == 19
     assert [delta.content_delta for delta in deltas if delta.content_delta] == ["Done."]
     tool_delta = next(delta for delta in deltas if delta.tool_call_id)
     assert tool_delta.tool_name_delta == "lookup"
