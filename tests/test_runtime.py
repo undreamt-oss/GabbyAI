@@ -228,6 +228,30 @@ async def test_persona_constraints_reject_output_before_returning_it() -> None:
 
 
 @pytest.mark.asyncio
+async def test_tier1_validation_trace_records_stage_durations() -> None:
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Reference: verified.")]),
+        persona={
+            "version": 1,
+            "guidance": {},
+            "constraints": {"required_markers": ["Reference:"]},
+        },
+        verification={"detect_pii": True},
+    )
+
+    result = await agent.arun("Answer safely")
+
+    measured = {
+        event.kind: event.duration_ms
+        for event in result.trace.events
+        if event.kind in {"sensitive_data_verification", "persona_constraints"}
+    }
+    assert measured.keys() == {"sensitive_data_verification", "persona_constraints"}
+    assert all(isinstance(duration, float) and duration >= 0 for duration in measured.values())
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
 async def test_persona_constraints_allow_one_configured_repair() -> None:
     definition = AgentDefinition(
         name="repair-agent",

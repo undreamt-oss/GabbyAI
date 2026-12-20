@@ -1806,6 +1806,7 @@ class Runtime:
                     output_chars=len(output),
                 )
                 if self._sensitive_data_verification_enabled():
+                    sensitive_check_started = time.perf_counter()
                     sensitive_data_result = validate_sensitive_data(
                         output=output,
                         detect_pii=definition.verification.get("detect_pii", False),
@@ -1817,6 +1818,7 @@ class Runtime:
                         kind="sensitive_data_verification",
                         passed=sensitive_data_result.passed,
                         result=sensitive_data_result.as_dict(),
+                        duration_ms=(time.perf_counter() - sensitive_check_started) * 1000,
                     )
                     if not sensitive_data_result.passed:
                         raise AgentRuntimeError("Sensitive data verification did not pass")
@@ -1824,6 +1826,7 @@ class Runtime:
                 repair_number = 0
                 repair_limit = int(definition.persona.get("repair_attempts", 0))
                 while self._persona_constraints_enabled():
+                    constraints_started = time.perf_counter()
                     persona_constraints = validate_persona_constraints(
                         output=output, persona=definition.persona
                     )
@@ -1833,6 +1836,7 @@ class Runtime:
                         kind="persona_constraints",
                         passed=persona_constraints.passed,
                         result=persona_constraints.as_dict(),
+                        duration_ms=(time.perf_counter() - constraints_started) * 1000,
                     )
                     if persona_constraints.passed:
                         break
