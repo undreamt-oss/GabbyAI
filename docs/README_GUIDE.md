@@ -1345,6 +1345,9 @@ Use `expected_error_type` for a case whose expected outcome is a runtime error, 
 escalation. It must be the only expectation on that case and match the exception class name. The
 report still counts expected errors in `execution_error_count` and `execution_error_rate`, while
 `unexpected_execution_error_count` counts raised errors that failed their case's expectations.
+When a run returns a trace, the report also includes observed persona-violation, repair-trigger,
+fallback, and escalation-trigger rates. Runs that raised before returning a trace are excluded from
+those denominators and do not count as having no such event.
 
 ```jsonl
 {"id":"refund-policy","input":"How long does a travel refund take?","context":{"region":"US"},"expected_contains":["five business days"],"required_tools":["lookup_policy"]}

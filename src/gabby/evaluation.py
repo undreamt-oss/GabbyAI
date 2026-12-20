@@ -197,6 +197,10 @@ class EvaluationCaseResult:
     verification_latency_ms: float | None = None
     repair_latency_ms: float | None = None
     expected_error_type: str | None = None
+    persona_violation: bool | None = None
+    repair_triggered: bool | None = None
+    fallback_applied: bool | None = None
+    escalation_triggered: bool | None = None
 
     @property
     def passed(self) -> bool:
@@ -225,6 +229,10 @@ class EvaluationCaseResult:
             "generation_latency_ms": self.generation_latency_ms,
             "verification_latency_ms": self.verification_latency_ms,
             "repair_latency_ms": self.repair_latency_ms,
+            "persona_violation": self.persona_violation,
+            "repair_triggered": self.repair_triggered,
+            "fallback_applied": self.fallback_applied,
+            "escalation_triggered": self.escalation_triggered,
         }
 
 
@@ -319,6 +327,16 @@ class EvaluationReport:
             }
         return metrics
 
+    @property
+    def lifecycle_rates(self) -> dict[str, dict[str, float | int | None]]:
+        """Summarize lifecycle events observed on traces returned by the runtime."""
+        return {
+            "persona_violation_rate": _observed_rate(self.results, "persona_violation"),
+            "repair_trigger_rate": _observed_rate(self.results, "repair_triggered"),
+            "fallback_rate": _observed_rate(self.results, "fallback_applied"),
+            "escalation_trigger_rate": _observed_rate(self.results, "escalation_triggered"),
+        }
+
     def as_dict(self) -> dict[str, Any]:
         """Return aggregate metrics and per-case checks as JSON-ready data."""
         return {
@@ -331,6 +349,7 @@ class EvaluationReport:
             "execution_error_count": self.execution_error_count,
             "execution_error_rate": self.execution_error_rate,
             "unexpected_execution_error_count": self.unexpected_execution_error_count,
+            "lifecycle_rates": self.lifecycle_rates,
             "repeat_count": self.repeat_count,
             "model_id": self.model_id,
             "configuration_versions": list(self.configuration_versions),
@@ -597,6 +616,10 @@ async def evaluate_agent(
                     repair_latency_ms=_event_duration(
                         result.trace.events, {"persona_repair_completed"}
                     ),
+                    persona_violation=_persona_violation(result.trace.events),
+                    repair_triggered=_has_event(result.trace.events, "persona_repair"),
+                    fallback_applied=_has_event(result.trace.events, "verification_fallback"),
+                    escalation_triggered=_has_event(result.trace.events, "escalation_trigger"),
                 )
             )
     configured_model = agent.definition.model.get("model") if isinstance(agent, Agent) else None
@@ -666,6 +689,34 @@ def _event_duration(events: Sequence[Any], kinds: set[str]) -> float | None:
         and event.duration_ms >= 0
     ]
     return sum(durations) if durations else None
+
+
+def _has_event(events: Sequence[Any], kind: str) -> bool:
+    return any(event.kind == kind for event in events)
+
+
+def _persona_violation(events: Sequence[Any]) -> bool:
+    for event in events:
+        if event.kind == "persona_constraints" and event.details.get("passed") is False:
+            return True
+        if event.kind == "persona_verification":
+            result = event.details.get("result")
+            if isinstance(result, Mapping) and result.get("passed") is False:
+                return True
+    return False
+
+
+def _observed_rate(
+    results: Sequence[EvaluationCaseResult], attribute: str
+) -> dict[str, float | int | None]:
+    values = [getattr(result, attribute) for result in results]
+    observed = [value for value in values if isinstance(value, bool)]
+    triggered = sum(observed)
+    return {
+        "triggered_runs": triggered,
+        "observed_runs": len(observed),
+        "rate": triggered / len(observed) if observed else None,
+    }
 
 
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:

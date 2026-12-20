@@ -203,6 +203,55 @@ async def test_evaluation_accepts_expected_errors_and_reports_error_rates() -> N
     assert metrics["unexpected_execution_error_count"] == 2
 
 
+@pytest.mark.asyncio
+async def test_evaluation_reports_observed_persona_and_lifecycle_rates() -> None:
+    lifecycle_trace = ExecutionTrace()
+    lifecycle_trace.add("persona_constraints", passed=False)
+    lifecycle_trace.add("persona_constraints", passed=True)
+    lifecycle_trace.add("persona_repair", attempt=1)
+    lifecycle_trace.add("verification_fallback", action="configured_response")
+    lifecycle_trace.add("escalation_trigger", trigger_ids=["approval-required"])
+    ordinary_trace = ExecutionTrace()
+
+    class TraceSequenceAgent:
+        def __init__(self) -> None:
+            self.results: list[ExecutionResult | Exception] = [
+                ExecutionResult("repaired", lifecycle_trace),
+                ExecutionResult("ordinary", ordinary_trace),
+                RuntimeError("blocked by policy"),
+            ]
+
+        async def arun(self, *_args: Any, **_kwargs: Any) -> ExecutionResult:
+            result = self.results.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+    report = await evaluate_agent(
+        TraceSequenceAgent(),
+        [
+            EvaluationCase(id="lifecycle", input="one", expected_output="repaired"),
+            EvaluationCase(id="ordinary", input="two", expected_output="ordinary"),
+            EvaluationCase(
+                id="blocked",
+                input="three",
+                expected_error_type="RuntimeError",
+            ),
+        ],
+    )
+
+    assert [result.passed for result in report.results] == [True, True, True]
+    assert report.results[0].persona_violation is True
+    assert report.results[0].repair_triggered is True
+    assert report.results[0].fallback_applied is True
+    assert report.results[0].escalation_triggered is True
+    assert report.results[1].persona_violation is False
+    assert report.results[2].escalation_triggered is None
+    rates = report.as_dict()["lifecycle_rates"]
+    for metric in rates.values():
+        assert metric == {"triggered_runs": 1, "observed_runs": 2, "rate": 0.5}
+
+
 def test_evaluation_rejects_combined_expected_error_and_output_assertions() -> None:
     with pytest.raises(EvaluationError, match="cannot be combined"):
         EvaluationCase(
