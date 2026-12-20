@@ -1376,6 +1376,11 @@ When a run returns a trace, the report also includes observed persona-violation,
 fallback, and escalation-trigger rates. Runs that raised before returning a trace are excluded from
 those denominators and do not count as having no such event.
 
+For labeled escalation fixtures, set `expected_escalation_triggered` to indicate whether a case
+should trigger escalation. The report includes true/false positives and negatives and escalation
+precision. Runs that raise before returning a trace remain unobserved for these metrics; precision
+is `null` when no observed run triggered escalation.
+
 For labeled verification fixtures, set `expected_tier1_violation` and/or
 `expected_tier2_violation` to booleans describing whether the case should violate that layer. The
 report includes true/false positives and negatives, detection rate, and false-positive/negative
@@ -1401,6 +1406,7 @@ This host-owned trace contract is described in
 {"id":"greeting","input":"Say hello","expected_output":"Hello."}
 {"id":"classification","input":"Classify this request","expected_structured_output":{"category":"billing","urgent":false}}
 {"id":"blocked-escalation","input":"Sensitive operation","expected_error_type":"AgentRuntimeError"}
+{"id":"approval-required","input":"Request a restricted action","expected_escalation_triggered":true}
 {"id":"tier1-sensitive-output","input":"Return the labeled sensitive fixture","expected_tier1_violation":true}
 ```
 

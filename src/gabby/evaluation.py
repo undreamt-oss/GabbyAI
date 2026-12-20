@@ -49,6 +49,7 @@ _CASE_FIELDS = frozenset(
         "expected_error_type",
         "expected_tier1_violation",
         "expected_tier2_violation",
+        "expected_escalation_triggered",
         "expected_recovery_success",
         "expected_structured_output",
         "expected_contains",
@@ -80,6 +81,7 @@ class EvaluationCase:
     expected_tier1_violation: bool | None = None
     expected_tier2_violation: bool | None = None
     expected_recovery_success: bool | None = None
+    expected_escalation_triggered: bool | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip() or len(self.id) > 256:
@@ -121,6 +123,7 @@ class EvaluationCase:
         for name in (
             "expected_tier1_violation",
             "expected_tier2_violation",
+            "expected_escalation_triggered",
             "expected_recovery_success",
         ):
             if getattr(self, name) is not None and not isinstance(getattr(self, name), bool):
@@ -162,6 +165,7 @@ class EvaluationCase:
             or self.expected_error_type is not None
             or self.expected_tier1_violation is not None
             or self.expected_tier2_violation is not None
+            or self.expected_escalation_triggered is not None
             or self.expected_recovery_success is not None
             or self.expected_contains
             or self.expected_structured_output is not _NO_STRUCTURED_EXPECTATION
@@ -174,6 +178,7 @@ class EvaluationCase:
             + int(self.expected_error_type is not None)
             + int(self.expected_tier1_violation is not None)
             + int(self.expected_tier2_violation is not None)
+            + int(self.expected_escalation_triggered is not None)
             + int(self.expected_recovery_success is not None)
             + int(self.expected_structured_output is not _NO_STRUCTURED_EXPECTATION)
             + len(self.expected_contains)
@@ -226,6 +231,7 @@ class EvaluationCaseResult:
     tier2_violation_detected: bool | None = None
     expected_recovery_success: bool | None = None
     recovery_succeeded: bool | None = None
+    expected_escalation_triggered: bool | None = None
 
     @property
     def passed(self) -> bool:
@@ -260,6 +266,7 @@ class EvaluationCaseResult:
             "escalation_triggered": self.escalation_triggered,
             "expected_tier1_violation": self.expected_tier1_violation,
             "expected_tier2_violation": self.expected_tier2_violation,
+            "expected_escalation_triggered": self.expected_escalation_triggered,
             "tier1_violation_detected": self.tier1_violation_detected,
             "tier2_violation_detected": self.tier2_violation_detected,
             "expected_recovery_success": self.expected_recovery_success,
@@ -381,6 +388,11 @@ class EvaluationReport:
         }
 
     @property
+    def escalation_metrics(self) -> dict[str, float | int | None]:
+        """Compare labeled escalation expectations with observed trigger events."""
+        return _escalation_metrics(self.results)
+
+    @property
     def recovery_metrics(self) -> dict[str, float | int | None]:
         """Summarize terminal recovery outcomes recorded by an evaluation host."""
         observed = [result.recovery_succeeded for result in self.results]
@@ -407,6 +419,7 @@ class EvaluationReport:
             "execution_error_rate": self.execution_error_rate,
             "unexpected_execution_error_count": self.unexpected_execution_error_count,
             "lifecycle_rates": self.lifecycle_rates,
+            "escalation_metrics": self.escalation_metrics,
             "verification_metrics": self.verification_metrics,
             "recovery_metrics": self.recovery_metrics,
             "repeat_count": self.repeat_count,
@@ -505,6 +518,7 @@ def load_evaluation_dataset(path: str | Path) -> tuple[EvaluationCase, ...]:
                 expected_error_type=value.get("expected_error_type"),
                 expected_tier1_violation=value.get("expected_tier1_violation"),
                 expected_tier2_violation=value.get("expected_tier2_violation"),
+                expected_escalation_triggered=value.get("expected_escalation_triggered"),
                 expected_recovery_success=value.get("expected_recovery_success"),
                 expected_structured_output=value.get(
                     "expected_structured_output", _NO_STRUCTURED_EXPECTATION
@@ -562,6 +576,7 @@ async def evaluate_agent(
             + int(case.expected_error_type is not None)
             + int(case.expected_tier1_violation is not None)
             + int(case.expected_tier2_violation is not None)
+            + int(case.expected_escalation_triggered is not None)
             + int(case.expected_recovery_success is not None)
             + int(case.expected_structured_output is not _NO_STRUCTURED_EXPECTATION)
             + len(case.expected_contains)
@@ -601,6 +616,8 @@ async def evaluate_agent(
                     error_checks.append(EvaluationCheck("tier1_violation_detection", False))
                 if case.expected_tier2_violation is not None:
                     error_checks.append(EvaluationCheck("tier2_violation_detection", False))
+                if case.expected_escalation_triggered is not None:
+                    error_checks.append(EvaluationCheck("escalation_trigger", False))
                 if case.expected_recovery_success is not None:
                     error_checks.append(EvaluationCheck("recovery_success", False))
                 results.append(
@@ -614,6 +631,7 @@ async def evaluate_agent(
                         expected_error_type=case.expected_error_type,
                         expected_tier1_violation=case.expected_tier1_violation,
                         expected_tier2_violation=case.expected_tier2_violation,
+                        expected_escalation_triggered=case.expected_escalation_triggered,
                         expected_recovery_success=case.expected_recovery_success,
                         repetition=repetition,
                     )
@@ -646,6 +664,14 @@ async def evaluate_agent(
                     EvaluationCheck(
                         "tier2_violation_detection",
                         tier2_violation_detected is case.expected_tier2_violation,
+                    )
+                )
+            escalation_triggered = _has_event(result.trace.events, "escalation_trigger")
+            if case.expected_escalation_triggered is not None:
+                checks.append(
+                    EvaluationCheck(
+                        "escalation_trigger",
+                        escalation_triggered is case.expected_escalation_triggered,
                     )
                 )
             if case.expected_recovery_success is not None:
@@ -700,6 +726,7 @@ async def evaluate_agent(
                     expected_error_type=case.expected_error_type,
                     expected_tier1_violation=case.expected_tier1_violation,
                     expected_tier2_violation=case.expected_tier2_violation,
+                    expected_escalation_triggered=case.expected_escalation_triggered,
                     expected_recovery_success=case.expected_recovery_success,
                     token_usage=_normalized_token_usage(result.trace.metadata.get("usage")),
                     generation_latency_ms=_event_duration(
@@ -721,7 +748,7 @@ async def evaluate_agent(
                     persona_violation=_persona_violation(result.trace.events),
                     repair_triggered=_has_event(result.trace.events, "persona_repair"),
                     fallback_applied=_has_event(result.trace.events, "verification_fallback"),
-                    escalation_triggered=_has_event(result.trace.events, "escalation_trigger"),
+                    escalation_triggered=escalation_triggered,
                     tier1_violation_detected=tier1_violation_detected,
                     tier2_violation_detected=tier2_violation_detected,
                     recovery_succeeded=recovery_succeeded,
@@ -883,6 +910,36 @@ def _verification_confusion(
     }
 
 
+def _escalation_metrics(
+    results: Sequence[EvaluationCaseResult],
+) -> dict[str, float | int | None]:
+    """Report escalation precision and labeled-run confusion counts."""
+    labeled = [
+        result for result in results if isinstance(result.expected_escalation_triggered, bool)
+    ]
+    pairs: list[tuple[bool, bool]] = []
+    for result in labeled:
+        expected = result.expected_escalation_triggered
+        observed = result.escalation_triggered
+        if isinstance(expected, bool) and isinstance(observed, bool):
+            pairs.append((expected, observed))
+    true_positive = sum(expected and observed for expected, observed in pairs)
+    false_positive = sum(not expected and observed for expected, observed in pairs)
+    false_negative = sum(expected and not observed for expected, observed in pairs)
+    true_negative = sum(not expected and not observed for expected, observed in pairs)
+    predicted_positive = true_positive + false_positive
+    return {
+        "labeled_runs": len(labeled),
+        "observed_runs": len(pairs),
+        "unobserved_runs": len(labeled) - len(pairs),
+        "true_positive": true_positive,
+        "false_positive": false_positive,
+        "false_negative": false_negative,
+        "true_negative": true_negative,
+        "precision": true_positive / predicted_positive if predicted_positive else None,
+    }
+
+
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:
     if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
         raise EvaluationError(f"{name} must be an array of non-empty strings")
@@ -921,6 +978,7 @@ def _case_size(case: EvaluationCase) -> int:
                     "expected_error_type": case.expected_error_type,
                     "expected_tier1_violation": case.expected_tier1_violation,
                     "expected_tier2_violation": case.expected_tier2_violation,
+                    "expected_escalation_triggered": case.expected_escalation_triggered,
                     "expected_recovery_success": case.expected_recovery_success,
                     **(
                         {"expected_structured_output": case.expected_structured_output}
