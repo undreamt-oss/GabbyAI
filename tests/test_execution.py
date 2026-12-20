@@ -190,6 +190,82 @@ async def test_reconciliation_can_record_an_external_operation_already_completed
 
 
 @pytest.mark.asyncio
+async def test_independent_worker_continues_from_durable_checkpoint_after_crash(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "worker-recovery.sqlite3"
+    worker_a = ExecutionManager(SQLiteCheckpointStore(database))
+    execution = await worker_a.create(
+        execution_id="workflow-84",
+        config_version="support-agent:12",
+        task_ref="ticket:84",
+        recovery_metadata={"next_step": "charge"},
+    )
+
+    charge_claim = await worker_a.claim_step(
+        execution.execution_id,
+        expected_version=execution.version,
+        step_id="charge",
+        idempotency_key="charge:ticket-84",
+    )
+    # The downstream charge succeeded, then worker A stopped before saving its result.
+    external_results = {"charge:ticket-84": "payments:receipt-84"}
+
+    # Worker B has a new manager instance and reads all continuation data from the store.
+    worker_b = ExecutionManager(SQLiteCheckpointStore(database))
+    recovered = await worker_b.get(execution.execution_id)
+    assert recovered is not None
+    assert recovered == charge_claim
+    assert recovered.task_ref == "ticket:84"
+    assert recovered.config_version == "support-agent:12"
+    assert recovered.recovery_metadata == {"next_step": "charge"}
+    with pytest.raises(ExecutionStepConflict, match="running"):
+        await worker_b.claim_step(
+            recovered.execution_id,
+            expected_version=recovered.version,
+            step_id="charge",
+            idempotency_key="charge:ticket-84",
+        )
+
+    reconciled_charge = await worker_b.reconcile_step(
+        recovered.execution_id,
+        expected_version=recovered.version,
+        step_id="charge",
+        completed=True,
+        result_ref=external_results["charge:ticket-84"],
+    )
+    progressed = await worker_b.update_progress(
+        recovered.execution_id,
+        expected_version=reconciled_charge.version,
+        progress="Charge reconciled; shipping remains",
+        recovery_metadata={"next_step": "ship"},
+    )
+    shipping_claim = await worker_b.claim_step(
+        recovered.execution_id,
+        expected_version=progressed.version,
+        step_id="ship",
+        idempotency_key="ship:ticket-84",
+    )
+    completed_shipping = await worker_b.complete_step(
+        recovered.execution_id,
+        expected_version=shipping_claim.version,
+        step_id="ship",
+        result_ref="shipping:label-84",
+    )
+    finished = await worker_b.finish(
+        recovered.execution_id,
+        expected_version=completed_shipping.version,
+        status="completed",
+    )
+
+    assert finished.status == "completed"
+    assert [step.step_id for step in finished.completed_steps] == ["charge", "ship"]
+    assert finished.completed_steps[0].result_ref == "payments:receipt-84"
+    assert finished.completed_steps[0].idempotency_key == "charge:ticket-84"
+    assert finished.completed_steps[1].result_ref == "shipping:label-84"
+
+
+@pytest.mark.asyncio
 async def test_checkpoint_store_compare_and_swap_allows_one_concurrent_writer(
     tmp_path: Path,
 ) -> None:

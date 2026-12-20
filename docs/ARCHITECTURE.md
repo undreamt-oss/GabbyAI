@@ -535,7 +535,7 @@ current component boundaries and implementations.
 | Persona and output validation | Versioned guidance, deterministic constraints, structured output validation, bounded repair, blocking critical violations, Tier 2 selection modes, configurable common PII/secret detectors, generation/verification/repair deadlines, configurable verifier failure behavior, validated static fallbacks, and audit events are implemented. | Add broader evaluation coverage for fallback and failure outcomes. |
 | Escalation and tool governance | Input triggers run before generation; tool calls are authorized immediately before invocation. | Retain separate tests for blocking, approval, and failure paths; verify authorization after an escalation is resolved. |
 | Sessions and context | Optional versioned session storage and bounded context assembly with provenance, conflict handling, and token/byte budgets are implemented. | Validate end-to-end host examples and adapter lifecycle behavior. Identity, application knowledge, and retention remain host-owned. |
-| Execution recovery | Checkpoint persistence, pause/resume records, CAS updates, and side-effect claims are implemented. | Complete worker-independent continuation from durable state and test reconciliation of uncertain external effects. Do not promise exactly-once effects without downstream support. |
+| Execution recovery | Checkpoint persistence, pause/resume records, CAS updates, side-effect claims, and a worker-independent SQLite recovery path are covered by tests, including reconciliation after a side effect succeeds before its result is checkpointed. | Hosts must supply exclusive workflow leasing, task/config reconstruction, and downstream idempotency where replay is needed. Do not promise exactly-once effects without downstream support. |
 | Multi-agent state | Scoped context, validated shared state, write allowlists, dependencies, and a SQLite adapter are implemented. | Continue validating isolation, recipient authorization, and concurrent updates. |
 | Evaluation | JSONL repeats, pass/consistency rates, latency percentiles, and baseline regression gates are implemented. | Add lifecycle fixtures and requested persona, verifier, error-rate, repair, fallback, escalation, recovery, token, and stage-latency metrics where evidence is available. |
 | Observability | Optional structured run tracing records configuration, policy, model, tool, approval, verification, repair, escalation, and completion events. | Correlate session and checkpoint lifecycle events while keeping sensitive payloads out of default telemetry. |
@@ -625,7 +625,5 @@ they are not a shared private-reasoning store.
 1. Extend evaluation fixtures and metrics to cover sessions, authorization, recovery, and verifier
    outcomes.
 2. Correlate session and checkpoint lifecycle events with execution traces.
-3. Verify worker-independent recovery from durable execution state, including reconciliation and
-   idempotency behavior.
-4. Complete end-to-end acceptance for context ownership, multi-agent isolation, and concurrent state
+3. Complete end-to-end acceptance for context ownership, multi-agent isolation, and concurrent state
    updates.

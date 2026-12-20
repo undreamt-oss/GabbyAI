@@ -1221,13 +1221,16 @@ record = await executions.pause(
     reference="approval:request-842",
 )
 
-# A later worker loads the persisted checkpoint and records the host's decision.
-record = await executions.resolve_pause(
+# A later worker creates its own manager and loads the persisted checkpoint.
+worker_b = ExecutionManager(SQLiteCheckpointStore("./.gabby/executions.sqlite3"))
+record = await worker_b.get("job-842")
+assert record is not None
+record = await worker_b.resolve_pause(
     record.execution_id,
     expected_version=record.version,
     decision="approved",
 )
-record = await executions.resume(
+record = await worker_b.resume(
     record.execution_id,
     expected_version=record.version,
     config_version="support-agent:12",
@@ -1238,11 +1241,16 @@ Every update uses `expected_version`; stale workers fail with `ExecutionVersionC
 requires the same configuration version and a resolved approval or escalation. For an external
 operation, call `claim_step()` with a stable idempotency key before invoking the host tool, then
 persist its validated output or host reference with `complete_step()`. If a worker stops after the
-claim, a second worker cannot repeat the step automatically. Reconcile the external outcome first;
-if replay is safe because the downstream service honors the same idempotency key, explicitly
-authorize it with `reconcile_step()`. Storage does not make non-idempotent external effects exactly
-once. The host should store sanitized task labels and external references, protect the SQLite file,
-and define its own retention and tenant isolation policy.
+claim, a second worker cannot repeat the step automatically. After a worker crash, the host first
+obtains its own exclusive workflow lease, then loads the latest record from the shared store. If a
+claimed step is still `running` or `uncertain`, the new worker must check the external system using
+the stored idempotency key and call `reconcile_step()` before retrying or advancing. It can continue
+from persisted `progress`, `task_ref`, and `recovery_metadata`; it must resolve the task reference
+and reconstruct any required agent from the matching configuration version. If the effect is absent,
+replay is safe only when the downstream system honors that same idempotency key and the host
+explicitly authorizes replay. Storage does not make non-idempotent external effects exactly once. The
+host should store sanitized task labels and external references, protect the SQLite file, and define
+its own retention and tenant isolation policy.
 
 ### Multi-agent context and shared task state
 
