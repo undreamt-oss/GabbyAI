@@ -27,6 +27,7 @@ from gabby import (
     Agent,
     AgentDefinition,
     EvaluationCase,
+    EvaluationCheck,
     EvaluationError,
     EvaluationReport,
     ExecutionResult,
@@ -118,9 +119,26 @@ def test_dataset_loader_reads_labeled_verification_outcomes(tmp_path: Path) -> N
     assert cases[0].expected_tier2_violation is False
 
 
+def test_dataset_loader_reads_expected_recovery_outcome(tmp_path: Path) -> None:
+    path = tmp_path / "recovery-labels.jsonl"
+    path.write_text(
+        '{"input":"resume workflow","expected_recovery_success":true}\n',
+        encoding="utf-8",
+    )
+
+    cases = load_evaluation_dataset(path)
+
+    assert cases[0].expected_recovery_success is True
+
+
 def test_evaluation_case_requires_boolean_verification_labels() -> None:
     with pytest.raises(EvaluationError, match="expected_tier1_violation must be a boolean"):
         EvaluationCase(id="invalid-label", input="case", expected_tier1_violation=1)  # type: ignore[arg-type]
+
+
+def test_evaluation_case_requires_boolean_recovery_expectation() -> None:
+    with pytest.raises(EvaluationError, match="expected_recovery_success must be a boolean"):
+        EvaluationCase(id="invalid-recovery", input="case", expected_recovery_success=1)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -337,6 +355,100 @@ async def test_evaluation_reports_labeled_tier1_and_tier2_detection_rates() -> N
         "detection_rate": 0.5,
         "false_positive_rate": 0.0,
         "false_negative_rate": 0.5,
+    }
+
+
+@pytest.mark.asyncio
+async def test_evaluation_reports_observed_recovery_success_rate() -> None:
+    outcomes: list[ExecutionResult | Exception] = []
+    for recovery_events in ((True,), (False,), (True, False), (), (True,)):
+        trace = ExecutionTrace()
+        for recovery_outcome in recovery_events:
+            trace.add("execution_recovery", succeeded=recovery_outcome)
+        outcomes.append(ExecutionResult("done", trace))
+    outcomes.append(RuntimeError("recovery returned no trace"))
+
+    class RecoveryEvaluationAgent:
+        def __init__(self) -> None:
+            self.outcomes = list(outcomes)
+
+        async def arun(self, *_args: Any, **_kwargs: Any) -> ExecutionResult:
+            outcome = self.outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    cases = [
+        EvaluationCase(
+            id="recovered",
+            input="resume successfully",
+            expected_output="done",
+            expected_recovery_success=True,
+        ),
+        EvaluationCase(
+            id="recovery-rejected",
+            input="resume rejected checkpoint",
+            expected_output="done",
+            expected_recovery_success=False,
+        ),
+        EvaluationCase(
+            id="recovery-outcome-mismatch",
+            input="resume with an unexpected failure",
+            expected_output="done",
+            expected_recovery_success=True,
+        ),
+        EvaluationCase(
+            id="recovery-unobserved",
+            input="resume without lifecycle event",
+            expected_output="done",
+            expected_recovery_success=True,
+        ),
+        EvaluationCase(
+            id="unlabeled-recovery",
+            input="host workflow recovery",
+            expected_output="done",
+        ),
+        EvaluationCase(
+            id="recovery-without-trace",
+            input="recovery raised",
+            expected_recovery_success=True,
+        ),
+    ]
+
+    report = await evaluate_agent(RecoveryEvaluationAgent(), cases)
+
+    assert report.results[0].recovery_succeeded is True
+    assert report.results[1].recovery_succeeded is False
+    assert report.results[2].recovery_succeeded is False
+    assert report.results[3].recovery_succeeded is None
+    assert report.results[5].recovery_succeeded is None
+    assert report.results[0].checks == (
+        EvaluationCheck("recovery_success", True),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[0].passed is True
+    assert report.results[1].checks == (
+        EvaluationCheck("recovery_success", True),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[2].checks == (
+        EvaluationCheck("recovery_success", False),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[2].passed is False
+    assert report.results[1].passed is True
+    assert report.results[3].checks == (
+        EvaluationCheck("recovery_success", False),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[3].passed is False
+    assert report.results[5].passed is False
+    assert report.recovery_metrics == {
+        "successful_recoveries": 2,
+        "failed_recoveries": 2,
+        "observed_runs": 4,
+        "unobserved_runs": 2,
+        "success_rate": 0.5,
     }
 
 

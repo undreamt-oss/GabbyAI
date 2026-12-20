@@ -1355,6 +1355,16 @@ report includes true/false positives and negatives, detection rate, and false-po
 rates for each layer. A run that raises before returning a trace is reported as unobserved for these
 metrics and excluded from their observed denominators.
 
+Recovery is coordinated by the host through `ExecutionManager`, so the evaluator does not infer
+recovery from an ordinary agent response. For integrated recovery fixtures, the host orchestrator
+records a terminal trace event with `trace.add("execution_recovery", succeeded=True)` when recovery
+completes, or `succeeded=False` when it fails. Set `expected_recovery_success` on a case to check
+that outcome. The report counts successful and failed observed outcomes and their success rate;
+runs without a terminal recovery event are unobserved. When one run records multiple terminal
+recovery events, the last boolean `succeeded` value is used.
+This host-owned trace contract is described in
+[ADR 0135](architecture/adr/0135-host-reported-recovery-evaluation.md).
+
 ```jsonl
 {"id":"refund-policy","input":"How long does a travel refund take?","context":{"region":"US"},"expected_contains":["five business days"],"required_tools":["lookup_policy"]}
 {"id":"greeting","input":"Say hello","expected_output":"Hello."}
@@ -1380,6 +1390,10 @@ report = await evaluate_agent(
 )
 print(report.score)
 ```
+
+For a host-integrated recovery evaluation, include an `EvaluationCase` with
+`expected_recovery_success=True` and have the custom `EvaluationAgent` return a trace containing
+the terminal `execution_recovery` event after the host has resumed and completed the workflow.
 
 `gabby knowledge evaluate` benchmarks source ranking against labeled JSONL queries. Each row has a
 `query`, a list of `relevant_sources`, and optional metadata `filters` and `limit`. The JSON report

@@ -616,6 +616,54 @@ def test_cli_evaluate_reports_labeled_verification_metrics(
     assert result["verification_metrics"]["tier1"]["detection_rate"] == 1.0
 
 
+def test_cli_evaluate_reports_recovery_success_metrics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import gabby.cli as cli_module
+
+    dataset = tmp_path / "recovery-outcomes.jsonl"
+    dataset.write_text(
+        '{"id":"recovered","input":"case","expected_output":"done",'
+        '"expected_recovery_success":true}\n',
+        encoding="utf-8",
+    )
+
+    class EvaluationAgent:
+        def __init__(self, _definition: object) -> None:
+            pass
+
+        async def __aenter__(self) -> EvaluationAgent:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def arun(self, _input: str, **_: Any) -> ExecutionResult:
+            trace = ExecutionTrace()
+            trace.add("execution_recovery", succeeded=True)
+            return ExecutionResult("done", trace)
+
+    monkeypatch.setattr(cli_module, "load_agent", lambda _path: SimpleNamespace(knowledge={}))
+    monkeypatch.setattr(cli_module, "Agent", EvaluationAgent)
+
+    assert (
+        main(
+            [
+                "evaluate",
+                str(tmp_path / "agent.yaml"),
+                "--dataset",
+                str(dataset),
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["recovery_metrics"]["successful_recoveries"] == 1
+    assert result["recovery_metrics"]["success_rate"] == 1.0
+
+
 def test_cli_run_passes_input_context_and_reports_trace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
