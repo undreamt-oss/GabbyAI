@@ -1396,7 +1396,8 @@ terminal outcome to that same trace after checking the workflow result. This kee
 transitions and recovery outcome under one trace ID. Set `expected_recovery_success` on a case to
 check that outcome. The report counts successful and failed observed outcomes and their success
 rate; runs without a terminal recovery event are unobserved. When one run records multiple terminal
-recovery events, the last boolean `succeeded` value is used.
+recovery events, the last boolean `succeeded` value is used. A resume rejected because the checkpoint
+uses a different configuration version should be reported as a failed recovery.
 This host-owned trace contract is described in
 [ADR 0135](architecture/adr/0135-host-reported-recovery-evaluation.md) and
 [ADR 0136](architecture/adr/0136-host-scoped-lifecycle-tracing.md).

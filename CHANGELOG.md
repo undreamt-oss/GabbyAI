@@ -50,6 +50,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 - Added a host-integrated recovery fixture for a rejected approval that prevents checkpoint resume.
 - Extended host recovery evaluation coverage to the in-memory and SQLite checkpoint stores, including
   resume through new manager and SQLite store instances.
+- Added host recovery evaluation coverage for a checkpoint rejected after its configuration version
+  changes.
 - Increased the bounded SQLite busy timeout for concurrent stream-journal writers after Windows CI
   exposed intermittent lock failures under cross-process append contention.
 - Changed immutable GitHub release creation to collect distribution and SDK assets after PyPI
