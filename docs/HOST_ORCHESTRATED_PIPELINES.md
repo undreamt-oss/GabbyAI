@@ -144,8 +144,9 @@ reserve budget before dispatch (including parallel work), reconcile provider-rep
 refuse later stages when the remaining budget is exhausted. Do not treat usage estimates as billing
 guarantees.
 
-Limit concurrent workflows and specialist fan-out at the host. Gabby's capacity gate is per process,
-so horizontal replicas need a separate host-side quota or admission limit. Add backpressure for model
+Limit concurrent workflows and specialist fan-out at the host. The multi-tenant router can apply a
+per-tenant cap as well as its process-wide capacity gate; both are local to one process, so
+horizontal replicas need a separate host-side quota or admission limit. Add backpressure for model
 provider, retrieval, and database capacity; bound all request, context, result, and stream sizes.
 
 Propagate a host correlation ID in allowlisted metadata such as `pipeline_execution_id`; do not put

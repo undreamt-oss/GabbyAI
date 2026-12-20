@@ -44,6 +44,8 @@ app = create_multi_tenant_app(
         # Add other named routes or tenants with their own Agent instances.
     ],
     authenticator=authenticator,
+    max_concurrent_runs=32,
+    max_concurrent_runs_per_tenant=4,
 )
 ```
 
@@ -69,17 +71,20 @@ async with GabbyClient(
     result = await client.arun("Where is my order?")
 ```
 
-All route/model bindings share one process-level execution and request-admission cap set by
-`max_concurrent_runs`. Each binding has its own request limits and resumable stream state. The app
-optionally accepts `stream_journal_directory` to create a separate stable SQLite journal file for
-each tenant/route/model binding. Without it, resume state stays in the serving process. A resumed
-stream must use the same route, model alias, request, bearer identity, and idempotency key. Model
-variants on one route must have the same resolved instructions, tools, skills, policies, and other
-agent settings; only their model configuration may differ. This prevents a model switch from
-changing the route's granted capabilities.
+All route/model bindings share the process-level execution and request-admission caps set by
+`max_concurrent_runs`. Set `max_concurrent_runs_per_tenant` to give each tenant a lower shared cap
+across its routes and model variants; it defaults to the process limit. Both limits apply before
+request buffering, including resumable-stream requests, and return HTTP 429 when full. Each binding
+has its own request limits and resumable stream state. The app optionally accepts
+`stream_journal_directory` to create a separate stable SQLite journal file for each
+tenant/route/model binding. Without it, resume state stays in the serving process. A resumed stream
+must use the same route, model alias, request, bearer identity, and idempotency key. Model variants
+on one route must have the same resolved instructions, tools, skills, policies, and other agent
+settings; only their model configuration may differ. This prevents a model switch from changing
+the route's granted capabilities.
 
 This is an embedded routing boundary, not a tenant provisioning service. The host still owns tenant
-registration, credential and token issuance, quotas, provider credentials, data partitioning, and
-deployment isolation. Give each binding a distinct `Agent` instance and tenant-scoped tools,
-retrievers, and storage. The shared process limit is not a per-tenant quota or a distributed limit;
-apply a gateway or host-level quota across workers and separate deployments.
+registration, credential and token issuance, distributed quotas, provider credentials, data
+partitioning, and deployment isolation. Give each binding a distinct `Agent` instance and
+tenant-scoped tools, retrievers, and storage. Per-tenant and process limits apply only within one
+process; apply a gateway or host-level quota across workers and separate deployments.

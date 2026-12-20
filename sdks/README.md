@@ -23,8 +23,11 @@ deployment's secret store.
 
 All three clients also support tenant-bound routes for run and stream requests. Use the authenticated
 tenant ID and route name issued by the host; the SDK does not authenticate users or choose tenant
-identity. A configured model alias is sent in the `X-Gabby-Model` header. Tenant routes do not expose
-the named-agent greeting endpoint.
+identity. A configured model alias is sent in the `X-Gabby-Model` header.
+
+## Limitations
+
+- Greeting requests are not supported on tenant-bound routes.
 
 ## TypeScript / Node.js
 
