@@ -14,6 +14,9 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 
 **Changes since the `v0.1.0b5` tag**
 
+- Added checked-in golden, adversarial, and jailbreak evaluation fixtures, host-adapter session
+  continuity coverage, runtime-enforced tool authorization checks, and direct model/configuration
+  metadata assertions for evaluation reports.
 - Aligned the hosted Compose and Kubernetes model credential with the example agent's
   `MODEL_API_KEY` setting and added a contract check to prevent the examples drifting apart.
 - Added a single-agent Lambda smoke deployment with IAM-protected HTTPS, a separate Gabby token

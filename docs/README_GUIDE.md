@@ -1368,6 +1368,21 @@ exits with status 1 if any case fails, which makes it usable as a CI gate. Datas
 10 MiB and 1,000 cases; reports include checks, duration, trace IDs, and tool names, but omit
 generated text and structured values.
 
+The repository includes a small deterministic JSONL contract dataset at
+`tests/fixtures/evaluation/agent-regression.jsonl`. It shows a golden response, an adversarial
+request, and a jailbreak request with expected output and forbidden-tool checks. These fixtures
+document dataset shape; their expected text is not a provider-independent model benchmark.
+
+The evaluation runner makes each call independently and passes the case's `context`, `memory`, and
+`metadata` to the supplied agent. To evaluate multi-turn behavior or session continuity, provide a
+host-owned `EvaluationAgent` adapter that reads a session identifier from case metadata, loads the
+session through `SessionManager`, supplies the relevant history to `Agent.arun()`, and appends the
+user and assistant messages after the run. Put related turns in dataset order and reuse the session
+identifier for that thread. The host remains responsible for session authorization, retention, and
+resetting session state between repeated suites. A `forbidden_tools` expectation checks that the
+returned trace did not record a tool call; test authorization itself with the configured runtime
+policy and assert that a denied handler's side effect did not occur.
+
 Use `expected_error_type` for a case whose expected outcome is a runtime error, such as a blocked
 escalation. It must be the only expectation on that case and match the exception class name. The
 report still counts expected errors in `execution_error_count` and `execution_error_rate`, while

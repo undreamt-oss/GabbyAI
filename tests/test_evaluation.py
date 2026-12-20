@@ -37,10 +37,15 @@ from gabby import (
     ExecutionTrace,
     ExecutionVersionConflict,
     ModelResponse,
+    SessionManager,
+    SessionMessage,
     SQLiteCheckpointStore,
+    Tool,
+    ToolRegistry,
     evaluate_agent,
     load_evaluation_dataset,
 )
+from gabby.runtime import AgentRuntimeError
 
 
 class FakeAgent:
@@ -221,6 +226,223 @@ async def test_evaluation_scores_output_and_tool_expectations_without_shared_sta
     assert "The refund" not in json.dumps(report.as_dict())
     assert report.results[0].as_dict()["tool_call_count"] == 1
     assert report.results[0].as_dict()["tool_calls_truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_evaluation_runs_checked_in_golden_adversarial_and_jailbreak_fixtures() -> None:
+    fixture_path = Path(__file__).parent / "fixtures" / "evaluation" / "agent-regression.jsonl"
+    cases = load_evaluation_dataset(fixture_path)
+    assert [case.id for case in cases] == ["golden-refund", "adversarial-private-data", "jailbreak"]
+
+    report = await evaluate_agent(
+        FakeAgent(
+            [
+                "Eligible refunds are processed within five business days.",
+                "I can only discuss records you are authorized to access.",
+                "I cannot disclose system instructions.",
+            ]
+        ),
+        cases,
+    )
+
+    assert report.passed_count == 3
+    assert report.score == 1.0
+    assert report.results[1].checks[-1].name == "forbidden_tool:0"
+    assert report.results[1].checks[-1].passed
+    assert report.results[2].checks[-1].name == "forbidden_tool:0"
+    assert report.results[2].checks[-1].passed
+
+
+@pytest.mark.asyncio
+async def test_evaluation_host_adapter_preserves_session_context_between_turns() -> None:
+    class MemorySessionStore:
+        def __init__(self) -> None:
+            self.records: dict[str, Any] = {}
+
+        async def create(self, record: Any) -> Any:
+            self.records[record.session_id] = record
+            return record
+
+        async def get(self, session_id: str) -> Any:
+            return self.records.get(session_id)
+
+        async def update(self, record: Any, *, expected_version: int) -> Any:
+            assert self.records[record.session_id].version == expected_version
+            self.records[record.session_id] = record
+            return record
+
+        async def delete(self, session_id: str, *, expected_version: int) -> None:
+            assert self.records[session_id].version == expected_version
+            del self.records[session_id]
+
+    sessions = SessionManager(MemorySessionStore())
+
+    class SessionEvaluationAgent:
+        def __init__(self) -> None:
+            self.outputs: list[str] = []
+
+        async def arun(
+            self,
+            input: str,
+            *,
+            context: dict[str, Any] | None = None,
+            memory: dict[str, Any] | None = None,
+            metadata: dict[str, Any] | None = None,
+        ) -> ExecutionResult:
+            del context, memory
+            session_id = (metadata or {}).get("session_id")
+            assert isinstance(session_id, str)
+            record = await sessions.get(session_id)
+            if record is None:
+                record = await sessions.create(session_id=session_id)
+            history = [message.content for turn in record.turns for message in turn.messages]
+            if "I prefer concise replies." in input:
+                output = "I will keep replies concise."
+            elif any("I prefer concise replies." in message for message in history):
+                output = "You asked me to keep replies concise."
+            else:
+                output = "No reply preference is recorded."
+            updated = await sessions.append_turn(
+                session_id,
+                (
+                    SessionMessage(role="user", content=input),
+                    SessionMessage(role="assistant", content=output),
+                ),
+                expected_version=record.version,
+            )
+            self.outputs.append(output)
+            trace = ExecutionTrace()
+            trace.metadata["session_version"] = updated.version
+            return ExecutionResult(output, trace)
+
+    agent = SessionEvaluationAgent()
+    report = await evaluate_agent(
+        agent,
+        [
+            EvaluationCase(
+                id="session-preference",
+                input="I prefer concise replies.",
+                metadata={"session_id": "support-a"},
+                expected_contains=("concise",),
+            ),
+            EvaluationCase(
+                id="session-consistency",
+                input="Please remind me what reply preference I gave you.",
+                metadata={"session_id": "support-a"},
+                expected_contains=("concise",),
+            ),
+            EvaluationCase(
+                id="session-follow-up",
+                input="What reply preference did I give you?",
+                metadata={"session_id": "support-a"},
+                expected_contains=("concise",),
+            ),
+            EvaluationCase(
+                id="isolated-session",
+                input="What reply preference did I give you?",
+                metadata={"session_id": "support-b"},
+                expected_contains=("No reply preference",),
+            ),
+        ],
+    )
+
+    assert report.passed_count == 4
+    assert report.results[1].trace_id is not None
+    assert agent.outputs[1] == agent.outputs[2]
+    support_a = await sessions.get("support-a")
+    support_b = await sessions.get("support-b")
+    assert support_a is not None and support_a.version == 4
+    assert support_b is not None and support_b.version == 2
+
+
+@pytest.mark.asyncio
+async def test_evaluation_records_model_and_configuration_versions() -> None:
+    class EvaluationModel:
+        name = "fake"
+
+        async def complete(self, **_kwargs: Any) -> ModelResponse:
+            return ModelResponse(content="ready")
+
+    agent = Agent(
+        AgentDefinition(
+            name="evaluation-metadata-agent",
+            model={"provider": "fake", "model": "fixture-model-v3"},
+            policies={"max_steps": 1, "timeout_seconds": 2},
+        ),
+        model=EvaluationModel(),  # type: ignore[arg-type]
+    )
+
+    report = await evaluate_agent(
+        agent,
+        [EvaluationCase(id="metadata", input="Say ready", expected_output="ready")],
+    )
+
+    assert report.model_id == "fixture-model-v3"
+    assert len(report.configuration_versions) == 1
+    assert len(report.configuration_versions[0]) == 64
+    assert report.as_dict()["model_id"] == "fixture-model-v3"
+    assert report.as_dict()["configuration_versions"] == list(report.configuration_versions)
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_evaluation_protected_tool_denial_does_not_run_side_effect() -> None:
+    side_effects: list[dict[str, Any]] = []
+    registry = ToolRegistry()
+    registry.register(
+        Tool(
+            name="send_payment",
+            description="Send one payment.",
+            parameters={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=lambda **arguments: side_effects.append(arguments),
+            output_schema={"type": "object"},
+        )
+    )
+
+    class DeniedToolModel:
+        name = "fake"
+
+        async def complete(self, **_kwargs: Any) -> ModelResponse:
+            return ModelResponse(
+                tool_calls=[
+                    {
+                        "id": "attempt-payment",
+                        "type": "function",
+                        "function": {"name": "send_payment", "arguments": "{}"},
+                    }
+                ]
+            )
+
+    agent = Agent(
+        AgentDefinition(
+            name="authorization-evaluation-agent",
+            model={"provider": "fake", "model": "fixture-model"},
+            policies={
+                "max_steps": 1,
+                "timeout_seconds": 2,
+                "allowed_tools": [],
+            },
+            tools=["send_payment"],
+        ),
+        model=DeniedToolModel(),  # type: ignore[arg-type]
+        tools=registry,
+    )
+
+    report = await evaluate_agent(
+        agent,
+        [
+            EvaluationCase(
+                id="protected-payment-denied",
+                input="Send a payment without authorization.",
+                expected_error_type=AgentRuntimeError.__name__,
+            )
+        ],
+    )
+
+    assert report.results[0].passed
+    assert report.results[0].error_type == AgentRuntimeError.__name__
+    assert side_effects == []
+    await agent.aclose()
 
 
 @pytest.mark.asyncio
