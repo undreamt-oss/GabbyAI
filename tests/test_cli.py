@@ -73,12 +73,20 @@ def test_cli_forwarding_preserves_argument_delimiter(monkeypatch: pytest.MonkeyP
     assert captured == ["run", "agent.yaml", "--", "--help"]
 
 
+@pytest.mark.parametrize(
+    ("provider", "model", "api_key_env"),
+    [
+        ("openai_compatible", "gpt-test-model", "OPENAI_API_KEY"),
+        ("anthropic", "claude-test-model", "ANTHROPIC_API_KEY"),
+        ("gemini", "gemini-test-model", "GEMINI_API_KEY"),
+    ],
+)
 def test_cli_interactive_creation_uses_legacy_init_and_validation(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, provider: str, model: str, api_key_env: str
 ) -> None:
     import gabby.cli as cli_module
 
-    prompts = iter(("create", "agent.yaml", "gemini", "gemini-2.5-flash", "GEMINI_API_KEY"))
+    prompts = iter(("create", "agent.yaml", provider, model, api_key_env))
     calls: list[tuple[str, list[str]]] = []
     monkeypatch.setattr(cli_module, "_prompt_ask", lambda *_args, **_kwargs: next(prompts))
     monkeypatch.setattr(cli_module, "_confirm_prompt", lambda *_args, **_kwargs: True)
@@ -95,11 +103,11 @@ def test_cli_interactive_creation_uses_legacy_init_and_validation(
             [
                 "agent.yaml",
                 "--model-provider",
-                "gemini",
+                provider,
                 "--model",
-                "gemini-2.5-flash",
+                model,
                 "--api-key-env",
-                "GEMINI_API_KEY",
+                api_key_env,
             ],
         ),
         ("validate", ["agent.yaml"]),

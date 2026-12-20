@@ -17,10 +17,34 @@ cp -R bundles/starter-packs/customer-support-triage ./customer-support-demo
 ```
 
 The same procedure applies to `read-only-sql-analyst` and `sandboxed-git-assistant`. Edit the copied
-`agent.yaml`: replace `model: replace-with-your-model` with an approved model identifier and supply
-credentials through the host environment (`OPENAI_API_KEY` for the default `openai_compatible`
-provider, or the configured `model.api_key_env`). Do not put credentials in YAML. The source skill
-is read directly from the adjacent `skills/` directory; do not give it a publisher trust policy.
+`agent.yaml` and choose a model configuration supported by the service. Gabby offers the same bundle
+with GPT, Claude, or Gemini by changing the `model` block:
+
+```yaml
+# GPT
+model:
+  provider: openai_compatible
+  model: your-openai-model-id
+```
+
+```yaml
+# Claude
+model:
+  provider: anthropic
+  model: your-claude-model-id
+```
+
+```yaml
+# Gemini
+model:
+  provider: gemini
+  model: your-gemini-model-id
+```
+
+Provide the matching `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` through the host
+environment (or set `model.api_key_env` to a host-managed variable). Do not put credentials in YAML.
+The source skill is read directly from the adjacent `skills/` directory; do not give it a publisher
+trust policy.
 
 For customer support, supply approved support policies and category definitions in the request
 context. It has no tools or knowledge source and must not be treated as an action-taking support

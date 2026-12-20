@@ -63,16 +63,17 @@ it does not mean every registered Python handler is sandboxed automatically. See
 separate Gabby service calls: triage, a knowledge worker, a read-only analyst, and synthesis. The
 host owns routing, identity, tenant-scoped retrieval, durable checkpoints, and workflow-wide budget
 accounting. Its interfaces and YAML files are a reference template, not a standalone deployable
-system. The YAML model entries use the generic `openai_compatible` adapter with placeholder model
-IDs; configure each service for a supported provider and deployment-owned endpoint and credentials.
-Read its README and the [host orchestration guide](HOST_ORCHESTRATED_PIPELINES.md) before
-adapting it.
+system. Each YAML file has a placeholder model configuration. The example README gives equivalent
+GPT (`openai_compatible`), Claude (`anthropic`), and Gemini (`gemini`) configurations; each role can
+use its own provider and deployment-owned credentials. Read its README and the
+[host orchestration guide](HOST_ORCHESTRATED_PIPELINES.md) before adapting it.
 
 [`hosted_service.py`](SOURCE_EXAMPLES.md#hosted-service) and [`hosted-agent.yaml`](SOURCE_EXAMPLES.md#hosted-agent-configuration) show an
-optional live-model setup using Gabby's generic OpenAI-compatible adapter. The YAML contains
-placeholder endpoint and model values: replace them with the endpoint and model ID for your chosen
-compatible service. Set the configured `MODEL_API_KEY` and a deployment-owned API token, then start
-the service:
+optional live-model setup using the generic OpenAI-compatible adapter. The YAML contains placeholder
+endpoint and model values. Set `MODEL_API_KEY` to the key for the configured compatible endpoint and
+set a deployment-owned API token, then start the service. To use native Anthropic or Gemini APIs,
+set `model.provider` to `anthropic` or `gemini`, use a matching model ID, and provide
+`ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in the service environment instead.
 
 ```sh
 GABBY_AGENT_CONFIG=examples/hosted-agent.yaml \
@@ -128,7 +129,8 @@ for loopback development and requires HTTPS for remote service URLs.
 Gabby executes model calls through its `ModelProvider` interface, so examples that exercise the
 agent loop need either a deterministic test double or a configured inference provider. The offline
 examples contain mock provider classes solely to script reproducible behavior. The hosted service
-and host-pipeline templates use the generic OpenAI-compatible adapter with placeholders; adapt the
-configuration or inject a custom `ModelProvider` for other APIs. No example trains models, changes
-weights, loads model adapters, or requires a particular provider for Gabby's governance and
-tool-execution features.
+and host-pipeline templates include placeholder configurations. The host-pipeline README shows
+equivalent GPT (`openai_compatible`), Claude (`anthropic`), and Gemini (`gemini`) configurations.
+Other providers can be selected through the same `ModelProvider` interface or injected by the host.
+No example trains models, changes weights, loads model adapters, or requires a particular provider
+for Gabby's governance and tool-execution features.

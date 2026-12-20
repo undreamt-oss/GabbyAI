@@ -20,10 +20,42 @@ host integration, not a deployable production service.
 Each YAML file configures one agent and should be deployed as a separate service or separately
 configured application instance:
 
-The templates use Gabby's generic OpenAI-compatible adapter and a placeholder model ID. Before
-deploying, configure the model ID, API endpoint, and credentials for the inference provider selected
-by the host. The pipeline's orchestration and governance boundaries do not depend on a specific
-provider.
+The templates use a placeholder model ID with Gabby's OpenAI-compatible adapter. The orchestration,
+authorization, retrieval, and governance boundaries are the same with each supported model
+provider. To use GPT, Claude, or Gemini, apply the corresponding `model` block below to each of the
+four role definitions. Keep credentials in the service environment or secret manager; do not add
+keys to YAML. The provider guide has the full list of supported settings and compatibility notes.
+
+```yaml
+# GPT through the OpenAI-compatible API
+model:
+  provider: openai_compatible
+  model: your-openai-model-id
+  # api_key_env: OPENAI_API_KEY (the default)
+```
+
+```yaml
+# Claude through the native Anthropic Messages API
+model:
+  provider: anthropic
+  model: your-claude-model-id
+  # api_key_env: ANTHROPIC_API_KEY (the default)
+  # max_tokens: 1024 (default)
+```
+
+```yaml
+# Gemini through the native GenerateContent API
+model:
+  provider: gemini
+  model: your-gemini-model-id
+  # api_key_env: GEMINI_API_KEY (the default)
+  # max_output_tokens: 1024 (default)
+```
+
+Set the matching credential variable in each role service: `OPENAI_API_KEY`,
+`ANTHROPIC_API_KEY`, or `GEMINI_API_KEY`. Each service can use a different provider and model. See
+the [provider configuration guide](../../docs/README_GUIDE.md#define-an-agent) for endpoint,
+sampling, and provider-specific configuration details.
 
 | Role | Definition | API capability | Tools |
 |---|---|---|---|
