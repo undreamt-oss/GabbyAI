@@ -1969,7 +1969,11 @@ class Runtime:
                 verification_fallback_applied = False
 
                 async def resolve_verification_failure(
-                    *, reason: str, operational_failure: bool, error_message: str
+                    *,
+                    reason: str,
+                    operational_failure: bool,
+                    error_message: str,
+                    error_cause: BaseException | None = None,
                 ) -> None:
                     """Apply the configured Tier 2 failure policy and validate static fallback."""
                     nonlocal output, structured_output, persona_constraints
@@ -2004,7 +2008,9 @@ class Runtime:
                                 action="fail_closed",
                                 reason=reason,
                             )
-                        raise AgentRuntimeError(error_message) from None
+                        if error_cause is None:
+                            raise AgentRuntimeError(error_message) from None
+                        raise AgentRuntimeError(error_message) from error_cause
 
                     fallback_structured_output: Any = None
                     if self._active_output_validators:
@@ -2118,7 +2124,7 @@ class Runtime:
                             {"request": request, "output": output, "trace": trace},
                             timeout=verification_timeout,
                         )
-                    except TimeoutError:
+                    except TimeoutError as exc:
                         verification_operation_failed = True
                         verification_event.details["result"] = "timeout"
                         verification_event.duration_ms = (
@@ -2134,6 +2140,7 @@ class Runtime:
                             reason="timeout",
                             operational_failure=True,
                             error_message=message,
+                            error_cause=exc,
                         )
                     except Exception as exc:
                         verification_operation_failed = True
@@ -2147,6 +2154,7 @@ class Runtime:
                             reason="error",
                             operational_failure=True,
                             error_message="Configured verifier failed",
+                            error_cause=exc,
                         )
                     if not verification_operation_failed:
                         if not isinstance(verification, VerificationResult):
@@ -2216,7 +2224,7 @@ class Runtime:
                             },
                             timeout=persona_timeout,
                         )
-                    except TimeoutError:
+                    except TimeoutError as exc:
                         persona_operation_failed = True
                         persona_event.details.update(result="timeout")
                         persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
@@ -2230,6 +2238,7 @@ class Runtime:
                             reason="timeout",
                             operational_failure=True,
                             error_message=message,
+                            error_cause=exc,
                         )
                     except Exception as exc:
                         persona_operation_failed = True
@@ -2240,6 +2249,7 @@ class Runtime:
                             reason="persona_verifier_error",
                             operational_failure=True,
                             error_message="Persona compliance verification failed",
+                            error_cause=exc,
                         )
                     if not persona_operation_failed:
                         if not isinstance(persona_verification, VerificationResult):
