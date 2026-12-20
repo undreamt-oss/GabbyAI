@@ -36,6 +36,7 @@ from gabby import (
     ExecutionResult,
     ExecutionTrace,
     ModelResponse,
+    SQLiteCheckpointStore,
     evaluate_agent,
     load_evaluation_dataset,
 )
@@ -555,7 +556,10 @@ async def test_evaluation_reports_observed_recovery_success_rate() -> None:
 
 
 @pytest.mark.asyncio
-async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcomes() -> None:
+@pytest.mark.parametrize("store_kind", ("memory", "sqlite"))
+async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store_kind: str
+) -> None:
     class MemoryCheckpointStore:
         def __init__(self) -> None:
             self.records: dict[str, ExecutionRecord] = {}
@@ -574,16 +578,32 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
             self.records[record.execution_id] = record
             return record
 
+    def create_store(index: int) -> MemoryCheckpointStore | SQLiteCheckpointStore:
+        if store_kind == "memory":
+            return MemoryCheckpointStore()
+        return SQLiteCheckpointStore(tmp_path / f"checkpoint-{index}.sqlite3")
+
+    if store_kind == "sqlite":
+        # This integration fixture checks persistence and manager restart, not thread dispatch.
+
+        async def run_inline(function: Any, /, *args: Any, **kwargs: Any) -> Any:
+            return function(*args, **kwargs)
+
+        monkeypatch.setattr(asyncio, "to_thread", run_inline)
+
     class RecoveryModel:
         name = "checkpoint-recovery-fixture"
 
         def __init__(self) -> None:
             self.outcomes = iter((True, False))
             self.recovery_succeeded: bool | None = None
+            self.store_index = 0
 
         async def complete(self, **_kwargs: Any) -> ModelResponse:
             recovered = next(self.outcomes)
-            manager = ExecutionManager(MemoryCheckpointStore())
+            store = create_store(self.store_index)
+            self.store_index += 1
+            manager = ExecutionManager(store)
             record = await manager.create(config_version="evaluation-agent:1")
             paused = await manager.pause(
                 record.execution_id,
@@ -595,13 +615,19 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                 expected_version=paused.version,
                 decision="resolved" if recovered else "rejected",
             )
+            restarted_store = (
+                SQLiteCheckpointStore(store.path)
+                if isinstance(store, SQLiteCheckpointStore)
+                else store
+            )
+            restarted_manager = ExecutionManager(restarted_store)
             if recovered:
-                resumed = await manager.resume(
+                resumed = await restarted_manager.resume(
                     record.execution_id,
                     expected_version=resolved.version,
                     config_version="evaluation-agent:1",
                 )
-                await manager.finish(
+                await restarted_manager.finish(
                     record.execution_id,
                     expected_version=resumed.version,
                     status="completed",
@@ -609,7 +635,7 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                 self.recovery_succeeded = True
             else:
                 with pytest.raises(ExecutionRecoveryError, match="rejected execution"):
-                    await manager.resume(
+                    await restarted_manager.resume(
                         record.execution_id,
                         expected_version=resolved.version,
                         config_version="evaluation-agent:1",
