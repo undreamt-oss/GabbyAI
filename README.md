@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 <div align="center">
 
-<img width="180" height="180" alt="Background=Square Fill" src="https://github.com/user-attachments/assets/19cec955-a3f9-410d-ab91-10559e63eb3b" />
+<img width="180" height="180" alt="Background=No Fill" src="https://github.com/user-attachments/assets/6cc20793-6a6a-406e-adee-2e0855a90b44" />
 
 # Gabby
 
