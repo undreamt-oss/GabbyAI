@@ -361,7 +361,15 @@ async def test_evaluation_reports_labeled_tier1_and_tier2_detection_rates() -> N
 @pytest.mark.asyncio
 async def test_evaluation_reports_observed_recovery_success_rate() -> None:
     outcomes: list[ExecutionResult | Exception] = []
-    for recovery_events in ((True,), (False,), (True, False), (), (True,)):
+    for recovery_events in (
+        (True,),
+        (False,),
+        (True, False),
+        (),
+        (True,),
+        (False, True),
+        (False, "yes"),
+    ):
         trace = ExecutionTrace()
         for recovery_outcome in recovery_events:
             trace.add("execution_recovery", succeeded=recovery_outcome)
@@ -409,6 +417,18 @@ async def test_evaluation_reports_observed_recovery_success_rate() -> None:
             expected_output="done",
         ),
         EvaluationCase(
+            id="last-recovery-outcome-wins",
+            input="resume with multiple recovery outcomes",
+            expected_output="done",
+            expected_recovery_success=True,
+        ),
+        EvaluationCase(
+            id="ignore-non-boolean-recovery-outcome",
+            input="resume with a malformed later outcome",
+            expected_output="done",
+            expected_recovery_success=False,
+        ),
+        EvaluationCase(
             id="recovery-without-trace",
             input="recovery raised",
             expected_recovery_success=True,
@@ -421,7 +441,9 @@ async def test_evaluation_reports_observed_recovery_success_rate() -> None:
     assert report.results[1].recovery_succeeded is False
     assert report.results[2].recovery_succeeded is False
     assert report.results[3].recovery_succeeded is None
-    assert report.results[5].recovery_succeeded is None
+    assert report.results[5].recovery_succeeded is True
+    assert report.results[6].recovery_succeeded is False
+    assert report.results[7].recovery_succeeded is None
     assert report.results[0].checks == (
         EvaluationCheck("recovery_success", True),
         EvaluationCheck("exact_output", True),
@@ -442,11 +464,21 @@ async def test_evaluation_reports_observed_recovery_success_rate() -> None:
         EvaluationCheck("exact_output", True),
     )
     assert report.results[3].passed is False
-    assert report.results[5].passed is False
+    assert report.results[5].checks == (
+        EvaluationCheck("recovery_success", True),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[5].passed is True
+    assert report.results[6].checks == (
+        EvaluationCheck("recovery_success", True),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[6].passed is True
+    assert report.results[7].passed is False
     assert report.recovery_metrics == {
-        "successful_recoveries": 2,
-        "failed_recoveries": 2,
-        "observed_runs": 4,
+        "successful_recoveries": 3,
+        "failed_recoveries": 3,
+        "observed_runs": 6,
         "unobserved_runs": 2,
         "success_rate": 0.5,
     }
