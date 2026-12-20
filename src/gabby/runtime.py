@@ -1988,6 +1988,19 @@ class Runtime:
                             kind="verification_rejected",
                             reason=reason,
                         )
+                    if time.perf_counter() >= deadline:
+                        verification_failure_action = "fail_closed"
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_failed",
+                            action="fail_closed",
+                            reason="overall_deadline_exceeded",
+                        )
+                        deadline_message = f"Execution exceeded timeout_seconds={timeout:g}"
+                        if error_cause is None:
+                            raise AgentRuntimeError(deadline_message) from None
+                        raise AgentRuntimeError(deadline_message) from error_cause
                     if operational_failure and failure_mode == "fail_open":
                         verification_failure_action = "fail_open"
                         await self._record_trace(
@@ -2101,36 +2114,9 @@ class Runtime:
                 ):
                     verification_started = time.perf_counter()
                     verification_timeout = verification_stage_deadline - verification_started
-                    if verification_timeout <= 0:
-                        message = (
-                            "Verification exceeded policies.verification_timeout_seconds"
-                            if verification_stage_limited
-                            else "Verification exceeded the run deadline"
-                        )
-                        raise AgentRuntimeError(message)
-                    verification_event = trace.add(
-                        "verification",
-                        result="started",
-                        mode=definition.verification.get("mode", "legacy"),
-                        selected_by=tier2_reason,
-                        timeout_seconds=verification_timeout,
-                    )
                     verification_operation_failed = False
-                    try:
-                        verify = self.verifier.verify
-                        verification = await _invoke_with_timeout(
-                            verify,
-                            (),
-                            {"request": request, "output": output, "trace": trace},
-                            timeout=verification_timeout,
-                        )
-                    except TimeoutError as exc:
+                    if verification_timeout <= 0:
                         verification_operation_failed = True
-                        verification_event.details["result"] = "timeout"
-                        verification_event.duration_ms = (
-                            time.perf_counter() - verification_started
-                        ) * 1000
-                        await self._export_trace_event(trace, verification_event, deadline=deadline)
                         message = (
                             "Verification exceeded policies.verification_timeout_seconds"
                             if verification_stage_limited
@@ -2140,22 +2126,59 @@ class Runtime:
                             reason="timeout",
                             operational_failure=True,
                             error_message=message,
-                            error_cause=exc,
                         )
-                    except Exception as exc:
-                        verification_operation_failed = True
-                        verification_event.details["result"] = "error"
-                        verification_event.details["error_type"] = type(exc).__name__
-                        verification_event.duration_ms = (
-                            time.perf_counter() - verification_started
-                        ) * 1000
-                        await self._export_trace_event(trace, verification_event, deadline=deadline)
-                        await resolve_verification_failure(
-                            reason="error",
-                            operational_failure=True,
-                            error_message="Configured verifier failed",
-                            error_cause=exc,
+                    if not verification_operation_failed:
+                        verification_event = trace.add(
+                            "verification",
+                            result="started",
+                            mode=definition.verification.get("mode", "legacy"),
+                            selected_by=tier2_reason,
+                            timeout_seconds=verification_timeout,
                         )
+                        try:
+                            verify = self.verifier.verify
+                            verification = await _invoke_with_timeout(
+                                verify,
+                                (),
+                                {"request": request, "output": output, "trace": trace},
+                                timeout=verification_timeout,
+                            )
+                        except TimeoutError as exc:
+                            verification_operation_failed = True
+                            verification_event.details["result"] = "timeout"
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            message = (
+                                "Verification exceeded policies.verification_timeout_seconds"
+                                if verification_stage_limited
+                                else "Verification exceeded the run deadline"
+                            )
+                            await resolve_verification_failure(
+                                reason="timeout",
+                                operational_failure=True,
+                                error_message=message,
+                                error_cause=exc,
+                            )
+                        except Exception as exc:
+                            verification_operation_failed = True
+                            verification_event.details["result"] = "error"
+                            verification_event.details["error_type"] = type(exc).__name__
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            await resolve_verification_failure(
+                                reason="error",
+                                operational_failure=True,
+                                error_message="Configured verifier failed",
+                                error_cause=exc,
+                            )
                     if not verification_operation_failed:
                         if not isinstance(verification, VerificationResult):
                             verification_event.details["result"] = "invalid_result"
@@ -2193,64 +2216,82 @@ class Runtime:
                 ):
                     persona_started = time.perf_counter()
                     persona_timeout = verification_stage_deadline - persona_started
+                    persona_operation_failed = False
                     if persona_timeout <= 0:
                         message = (
                             "Verification exceeded policies.verification_timeout_seconds"
                             if verification_stage_limited
                             else "Verification exceeded the run deadline"
                         )
-                        raise AgentRuntimeError(message)
-                    persona_event = trace.add(
-                        "persona_verification",
-                        result="started",
-                        timeout_seconds=persona_timeout,
-                    )
-                    persona_operation_failed = False
-                    persona_verifier = self.persona_verifier
-                    if persona_verifier is None:
-                        raise AgentRuntimeError(
-                            "Persona compliance verification is enabled but no persona "
-                            "verifier was supplied"
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="persona_verification",
+                            result="stage_timeout",
                         )
-                    try:
-                        persona_verification = await _invoke_with_timeout(
-                            persona_verifier.verify_persona,
-                            (),
-                            {
-                                "request": request,
-                                "output": output,
-                                "persona": definition.persona,
-                                "trace": trace,
-                            },
-                            timeout=persona_timeout,
-                        )
-                    except TimeoutError as exc:
                         persona_operation_failed = True
-                        persona_event.details.update(result="timeout")
-                        persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
-                        await self._export_trace_event(trace, persona_event, deadline=deadline)
-                        message = (
-                            "Verification exceeded policies.verification_timeout_seconds"
-                            if verification_stage_limited
-                            else "Verification exceeded the run deadline"
-                        )
                         await resolve_verification_failure(
-                            reason="timeout",
+                            reason="persona_stage_timeout",
                             operational_failure=True,
                             error_message=message,
-                            error_cause=exc,
                         )
-                    except Exception as exc:
-                        persona_operation_failed = True
-                        persona_event.details.update(result="error", error_type=type(exc).__name__)
-                        persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
-                        await self._export_trace_event(trace, persona_event, deadline=deadline)
-                        await resolve_verification_failure(
-                            reason="persona_verifier_error",
-                            operational_failure=True,
-                            error_message="Persona compliance verification failed",
-                            error_cause=exc,
+                    else:
+                        persona_event = trace.add(
+                            "persona_verification",
+                            result="started",
+                            timeout_seconds=persona_timeout,
                         )
+                        persona_verifier = self.persona_verifier
+                        if persona_verifier is None:
+                            raise AgentRuntimeError(
+                                "Persona compliance verification is enabled but no persona "
+                                "verifier was supplied"
+                            )
+                        try:
+                            persona_verification = await _invoke_with_timeout(
+                                persona_verifier.verify_persona,
+                                (),
+                                {
+                                    "request": request,
+                                    "output": output,
+                                    "persona": definition.persona,
+                                    "trace": trace,
+                                },
+                                timeout=persona_timeout,
+                            )
+                        except TimeoutError as exc:
+                            persona_operation_failed = True
+                            persona_event.details.update(result="timeout")
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            message = (
+                                "Verification exceeded policies.verification_timeout_seconds"
+                                if verification_stage_limited
+                                else "Verification exceeded the run deadline"
+                            )
+                            await resolve_verification_failure(
+                                reason="timeout",
+                                operational_failure=True,
+                                error_message=message,
+                                error_cause=exc,
+                            )
+                        except Exception as exc:
+                            persona_operation_failed = True
+                            persona_event.details.update(
+                                result="error", error_type=type(exc).__name__
+                            )
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            await resolve_verification_failure(
+                                reason="persona_verifier_error",
+                                operational_failure=True,
+                                error_message="Persona compliance verification failed",
+                                error_cause=exc,
+                            )
                     if not persona_operation_failed:
                         if not isinstance(persona_verification, VerificationResult):
                             persona_event.details["result"] = "invalid_result"
@@ -2278,13 +2319,6 @@ class Runtime:
                                         "Configured persona compliance verification did not pass"
                                     ),
                                 )
-                if (
-                    self._active_output_validators
-                    or self._tier2_verification_configured()
-                    or self._sensitive_data_verification_enabled()
-                    or self._persona_constraints_enabled()
-                ):
-                    await self._emit(event_sink, "text_delta", text=output)
                 if self._sandbox_session is not None:
                     read_usage = getattr(self._sandbox_session, "read_resource_usage", None)
                     if callable(read_usage):
@@ -2301,6 +2335,8 @@ class Runtime:
                             )
                 trace.metadata["usage"] = total_usage
                 trace.metadata["duration_ms"] = (time.perf_counter() - started) * 1000
+                if time.perf_counter() >= deadline:
+                    raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout:g}")
                 await self._record_trace(
                     trace,
                     deadline=deadline,
@@ -2328,6 +2364,17 @@ class Runtime:
                     trace=trace,
                     metadata=result_metadata,
                 )
+                if (
+                    self._active_output_validators
+                    or self._tier2_verification_configured()
+                    or self._sensitive_data_verification_enabled()
+                    or self._persona_constraints_enabled()
+                ):
+                    if time.perf_counter() >= deadline:
+                        raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout:g}")
+                    await self._emit(event_sink, "text_delta", text=output)
+                if time.perf_counter() >= deadline:
+                    raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout:g}")
                 await self._emit(event_sink, "completed", result=result.as_dict())
                 return result
 

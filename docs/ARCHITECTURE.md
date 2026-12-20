@@ -386,8 +386,10 @@ trace-ID-based sample; the default remains compatible with the existing `enabled
 `persona_compliance` fields. Stage deadlines for generation, verification, and repair are bounded by
 the overall run deadline. Operational verifier failures default to fail-closed and can be configured
 to fail open or use a static fallback that passes deterministic output checks. Audit events record
-failure, rejection, and fallback actions without the fallback response body. Aggregate token and
-cost budgets are also enforced.
+failure, rejection, and fallback actions without the fallback response body. Recovery applies only
+while the overall run deadline has time remaining. See
+[ADR 0134](architecture/adr/0134-verifier-failure-recovery.md). Aggregate token and cost budgets are
+also enforced.
 Critical persona constraints are already rejected during configuration if marked repairable; keep
 that governance rule outside any ordinary repair path and never expose rejected output.
 
