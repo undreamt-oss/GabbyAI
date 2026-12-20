@@ -692,6 +692,27 @@ def test_model_credentials_allow_safe_environment_names_and_custom_http_transpor
     )
 
 
+@pytest.mark.parametrize("top_p", [True, -0.1, 1.1, float("nan"), float("inf"), "0.5"])
+def test_model_top_p_must_be_a_finite_probability(top_p: object) -> None:
+    with pytest.raises(ConfigError, match="model.top_p"):
+        validate_model_credentials({"top_p": top_p})
+
+
+@pytest.mark.parametrize("seed", [True, -1, 1.5, "42"])
+def test_model_seed_must_be_a_non_negative_integer(seed: object) -> None:
+    with pytest.raises(ConfigError, match="model.seed"):
+        validate_model_credentials({"seed": seed})
+
+
+def test_anthropic_model_seed_is_rejected() -> None:
+    with pytest.raises(ConfigError, match="not supported by the Anthropic Messages API"):
+        validate_model_credentials({"seed": 42}, provider="anthropic")
+
+
+def test_model_sampling_settings_are_validated_without_requiring_them() -> None:
+    validate_model_credentials({"top_p": 0.9, "seed": 42})
+
+
 @pytest.mark.parametrize(
     "endpoint",
     [

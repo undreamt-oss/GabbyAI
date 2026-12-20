@@ -205,6 +205,45 @@ to `https://generativelanguage.googleapis.com/v1beta`. See the official
 [Gemini GenerateContent guide](https://ai.google.dev/gemini-api/docs/generate-content) and
 [function calling guide](https://ai.google.dev/gemini-api/docs/generate-content/function-calling).
 
+Model sampling settings are optional fields under `model`. These examples use the same values for
+settings shared by the adapters; the Claude example omits `seed`, which that API does not support.
+Replace each model identifier with one available to your provider.
+
+```yaml
+# Gemini
+model:
+  provider: gemini
+  model: your-gemini-model-id
+  top_p: 0.9
+  seed: 42
+```
+
+```yaml
+# Claude
+model:
+  provider: anthropic
+  model: your-claude-model-id
+  top_p: 0.9
+```
+
+```yaml
+# GPT through the OpenAI-compatible adapter
+model:
+  provider: openai_compatible
+  model: your-openai-model-id
+  top_p: 0.9
+  seed: 42
+```
+
+`temperature` is also supported. Prefer configuring either `temperature` or `top_p` according to
+the provider's guidance instead of tuning both together. `top_p` must be a finite number from 0
+through 1, and `seed` must be a non-negative integer. Gabby forwards `top_p` and `seed` to
+OpenAI-compatible and Gemini providers and forwards `top_p` to Anthropic when configured; Anthropic
+does not support `seed`. Provider and model support can vary, so an API may reject or ignore a
+setting. Custom providers must accept each configured sampling keyword. Request traces record the
+provider, model, and configured sampling values without storing the prompt in the snapshot event. A
+seed does not guarantee identical outputs across requests.
+
 Opt-in live completion and streaming acceptance checks for Ollama and Hugging Face are documented
 in [`tests/integration/README.md`](INTEGRATION_TESTS.md). They use credentials from the host
 environment and are skipped by the regular test suite unless explicitly enabled.

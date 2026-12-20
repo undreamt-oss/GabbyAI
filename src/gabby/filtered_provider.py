@@ -23,6 +23,7 @@ from typing import Any, cast
 
 from .config import DEFAULT_MAX_MODEL_REQUEST_BYTES, DEFAULT_MAX_MODEL_RESPONSE_BYTES
 from .models import (
+    ModelError,
     ModelRequestSizeError,
     ModelResponse,
     ModelResponseSizeError,
@@ -103,6 +104,8 @@ class FilteredModelProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int | None = None,
         response_format: dict[str, Any] | None = None,
@@ -119,6 +122,8 @@ class FilteredModelProvider:
             tools=filtered_tools,
             model=model,
             temperature=temperature,
+            top_p=top_p,
+            seed=seed,
             streaming=False,
             response_format=response_format,
         )
@@ -130,6 +135,11 @@ class FilteredModelProvider:
             "temperature": temperature,
             "timeout_seconds": timeout_seconds,
         }
+        for setting, value in (("top_p", top_p), ("seed", seed)):
+            if value is not None:
+                if not _accepts_configured_keyword(method, setting):
+                    raise ModelError(f"Model provider does not support configured model.{setting}")
+                kwargs[setting] = value
         if max_response_bytes is not None and _accepts_keyword(method, "max_response_bytes"):
             kwargs["max_response_bytes"] = max_response_bytes
         if response_format is not None and _accepts_keyword(method, "response_format"):
@@ -157,6 +167,8 @@ class FilteredModelProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int | None = None,
     ) -> AsyncIterator[ModelStreamDelta]:
@@ -166,6 +178,8 @@ class FilteredModelProvider:
                 tools=tools,
                 model=model,
                 temperature=temperature,
+                top_p=top_p,
+                seed=seed,
                 timeout_seconds=timeout_seconds,
                 max_response_bytes=max_response_bytes,
             )
@@ -194,6 +208,8 @@ class FilteredModelProvider:
             tools=filtered_tools,
             model=model,
             temperature=temperature,
+            top_p=top_p,
+            seed=seed,
             streaming=True,
         )
         method = self._provider.stream
@@ -204,6 +220,13 @@ class FilteredModelProvider:
             "temperature": temperature,
             "timeout_seconds": timeout_seconds,
         }
+        for setting, value in (("top_p", top_p), ("seed", seed)):
+            if value is not None:
+                if not _accepts_configured_keyword(method, setting):
+                    raise ModelError(
+                        f"Streaming model provider does not support configured model.{setting}"
+                    )
+                kwargs[setting] = value
         if max_response_bytes is not None and _accepts_keyword(method, "max_response_bytes"):
             kwargs["max_response_bytes"] = max_response_bytes
         response_limit = (
@@ -356,6 +379,8 @@ class FilteredModelProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None,
+        top_p: float | None = None,
+        seed: int | None = None,
         streaming: bool,
         response_format: dict[str, Any] | None = None,
     ) -> None:
@@ -365,6 +390,8 @@ class FilteredModelProvider:
                 tools=tools,
                 model=model,
                 temperature=temperature,
+                top_p=top_p,
+                seed=seed,
                 max_bytes=self._max_request_bytes,
                 streaming=streaming,
                 supports_tool_choice=bool(getattr(self._provider, "supports_tool_choice", True)),
@@ -394,6 +421,17 @@ def _accepts_keyword(method: Any, name: str) -> bool:
     except (TypeError, ValueError):
         return False
     return any(parameter.name == name for parameter in parameters)
+
+
+def _accepts_configured_keyword(method: Any, name: str) -> bool:
+    try:
+        parameters = inspect.signature(method).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == name or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
 
 
 def _stream_delta_bytes(delta: ModelStreamDelta, max_bytes: int) -> int:

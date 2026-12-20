@@ -1262,6 +1262,40 @@ async def test_sync_tool_handler_runs_without_blocking_async_model_contract() ->
 
 
 @pytest.mark.asyncio
+async def test_run_records_sampling_settings_and_provider_identity() -> None:
+    model = FakeModel([ModelResponse(content="Ready")])
+    definition = AgentDefinition(
+        name="sampling-agent",
+        model={
+            "provider": "fake",
+            "model": "test-model-v2",
+            "temperature": 0.25,
+            "top_p": 0.9,
+            "seed": 23,
+        },
+        policies={"max_steps": 1, "timeout_seconds": 2, "require_sandbox": False},
+    )
+    agent = Agent(definition, model=model)
+
+    result = await agent.arun("Say ready")
+
+    assert result.output == "Ready"
+    assert model.calls[0]["temperature"] == 0.25
+    assert model.calls[0]["top_p"] == 0.9
+    assert model.calls[0]["seed"] == 23
+    snapshot = next(
+        event for event in result.trace.events if event.kind == "model_request_snapshot"
+    )
+    assert snapshot.details["provider"] == "fake"
+    assert snapshot.details["model"] == "test-model-v2"
+    assert snapshot.details["temperature"] == 0.25
+    assert snapshot.details["top_p"] == 0.9
+    assert snapshot.details["seed"] == 23
+    assert "messages" not in snapshot.details
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
 async def test_blocking_escalation_trigger_stops_before_model_generation() -> None:
     model = FakeModel([])
     agent = make_agent(

@@ -87,6 +87,7 @@ async def test_completion_maps_tool_messages_and_anthropic_response(
                 },
                 {"role": "tool", "tool_call_id": "old-call", "content": "result"},
             ],
+            top_p=0.9,
             tools=[
                 {
                     "type": "function",
@@ -108,6 +109,7 @@ async def test_completion_maps_tool_messages_and_anthropic_response(
     assert request.headers["anthropic-version"] == "2023-06-01"
     assert payload["system"] == "Be concise."
     assert payload["max_tokens"] == 1024
+    assert payload["top_p"] == 0.9
     assert payload["tools"][0]["input_schema"]["type"] == "object"
     assert payload["messages"][-1] == {
         "role": "user",
@@ -116,6 +118,18 @@ async def test_completion_maps_tool_messages_and_anthropic_response(
     assert result.content == "Found it. "
     assert result.usage == {"prompt_tokens": 12, "completion_tokens": 4}
     assert result.tool_calls[0]["function"]["arguments"] == '{"q":"x"}'
+
+
+@pytest.mark.asyncio
+async def test_anthropic_provider_rejects_seed() -> None:
+    provider = AnthropicProvider(api_key="test", base_url="https://api.anthropic.test/v1")
+    with pytest.raises(ModelError, match="does not support model.seed"):
+        await provider.complete(
+            model="claude-test",
+            messages=[{"role": "user", "content": "Check this."}],
+            tools=[],
+            seed=42,
+        )
 
 
 @pytest.mark.asyncio
