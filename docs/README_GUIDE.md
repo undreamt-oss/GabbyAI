@@ -1030,8 +1030,9 @@ include FTS5 support for the lexical index.
 Run `gabby interactive` for a guided terminal workflow covering agent creation, validation,
 execution, local knowledge ingestion or search, and evaluation. The prompts do not collect
 provider secrets; configure credentials through the environment variable selected by the agent
-definition. Existing commands remain available directly, and `gabby --help` lists both command
-groups.
+definition. Existing commands remain available directly, with their current argument and exit-code
+behavior preserved. The command ownership and compatibility policy are recorded in
+[ADR 0137](architecture/adr/0137-interactive-cli-command-contract.md).
 
 ```sh
 gabby interactive
