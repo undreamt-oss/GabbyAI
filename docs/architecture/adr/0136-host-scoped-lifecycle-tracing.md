@@ -1,4 +1,4 @@
-# Host-scoped session and execution lifecycle tracing
+# ADR 0136: Host-scoped session and execution lifecycle tracing
 
 ## Status
 
