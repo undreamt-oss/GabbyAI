@@ -28,14 +28,32 @@ dependencies:
           - "pyproject.toml"
           - "uv.lock"
           - "requirements*.txt"
+          - "**/Cargo.toml"
+          - "**/Cargo.lock"
+          - "**/go.mod"
+          - "**/go.sum"
+          - "**/package.json"
+          - "**/package-lock.json"
+          - "**/pnpm-lock.yaml"
+          - "**/yarn.lock"
 
 github_actions:
   - changed-files:
       - any-glob-to-any-file:
           - ".github/workflows/**"
           - ".github/dependabot.yml"
+          - ".github/labeler.yml"
+          - ".github/ISSUE_TEMPLATE/**"
+          - ".github/PULL_REQUEST_TEMPLATE.md"
   - head-branch:
       - "^ci(?:/|-|$)"
+
+python:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.py"
+          - "pyproject.toml"
+          - "uv.lock"
 
 bug:
   - head-branch:
@@ -43,7 +61,7 @@ bug:
 
 enhancement:
   - head-branch:
-      - "^feat(?:/|-|$)"
+      - "^feat(?:ure)?(?:/|-|$)"
 
 roadmap:
   - head-branch:
