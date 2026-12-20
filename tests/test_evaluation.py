@@ -663,6 +663,8 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                     )
                 persisted = await restarted_manager.get(record.execution_id)
                 assert persisted is not None
+                assert persisted.status == "interrupted"
+                assert persisted.version == paused.version
                 assert persisted.pause is not None
                 assert persisted.pause.decision == "pending"
                 self.recovery_succeeded = False
