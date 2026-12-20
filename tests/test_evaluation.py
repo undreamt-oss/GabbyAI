@@ -35,6 +35,7 @@ from gabby import (
     ExecutionRecoveryError,
     ExecutionResult,
     ExecutionTrace,
+    ExecutionVersionConflict,
     ModelResponse,
     SQLiteCheckpointStore,
     evaluate_agent,
@@ -595,7 +596,9 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
         name = "checkpoint-recovery-fixture"
 
         def __init__(self) -> None:
-            self.outcomes = iter(("success", "rejected", "config-mismatch", "pending-approval"))
+            self.outcomes = iter(
+                ("success", "rejected", "config-mismatch", "pending-approval", "stale-version")
+            )
             self.recovery_succeeded: bool | None = None
             self.store_index = 0
 
@@ -654,7 +657,7 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                         config_version="evaluation-agent:2",
                     )
                 self.recovery_succeeded = False
-            else:
+            elif outcome == "pending-approval":
                 with pytest.raises(ExecutionRecoveryError, match="requires an approval"):
                     await restarted_manager.resume(
                         record.execution_id,
@@ -667,6 +670,20 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                 assert persisted.version == paused.version
                 assert persisted.pause is not None
                 assert persisted.pause.decision == "pending"
+                self.recovery_succeeded = False
+            else:
+                with pytest.raises(ExecutionVersionConflict, match="version does not match"):
+                    await restarted_manager.resume(
+                        record.execution_id,
+                        expected_version=paused.version,
+                        config_version="evaluation-agent:1",
+                    )
+                persisted = await restarted_manager.get(record.execution_id)
+                assert persisted is not None
+                assert persisted.status == "interrupted"
+                assert persisted.version == checkpoint.version
+                assert persisted.pause is not None
+                assert persisted.pause.decision == "resolved"
                 self.recovery_succeeded = False
             return ModelResponse(content="done")
 
@@ -732,22 +749,34 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
                 expected_output="done",
                 expected_recovery_success=False,
             ),
+            EvaluationCase(
+                id="checkpoint-recovery-stale-version",
+                input="resume with a stale checkpoint version",
+                expected_output="done",
+                expected_recovery_success=False,
+            ),
         ],
     )
 
-    assert report.passed_count == 4
-    assert [result.recovery_succeeded for result in report.results] == [True, False, False, False]
+    assert report.passed_count == 5
+    assert [result.recovery_succeeded for result in report.results] == [
+        True,
+        False,
+        False,
+        False,
+        False,
+    ]
     assert report.recovery_metrics == {
         "successful_recoveries": 1,
-        "failed_recoveries": 3,
-        "observed_runs": 4,
+        "failed_recoveries": 4,
+        "observed_runs": 5,
         "unobserved_runs": 0,
-        "success_rate": 0.25,
+        "success_rate": 0.2,
     }
     assert [result.trace_id for result in report.results] == [
         trace.trace_id for trace in agent.traces
     ]
-    assert len({trace.trace_id for trace in agent.traces}) == 4
+    assert len({trace.trace_id for trace in agent.traces}) == 5
     assert [
         event.kind for event in agent.traces[0].events if event.kind.startswith("execution_")
     ] == [
@@ -789,6 +818,17 @@ async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcom
         "execution_recovery",
     ]
     assert pending_events[2].details["succeeded"] is False
+    stale_events = [
+        event for event in agent.traces[4].events if event.kind.startswith("execution_")
+    ]
+    assert [event.kind for event in stale_events] == [
+        "execution_started",
+        "execution_paused",
+        "execution_pause_resolved",
+        "execution_recovery",
+    ]
+    assert stale_events[2].details["decision"] == "resolved"
+    assert stale_events[3].details["succeeded"] is False
 
 
 def test_evaluation_rejects_combined_expected_error_and_output_assertions() -> None:
