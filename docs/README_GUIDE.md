@@ -1027,7 +1027,14 @@ include FTS5 support for the lexical index.
 
 ## CLI and API
 
+Run `gabby interactive` for a guided terminal workflow covering agent creation, validation,
+execution, local knowledge ingestion or search, and evaluation. The prompts do not collect
+provider secrets; configure credentials through the environment variable selected by the agent
+definition. Existing commands remain available directly, and `gabby --help` lists both command
+groups.
+
 ```sh
+gabby interactive
 gabby init --template customer-support ./agent.yaml
 gabby validate ./agent.yaml
 gabby inspect ./agent.yaml

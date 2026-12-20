@@ -29,7 +29,12 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+import click
+import typer
 import yaml
+from rich.console import Console
+from rich.panel import Panel
+from rich.prompt import Confirm, Prompt
 
 from ._file_security import opened_file_matches_path
 from .agent import Agent
@@ -458,7 +463,7 @@ def _add_trusted_key_source_options(command: argparse.ArgumentParser) -> None:
     )
 
 
-def main(argv: list[str] | None = None) -> int:
+def _legacy_main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "init":
@@ -743,6 +748,152 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, OSError, ValueError, RuntimeError) as exc:
         print(f"gabby: {exc}", file=sys.stderr)
         return 2
+
+
+def _run_legacy_command(command: str, arguments: list[str]) -> None:
+    try:
+        exit_code = _legacy_main([command, *arguments])
+    except SystemExit as exc:
+        exit_code = exc.code if isinstance(exc.code, int) else 2
+    if exit_code:
+        raise typer.Exit(code=exit_code)
+
+
+def _forward_command(command: str) -> Any:
+    def forward(ctx: typer.Context) -> None:
+        _run_legacy_command(command, list(ctx.args))
+
+    forward.__name__ = f"{command.replace('-', '_')}_command"
+    return forward
+
+
+_PASSTHROUGH_CONTEXT = {
+    "allow_extra_args": True,
+    "ignore_unknown_options": True,
+    "help_option_names": [],
+}
+
+app = typer.Typer(
+    name="gabby",
+    help="Construct and execute stateless AI agents.",
+    add_completion=False,
+    no_args_is_help=True,
+    rich_markup_mode="markdown",
+)
+
+_COMMAND_HELP = {
+    "init": "Create a starter agent definition.",
+    "validate": "Validate an agent definition and its configured resources.",
+    "inspect": "Inspect an agent definition and its resolved skills.",
+    "skills": "List the skills resolved for an agent.",
+    "knowledge": "Ingest, delete, search, or evaluate local knowledge.",
+    "skill": "Create, package, sign, inspect, or install skills.",
+    "run": "Run one task with a configured agent.",
+    "evaluate": "Run a bounded JSONL agent regression suite.",
+    "embeddings": "Evaluate and inspect embedding providers.",
+    "serve": "Serve a configured agent over HTTP.",
+}
+
+for _command_name, _help in _COMMAND_HELP.items():
+    app.command(
+        name=_command_name,
+        help=_help,
+        context_settings=_PASSTHROUGH_CONTEXT,
+    )(_forward_command(_command_name))
+
+
+@app.command("interactive", help="Use guided terminal prompts for common agent workflows.")
+def interactive() -> None:
+    """Guide the user through local setup, execution, knowledge, or evaluation tasks."""
+    console = Console()
+    console.print(
+        Panel(
+            "Choose a workflow to create or validate an agent, run a task, manage local "
+            "knowledge, or evaluate an agent. Keep provider credentials in environment "
+            "variables; this wizard never asks for or stores secret values.",
+            title="Gabby",
+            border_style="cyan",
+        )
+    )
+    try:
+        workflow = Prompt.ask(
+            "Workflow",
+            choices=("create", "validate", "run", "knowledge", "evaluate"),
+            default="run",
+        )
+        if workflow == "create":
+            output = Prompt.ask("Agent definition path", default="agent.yaml")
+            provider = Prompt.ask(
+                "Model provider",
+                choices=(
+                    "openai_compatible",
+                    "openai",
+                    "anthropic",
+                    "gemini",
+                    "ollama",
+                    "huggingface",
+                ),
+                default="openai_compatible",
+            )
+            model = Prompt.ask("Model identifier (leave blank for placeholder)", default="")
+            api_key_env = Prompt.ask("Credential environment variable (optional)", default="")
+            args = ["init", output, "--model-provider", provider]
+            if model:
+                args.extend(("--model", model))
+            if api_key_env:
+                args.extend(("--api-key-env", api_key_env))
+            _run_legacy_command("init", args[1:])
+            if Confirm.ask("Validate the new agent definition now?", default=True):
+                _run_legacy_command("validate", [output])
+        elif workflow == "validate":
+            agent = Prompt.ask("Agent definition path", default="agent.yaml")
+            _run_legacy_command("validate", [agent])
+        elif workflow == "run":
+            agent = Prompt.ask("Agent definition path", default="agent.yaml")
+            task = Prompt.ask("Task")
+            database = Prompt.ask(
+                "Knowledge database path", default="./.gabby/knowledge.db"
+            )
+            _run_legacy_command("run", [agent, task, "--knowledge-db", database])
+        elif workflow == "knowledge":
+            action = Prompt.ask("Knowledge action", choices=("ingest", "search"), default="ingest")
+            database = Prompt.ask(
+                "Knowledge database path", default="./.gabby/knowledge.db"
+            )
+            if action == "ingest":
+                root = Prompt.ask("Knowledge source directory")
+                _run_legacy_command(
+                    "knowledge", ["ingest", root, "--database", database]
+                )
+            else:
+                query = Prompt.ask("Search query")
+                _run_legacy_command(
+                    "knowledge", ["search", query, "--database", database]
+                )
+        else:
+            agent = Prompt.ask("Agent definition path", default="agent.yaml")
+            dataset = Prompt.ask("Evaluation JSONL path")
+            repeat = Prompt.ask("Repeat count", default="1")
+            _run_legacy_command(
+                "evaluate", [agent, "--dataset", dataset, "--repeat", repeat]
+            )
+    except (KeyboardInterrupt, EOFError):
+        console.print("[yellow]Cancelled.[/yellow]")
+        raise typer.Exit(code=130) from None
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the Typer CLI and return its process exit code."""
+    try:
+        result = app(args=argv, prog_name="gabby", standalone_mode=False)
+    except typer.Exit as exc:
+        return exc.exit_code
+    except click.ClickException as exc:
+        exc.show()
+        return exc.exit_code
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 2
+    return result if isinstance(result, int) else 0
 
 
 def _create_agent_template(args: argparse.Namespace) -> None:

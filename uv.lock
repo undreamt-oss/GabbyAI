@@ -1020,6 +1020,8 @@ dependencies = [
     { name = "jsonschema" },
     { name = "pyyaml" },
     { name = "referencing" },
+    { name = "rich" },
+    { name = "typer" },
 ]
 
 [package.optional-dependencies]
