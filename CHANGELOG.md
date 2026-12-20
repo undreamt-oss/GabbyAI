@@ -14,6 +14,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 
 **Changes since the `v0.1.0b5` tag**
 
+- Added Typer and Rich based interactive CLI workflows for agent setup, validation, execution,
+  local knowledge operations, and evaluation while preserving existing command syntax.
 - Added configurable fail-closed and fail-open behavior for operational Tier 2 verifier failures,
   optional validated fallback responses, and trace events for verifier rejection and fallback.
 - Added optional multi-agent task coordination with explicitly scoped context, schema-validated shared

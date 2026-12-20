@@ -18,6 +18,8 @@ dependencies = [
   "referencing>=0.28.4,<1",
   "httpx>=0.27,<1",
   "fastapi>=0.115,<1",
+  "rich>=13,<15",
+  "typer>=0.15,<1",
 ]
 classifiers = [
   "Development Status :: 3 - Alpha",

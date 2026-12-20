@@ -29,7 +29,11 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+import typer
 import yaml
+from rich.console import Console
+from rich.panel import Panel
+from rich.prompt import Confirm, Prompt
 
 from ._file_security import opened_file_matches_path
 from .agent import Agent
@@ -458,7 +462,7 @@ def _add_trusted_key_source_options(command: argparse.ArgumentParser) -> None:
     )
 
 
-def main(argv: list[str] | None = None) -> int:
+def _legacy_main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "init":
@@ -743,6 +747,172 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, OSError, ValueError, RuntimeError) as exc:
         print(f"gabby: {exc}", file=sys.stderr)
         return 2
+
+
+def _run_legacy_command(command: str, arguments: list[str]) -> None:
+    try:
+        exit_code = _legacy_main([command, *arguments])
+    except SystemExit as exc:
+        exit_code = exc.code if isinstance(exc.code, int) else 2
+    if exit_code:
+        raise typer.Exit(code=exit_code)
+
+
+def _forward_command(command: str) -> Any:
+    def forward(ctx: typer.Context) -> None:
+        raw_args = ctx.obj
+        if isinstance(raw_args, list) and raw_args and raw_args[0] == command:
+            arguments = raw_args[1:]
+        else:
+            arguments = list(ctx.args)
+        _run_legacy_command(command, arguments)
+
+    forward.__name__ = f"{command.replace('-', '_')}_command"
+    return forward
+
+
+def _prompt_ask(
+    prompt: str,
+    *,
+    choices: list[str] | None = None,
+    default: str | None = None,
+) -> str:
+    if choices is not None:
+        if default is not None:
+            return Prompt.ask(prompt, choices=choices, default=default)
+        return Prompt.ask(prompt, choices=choices)
+    if default is not None:
+        return Prompt.ask(prompt, default=default)
+    return Prompt.ask(prompt)
+
+
+def _confirm_prompt(prompt: str, *, default: bool) -> bool:
+    return Confirm.ask(prompt, default=default)
+
+
+_PASSTHROUGH_CONTEXT = {
+    "allow_extra_args": True,
+    "ignore_unknown_options": True,
+    "help_option_names": [],
+}
+
+app = typer.Typer(
+    name="gabby",
+    help="Construct and execute stateless AI agents.",
+    add_completion=False,
+    no_args_is_help=True,
+    rich_markup_mode="markdown",
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+
+_COMMAND_HELP = {
+    "init": "Create a starter agent definition.",
+    "validate": "Validate an agent definition and its configured resources.",
+    "inspect": "Inspect an agent definition and its resolved skills.",
+    "skills": "List the skills resolved for an agent.",
+    "knowledge": "Ingest, delete, search, or evaluate local knowledge.",
+    "skill": "Create, package, sign, inspect, or install skills.",
+    "run": "Run one task with a configured agent.",
+    "evaluate": "Run a bounded JSONL agent regression suite.",
+    "embeddings": "Evaluate and inspect embedding providers.",
+    "serve": "Serve a configured agent over HTTP.",
+}
+
+for _command_name, _help in _COMMAND_HELP.items():
+    app.command(
+        name=_command_name,
+        help=_help,
+        context_settings=_PASSTHROUGH_CONTEXT,
+    )(_forward_command(_command_name))
+
+
+@app.command("interactive", help="Use guided terminal prompts for common agent workflows.")
+def interactive() -> None:
+    """Guide the user through local setup, execution, knowledge, or evaluation tasks."""
+    console = Console()
+    console.print(
+        Panel(
+            "Choose a workflow to create or validate an agent, run a task, manage local "
+            "knowledge, or evaluate an agent. Keep provider credentials in environment "
+            "variables; this wizard never asks for or stores secret values.",
+            title="Gabby",
+            border_style="cyan",
+        )
+    )
+    try:
+        workflow = _prompt_ask(
+            "Workflow",
+            choices=["create", "validate", "run", "knowledge", "evaluate"],
+            default="run",
+        )
+        if workflow == "create":
+            output = _prompt_ask("Agent definition path", default="agent.yaml")
+            provider = _prompt_ask(
+                "Model provider",
+                choices=[
+                    "openai_compatible",
+                    "openai",
+                    "anthropic",
+                    "gemini",
+                    "ollama",
+                    "huggingface",
+                ],
+                default="openai_compatible",
+            )
+            model = _prompt_ask("Model identifier (leave blank for placeholder)", default="")
+            api_key_env = _prompt_ask("Credential environment variable (optional)", default="")
+            args = ["init", output, "--model-provider", provider]
+            if model:
+                args.extend(("--model", model))
+            if api_key_env:
+                args.extend(("--api-key-env", api_key_env))
+            _run_legacy_command("init", args[1:])
+            if _confirm_prompt("Validate the new agent definition now?", default=True):
+                _run_legacy_command("validate", [output])
+        elif workflow == "validate":
+            agent = _prompt_ask("Agent definition path", default="agent.yaml")
+            _run_legacy_command("validate", [agent])
+        elif workflow == "run":
+            agent = _prompt_ask("Agent definition path", default="agent.yaml")
+            task = _prompt_ask("Task")
+            database = _prompt_ask("Knowledge database path", default="./.gabby/knowledge.db")
+            _run_legacy_command("run", [agent, task, "--knowledge-db", database])
+        elif workflow == "knowledge":
+            action = _prompt_ask("Knowledge action", choices=["ingest", "search"], default="ingest")
+            database = _prompt_ask("Knowledge database path", default="./.gabby/knowledge.db")
+            if action == "ingest":
+                root = _prompt_ask("Knowledge source directory")
+                _run_legacy_command("knowledge", ["ingest", root, "--database", database])
+            else:
+                query = _prompt_ask("Search query")
+                _run_legacy_command("knowledge", ["search", query, "--database", database])
+        else:
+            agent = _prompt_ask("Agent definition path", default="agent.yaml")
+            dataset = _prompt_ask("Evaluation JSONL path")
+            repeat = _prompt_ask("Repeat count", default="1")
+            _run_legacy_command("evaluate", [agent, "--dataset", dataset, "--repeat", repeat])
+    except (KeyboardInterrupt, EOFError):
+        console.print("[yellow]Cancelled.[/yellow]")
+        raise typer.Exit(code=130) from None
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the Typer CLI and return its process exit code."""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    try:
+        result = app(args=arguments, prog_name="gabby", obj=arguments, standalone_mode=False)
+    except typer.Exit as exc:
+        return exc.exit_code
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 2
+    except Exception as exc:
+        show_error = getattr(exc, "show", None)
+        exit_code = getattr(exc, "exit_code", None)
+        if callable(show_error) and isinstance(exit_code, int):
+            show_error()
+            return exit_code
+        raise
+    return result if isinstance(result, int) else 0
 
 
 def _create_agent_template(args: argparse.Namespace) -> None:

@@ -265,6 +265,8 @@ The `gabby` command provides:
 - Skill initialization, packaging, installation, signing, verification, inspection, audit,
   uninstall, remote search, version listing, signed fetch, and static catalog generation.
 - Agent regression evaluation and embedding evaluation.
+- Guided terminal workflows for agent setup, validation, execution, knowledge operations, and
+  evaluation, with existing command syntax retained.
 
 Run `gabby --help` or see the [CLI section of the user guide](README_GUIDE.md#cli-and-api).
 

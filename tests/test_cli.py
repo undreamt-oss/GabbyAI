@@ -38,6 +38,74 @@ from gabby.skill_signing import sign_skill_package
 from gabby.tracing import ExecutionTrace
 
 
+def test_cli_typer_help_lists_guided_and_existing_commands(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["--help"]) == 0
+    output = capsys.readouterr().out
+    assert "interactive" in output
+    assert "knowledge" in output
+    assert "serve" in output
+
+
+def test_cli_root_short_help_is_supported(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["-h"]) == 0
+    assert "interactive" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("arguments", [[], ["unknown-command"]])
+def test_cli_usage_errors_return_status_two(arguments: list[str]) -> None:
+    assert main(arguments) == 2
+
+
+def test_cli_forwarding_preserves_argument_delimiter(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gabby.cli as cli_module
+
+    captured: list[str] = []
+
+    def capture_legacy_arguments(arguments: list[str]) -> int:
+        captured.extend(arguments)
+        return 0
+
+    monkeypatch.setattr(cli_module, "_legacy_main", capture_legacy_arguments)
+
+    assert main(["run", "agent.yaml", "--", "--help"]) == 0
+    assert captured == ["run", "agent.yaml", "--", "--help"]
+
+
+def test_cli_interactive_creation_uses_legacy_init_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gabby.cli as cli_module
+
+    prompts = iter(("create", "agent.yaml", "gemini", "gemini-2.5-flash", "GEMINI_API_KEY"))
+    calls: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(cli_module, "_prompt_ask", lambda *_args, **_kwargs: next(prompts))
+    monkeypatch.setattr(cli_module, "_confirm_prompt", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(
+        cli_module,
+        "_run_legacy_command",
+        lambda command, arguments: calls.append((command, arguments)),
+    )
+
+    assert main(["interactive"]) == 0
+    assert calls == [
+        (
+            "init",
+            [
+                "agent.yaml",
+                "--model-provider",
+                "gemini",
+                "--model",
+                "gemini-2.5-flash",
+                "--api-key-env",
+                "GEMINI_API_KEY",
+            ],
+        ),
+        ("validate", ["agent.yaml"]),
+    ]
+
+
 @pytest.mark.parametrize(
     ("template", "environment_type"),
     [
