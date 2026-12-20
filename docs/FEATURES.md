@@ -141,9 +141,10 @@ Read [approvals and audit](APPROVALS.md), [structured output](STRUCTURED_OUTPUT.
   local-development override. A host can recheck installed content and publisher revocations before
   and during runs, using SQLite or a host-owned Redis client. SQLite token revocation is also
   available for JWT request authentication.
-- **Starter bundles** currently include customer-support triage, a read-only SQL analyst, and a
-  sandboxed Git assistant. The checked-in source templates are reviewed examples, not signed
-  packages. Release artifacts are signed only when maintainers configure the release signing key.
+- **Starter bundles** include customer-support triage, a read-only SQL analyst, a read-only
+  sandboxed Git assistant, and a writable sandboxed coding agent for disposable checkouts. The
+  checked-in source templates are reviewed examples, not signed packages. Release artifacts are
+  signed only when maintainers configure the release signing key.
 
 See [skills and the registry](SKILL_REGISTRY.md), [starter bundles](STARTER_BUNDLES.md), and
 the [bundle source directory](https://github.com/undreamt-oss/gabby/tree/main/bundles).

@@ -2,7 +2,7 @@
 
 # Starter bundles
 
-The repository contains three reviewed **source** packs. Each has an `agent.yaml`, a versioned
+The repository contains four reviewed **source** packs. Each has an `agent.yaml`, a versioned
 `skills/<name>/skill.yaml`, and an `AUDIT.md`. The source tree is editable and is not a signed
 release. Review the pack and its audit note before running it; YAML validation alone does not make
 an agent production-ready.
@@ -16,9 +16,9 @@ uv sync --frozen --extra skill-signing
 cp -R bundles/starter-packs/customer-support-triage ./customer-support-demo
 ```
 
-The same procedure applies to `read-only-sql-analyst` and `sandboxed-git-assistant`. Edit the copied
-`agent.yaml` and choose a model configuration supported by the service. Gabby offers the same bundle
-with GPT, Claude, or Gemini by changing the `model` block:
+The same procedure applies to `read-only-sql-analyst`, `sandboxed-git-assistant`, and
+`sandboxed-coding-agent`. Edit the copied `agent.yaml` and choose a model configuration supported by
+the service. Gabby offers the same bundle with GPT, Claude, or Gemini by changing the `model` block:
 
 ```yaml
 # GPT
@@ -117,6 +117,12 @@ gabby run ./sandboxed-git-assistant.agent.yaml "Explain the current Git status" 
   --trusted-key-dir ./trusted-publishers
 ```
 
+Use `sandboxed-coding-agent` for requested edits and checks. It requires a disposable checkout under
+`workspace/` and a reviewed digest-pinned image with the project toolchain and dependencies already
+available. The workspace mount is writable and the container has no network access; inspect the
+resulting diff before copying work to a trusted checkout. The shell tool can delete or alter mounted
+files, and the model prompt does not enforce command restrictions.
+
 For the SQL pack, construct the host-owned tool and environment explicitly. Use the source
 `read-only-sql-analyst/agent.yaml` path for a source copy, or the release
 `read-only-sql-analyst.agent.yaml` path **with** the trust policy for an installed package:
@@ -160,7 +166,7 @@ GABBY_STARTER_SIGNING_KEY="$GABBY_SKILL_SIGNING_KEY" \
 python scripts/build_starter_bundles.py --output dist/starter-bundles
 ```
 
-The build validates the three source configurations and pinned skill references before writing
+The build validates all four source configurations and pinned skill references before writing
 output. It signs and verifies each package against the derived public key and emits that key under
 `trusted-publishers/`. Keep the private key outside this repository and review the source before
 signing. A valid package signature proves archive integrity and signer identity, not safe behavior.

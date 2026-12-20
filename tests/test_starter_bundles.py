@@ -58,6 +58,7 @@ async def test_starter_bundle_prerequisites_and_policy(bundle_name: str, tmp_pat
         "customer-support-triage": set(),
         "read-only-sql-analyst": {"database:read"},
         "sandboxed-git-assistant": {"shell.execute"},
+        "sandboxed-coding-agent": {"shell.execute"},
     }
     assert (
         set(definition.policies.get("allowed_permissions", ())) == expected_permissions[bundle_name]
@@ -91,11 +92,12 @@ async def test_starter_bundle_prerequisites_and_policy(bundle_name: str, tmp_pat
         await policy.authorize_tool(tool_name)
         await policy.authorize_permissions(tool_name, list(tool.permissions or ()))
         assert not definition.policies.get("require_sandbox", True) or tool.execution == "sandboxed"
-    if bundle_name == "sandboxed-git-assistant":
+    if bundle_name in {"sandboxed-git-assistant", "sandboxed-coding-agent"}:
         assert agent.definition.sandbox is not None
         assert agent.definition.sandbox.require_image_digest
         assert agent.definition.sandbox.workspace is not None
-        assert agent.definition.sandbox.workspace.access == "read_only"
+        expected_access = "read_only" if bundle_name == "sandboxed-git-assistant" else "read_write"
+        assert agent.definition.sandbox.workspace.access == expected_access
     await agent.aclose()
 
 
@@ -105,6 +107,7 @@ async def test_starter_bundle_prerequisites_and_policy(bundle_name: str, tmp_pat
     [
         ("read-only-sql-analyst", "sql_read_only_query", "database:read"),
         ("sandboxed-git-assistant", "shell_run", "shell.execute"),
+        ("sandboxed-coding-agent", "shell_run", "shell.execute"),
     ],
 )
 async def test_starter_tool_permissions_remain_deny_by_default(
@@ -263,17 +266,24 @@ def test_starter_bundle_build_rejects_mismatched_skill_pin_before_output(
     assert not output.exists()
 
 
-def test_starter_bundle_build_rejects_mutable_git_image_before_output(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("bundle_name", "image_name"),
+    [
+        ("sandboxed-git-assistant", "replace-with-approved-git-image"),
+        ("sandboxed-coding-agent", "replace-with-approved-coding-image"),
+    ],
+)
+def test_starter_bundle_build_rejects_mutable_image_before_output(
+    bundle_name: str, image_name: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     source = tmp_path / "starter-packs"
     shutil.copytree(ROOT / "bundles" / "starter-packs", source)
-    agent_path = source / "sandboxed-git-assistant" / "agent.yaml"
+    agent_path = source / bundle_name / "agent.yaml"
     contents = agent_path.read_text()
     agent_path.write_text(
         contents.replace(
-            "replace-with-approved-git-image@sha256:" + "0" * 64,
-            "replace-with-approved-git-image:latest",
+            f"{image_name}@sha256:" + "0" * 64,
+            f"{image_name}:latest",
         )
     )
     monkeypatch.setattr(build_starter_bundles, "SOURCE", source)
@@ -282,6 +292,23 @@ def test_starter_bundle_build_rejects_mutable_git_image_before_output(
     output = tmp_path / "starter-output"
 
     with pytest.raises(ConfigError, match="must end with @sha256"):
+        build(output)
+    assert not output.exists()
+
+
+def test_starter_bundle_build_requires_writable_coding_workspace_before_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = tmp_path / "starter-packs"
+    shutil.copytree(ROOT / "bundles" / "starter-packs", source)
+    agent_path = source / "sandboxed-coding-agent" / "agent.yaml"
+    agent_path.write_text(agent_path.read_text().replace("access: read_write", "access: read_only"))
+    monkeypatch.setattr(build_starter_bundles, "SOURCE", source)
+    monkeypatch.setenv("GABBY_STARTER_SIGNING_KEY_ID", "test-starter-key")
+    monkeypatch.setenv("GABBY_STARTER_SIGNING_KEY", base64.b64encode(b"0" * 32).decode())
+    output = tmp_path / "starter-output"
+
+    with pytest.raises(ValueError, match="requires a digest-pinned read_write sandbox"):
         build(output)
     assert not output.exists()
 

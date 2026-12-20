@@ -34,6 +34,7 @@ STARTER_NAMES = (
     "customer-support-triage",
     "read-only-sql-analyst",
     "sandboxed-git-assistant",
+    "sandboxed-coding-agent",
 )
 
 
@@ -50,17 +51,20 @@ def _validate_source_bundle(bundle_name: str) -> tuple[Path, str]:
         raise SkillPackageError(f"Starter bundle {bundle_name} has undeclared skill tools")
     if set(agent.policies.get("allowed_tools", ())) != set(agent.tools):
         raise SkillPackageError(f"Starter bundle {bundle_name} must explicitly allowlist its tools")
-    if bundle_name == "sandboxed-git-assistant":
+    if bundle_name in {"sandboxed-git-assistant", "sandboxed-coding-agent"}:
         sandbox = agent.sandbox
+        expected_access = "read_only" if bundle_name == "sandboxed-git-assistant" else "read_write"
         if (
             sandbox is None
             or sandbox.engine != "docker"
             or not sandbox.require_image_digest
             or sandbox.workspace is None
-            or sandbox.workspace.access != "read_only"
+            or sandbox.workspace.access != expected_access
             or not agent.policies.get("require_sandbox", True)
         ):
-            raise SkillPackageError("Git starter bundle requires a digest-pinned read-only sandbox")
+            raise SkillPackageError(
+                f"{bundle_name} starter bundle requires a digest-pinned {expected_access} sandbox"
+            )
     return bundle, skill.version
 
 
