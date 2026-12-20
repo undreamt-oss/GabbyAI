@@ -46,6 +46,7 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   nested agent traces record their parent ID.
 - Added an evaluation integration fixture that correlates checkpoint lifecycle events with the
   host-reported terminal recovery outcome on the same trace.
+- Added labeled escalation expectations and precision metrics to JSONL evaluation reports.
 - Increased the bounded SQLite busy timeout for concurrent stream-journal writers after Windows CI
   exposed intermittent lock failures under cross-process append contention.
 - Changed immutable GitHub release creation to collect distribution and SDK assets after PyPI

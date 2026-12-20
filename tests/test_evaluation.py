@@ -133,6 +133,18 @@ def test_dataset_loader_reads_expected_recovery_outcome(tmp_path: Path) -> None:
     assert cases[0].expected_recovery_success is True
 
 
+def test_dataset_loader_reads_expected_escalation_outcome(tmp_path: Path) -> None:
+    path = tmp_path / "escalation-labels.jsonl"
+    path.write_text(
+        '{"input":"needs approval","expected_escalation_triggered":true}\n',
+        encoding="utf-8",
+    )
+
+    cases = load_evaluation_dataset(path)
+
+    assert cases[0].expected_escalation_triggered is True
+
+
 def test_evaluation_case_requires_boolean_verification_labels() -> None:
     with pytest.raises(EvaluationError, match="expected_tier1_violation must be a boolean"):
         EvaluationCase(id="invalid-label", input="case", expected_tier1_violation=1)  # type: ignore[arg-type]
@@ -141,6 +153,15 @@ def test_evaluation_case_requires_boolean_verification_labels() -> None:
 def test_evaluation_case_requires_boolean_recovery_expectation() -> None:
     with pytest.raises(EvaluationError, match="expected_recovery_success must be a boolean"):
         EvaluationCase(id="invalid-recovery", input="case", expected_recovery_success=1)  # type: ignore[arg-type]
+
+
+def test_evaluation_case_requires_boolean_escalation_expectation() -> None:
+    with pytest.raises(EvaluationError, match="expected_escalation_triggered must be a boolean"):
+        EvaluationCase(
+            id="invalid-escalation",
+            input="case",
+            expected_escalation_triggered=1,  # type: ignore[arg-type]
+        )
 
 
 @pytest.mark.parametrize(
@@ -288,6 +309,52 @@ async def test_evaluation_reports_observed_persona_and_lifecycle_rates() -> None
     rates = report.as_dict()["lifecycle_rates"]
     for metric in rates.values():
         assert metric == {"triggered_runs": 1, "observed_runs": 2, "rate": 0.5}
+
+
+@pytest.mark.asyncio
+async def test_evaluation_reports_labeled_escalation_precision_and_unobserved_runs() -> None:
+    traces = [ExecutionTrace() for _ in range(4)]
+    traces[0].add("escalation_trigger", trigger_ids=["approval-required"])
+    traces[2].add("escalation_trigger", trigger_ids=["approval-required"])
+    outcomes: list[ExecutionResult | Exception] = [
+        ExecutionResult("escalated", traces[0]),
+        ExecutionResult("ordinary", traces[1]),
+        ExecutionResult("false positive", traces[2]),
+        ExecutionResult("missed escalation", traces[3]),
+        RuntimeError("execution did not return a trace"),
+    ]
+
+    class EscalationAgent:
+        async def arun(self, *_args: Any, **_kwargs: Any) -> ExecutionResult:
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    labels = (True, False, False, True, True)
+    report = await evaluate_agent(
+        EscalationAgent(),
+        [
+            EvaluationCase(
+                id=f"escalation-{index}",
+                input=f"case-{index}",
+                expected_escalation_triggered=label,
+            )
+            for index, label in enumerate(labels)
+        ],
+    )
+
+    assert report.results[-1].checks[-1] == EvaluationCheck("escalation_trigger", False)
+    assert report.escalation_metrics == {
+        "labeled_runs": 5,
+        "observed_runs": 4,
+        "unobserved_runs": 1,
+        "true_positive": 1,
+        "false_positive": 1,
+        "false_negative": 1,
+        "true_negative": 1,
+        "precision": 0.5,
+    }
 
 
 @pytest.mark.asyncio
