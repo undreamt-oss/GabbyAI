@@ -52,6 +52,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   resume through new manager and SQLite store instances.
 - Added host recovery evaluation coverage for a checkpoint rejected after its configuration version
   changes.
+- Added host recovery evaluation coverage for resume attempts made before a required approval is
+  resolved.
 - Increased the bounded SQLite busy timeout for concurrent stream-journal writers after Windows CI
   exposed intermittent lock failures under cross-process append contention.
 - Changed immutable GitHub release creation to collect distribution and SDK assets after PyPI

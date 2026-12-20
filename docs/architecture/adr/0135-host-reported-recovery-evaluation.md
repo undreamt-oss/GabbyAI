@@ -53,8 +53,9 @@ used for that run. Malformed or absent outcome values are ignored.
 
 Evaluation tests cover successful and failed outcomes, mismatched expectations, absent events,
 execution errors without traces, and aggregate success-rate denominators. The host integration
-fixture also covers rejected approval and configuration-version mismatch failures, recording each
-terminal recovery outcome after the checkpoint lifecycle events in the same agent trace. The fixture
-runs against both in-memory and SQLite checkpoint stores and uses a new manager and store instance
-after the checkpoint is written. See
+fixture also covers rejected approval, configuration-version mismatch, and resume attempts made
+before an approval is resolved. It records each terminal recovery outcome after the checkpoint
+lifecycle events in the same agent trace and verifies the unresolved checkpoint remains pending. The
+fixture runs against both in-memory and SQLite checkpoint stores and uses a new manager and store
+instance after the checkpoint is written. See
 the [evaluation guide](../../README_GUIDE.md) for the dataset field and trace event convention.
