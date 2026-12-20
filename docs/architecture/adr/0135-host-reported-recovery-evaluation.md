@@ -52,5 +52,7 @@ used for that run. Malformed or absent outcome values are ignored.
 ## Validation
 
 Evaluation tests cover successful and failed outcomes, mismatched expectations, absent events,
-execution errors without traces, and aggregate success-rate denominators. See the
-[evaluation guide](../../README_GUIDE.md) for the dataset field and trace event convention.
+execution errors without traces, and aggregate success-rate denominators. An integration fixture
+also records checkpoint lifecycle events in the agent trace and appends the host-reported terminal
+outcome to that trace before evaluation. See the [evaluation guide](../../README_GUIDE.md) for the
+dataset field and trace event convention.

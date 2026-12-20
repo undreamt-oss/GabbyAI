@@ -44,6 +44,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 - Added host-scoped correlation for session and execution lifecycle tracing. Optional manager tracers
   export sanitized events after successful persistence; active agent traces also retain them, and
   nested agent traces record their parent ID.
+- Added an evaluation integration fixture that correlates checkpoint lifecycle events with the
+  host-reported terminal recovery outcome on the same trace.
 - Increased the bounded SQLite busy timeout for concurrent stream-journal writers after Windows CI
   exposed intermittent lock failures under cross-process append contention.
 - Changed immutable GitHub release creation to collect distribution and SDK assets after PyPI
