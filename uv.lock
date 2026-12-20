@@ -1087,6 +1087,8 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'auth'", specifier = ">=2.13,<3" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "referencing", specifier = ">=0.28.4,<1" },
+    { name = "rich", specifier = ">=13,<15" },
+    { name = "typer", specifier = ">=0.15,<1" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.34,<1" },
 ]
 provides-extras = ["server", "lambda", "auth", "windows-sandbox", "skill-signing", "mcp", "opentelemetry", "trace", "crewai"]

@@ -767,6 +767,25 @@ def _forward_command(command: str) -> Any:
     return forward
 
 
+def _prompt_ask(
+    prompt: str,
+    *,
+    choices: list[str] | None = None,
+    default: str | None = None,
+) -> str:
+    if choices is not None:
+        if default is not None:
+            return Prompt.ask(prompt, choices=choices, default=default)
+        return Prompt.ask(prompt, choices=choices)
+    if default is not None:
+        return Prompt.ask(prompt, default=default)
+    return Prompt.ask(prompt)
+
+
+def _confirm_prompt(prompt: str, *, default: bool) -> bool:
+    return Confirm.ask(prompt, default=default)
+
+
 _PASSTHROUGH_CONTEXT = {
     "allow_extra_args": True,
     "ignore_unknown_options": True,
@@ -816,67 +835,57 @@ def interactive() -> None:
         )
     )
     try:
-        workflow = Prompt.ask(
+        workflow = _prompt_ask(
             "Workflow",
-            choices=("create", "validate", "run", "knowledge", "evaluate"),
+            choices=["create", "validate", "run", "knowledge", "evaluate"],
             default="run",
         )
         if workflow == "create":
-            output = Prompt.ask("Agent definition path", default="agent.yaml")
-            provider = Prompt.ask(
+            output = _prompt_ask("Agent definition path", default="agent.yaml")
+            provider = _prompt_ask(
                 "Model provider",
-                choices=(
+                choices=[
                     "openai_compatible",
                     "openai",
                     "anthropic",
                     "gemini",
                     "ollama",
                     "huggingface",
-                ),
+                ],
                 default="openai_compatible",
             )
-            model = Prompt.ask("Model identifier (leave blank for placeholder)", default="")
-            api_key_env = Prompt.ask("Credential environment variable (optional)", default="")
+            model = _prompt_ask("Model identifier (leave blank for placeholder)", default="")
+            api_key_env = _prompt_ask("Credential environment variable (optional)", default="")
             args = ["init", output, "--model-provider", provider]
             if model:
                 args.extend(("--model", model))
             if api_key_env:
                 args.extend(("--api-key-env", api_key_env))
             _run_legacy_command("init", args[1:])
-            if Confirm.ask("Validate the new agent definition now?", default=True):
+            if _confirm_prompt("Validate the new agent definition now?", default=True):
                 _run_legacy_command("validate", [output])
         elif workflow == "validate":
-            agent = Prompt.ask("Agent definition path", default="agent.yaml")
+            agent = _prompt_ask("Agent definition path", default="agent.yaml")
             _run_legacy_command("validate", [agent])
         elif workflow == "run":
-            agent = Prompt.ask("Agent definition path", default="agent.yaml")
-            task = Prompt.ask("Task")
-            database = Prompt.ask(
-                "Knowledge database path", default="./.gabby/knowledge.db"
-            )
+            agent = _prompt_ask("Agent definition path", default="agent.yaml")
+            task = _prompt_ask("Task")
+            database = _prompt_ask("Knowledge database path", default="./.gabby/knowledge.db")
             _run_legacy_command("run", [agent, task, "--knowledge-db", database])
         elif workflow == "knowledge":
-            action = Prompt.ask("Knowledge action", choices=("ingest", "search"), default="ingest")
-            database = Prompt.ask(
-                "Knowledge database path", default="./.gabby/knowledge.db"
-            )
+            action = _prompt_ask("Knowledge action", choices=["ingest", "search"], default="ingest")
+            database = _prompt_ask("Knowledge database path", default="./.gabby/knowledge.db")
             if action == "ingest":
-                root = Prompt.ask("Knowledge source directory")
-                _run_legacy_command(
-                    "knowledge", ["ingest", root, "--database", database]
-                )
+                root = _prompt_ask("Knowledge source directory")
+                _run_legacy_command("knowledge", ["ingest", root, "--database", database])
             else:
-                query = Prompt.ask("Search query")
-                _run_legacy_command(
-                    "knowledge", ["search", query, "--database", database]
-                )
+                query = _prompt_ask("Search query")
+                _run_legacy_command("knowledge", ["search", query, "--database", database])
         else:
-            agent = Prompt.ask("Agent definition path", default="agent.yaml")
-            dataset = Prompt.ask("Evaluation JSONL path")
-            repeat = Prompt.ask("Repeat count", default="1")
-            _run_legacy_command(
-                "evaluate", [agent, "--dataset", dataset, "--repeat", repeat]
-            )
+            agent = _prompt_ask("Agent definition path", default="agent.yaml")
+            dataset = _prompt_ask("Evaluation JSONL path")
+            repeat = _prompt_ask("Repeat count", default="1")
+            _run_legacy_command("evaluate", [agent, "--dataset", dataset, "--repeat", repeat])
     except (KeyboardInterrupt, EOFError):
         console.print("[yellow]Cancelled.[/yellow]")
         raise typer.Exit(code=130) from None

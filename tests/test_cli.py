@@ -55,8 +55,8 @@ def test_cli_interactive_creation_uses_legacy_init_and_validation(
 
     prompts = iter(("create", "agent.yaml", "gemini", "gemini-2.5-flash", "GEMINI_API_KEY"))
     calls: list[tuple[str, list[str]]] = []
-    monkeypatch.setattr(cli_module.Prompt, "ask", lambda *_args, **_kwargs: next(prompts))
-    monkeypatch.setattr(cli_module.Confirm, "ask", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(cli_module, "_prompt_ask", lambda *_args, **_kwargs: next(prompts))
+    monkeypatch.setattr(cli_module, "_confirm_prompt", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
         cli_module,
         "_run_legacy_command",
