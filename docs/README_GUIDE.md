@@ -1341,10 +1341,16 @@ exits with status 1 if any case fails, which makes it usable as a CI gate. Datas
 10 MiB and 1,000 cases; reports include checks, duration, trace IDs, and tool names, but omit
 generated text and structured values.
 
+Use `expected_error_type` for a case whose expected outcome is a runtime error, such as a blocked
+escalation. It must be the only expectation on that case and match the exception class name. The
+report still counts expected errors in `execution_error_count` and `execution_error_rate`, while
+`unexpected_execution_error_count` counts raised errors that failed their case's expectations.
+
 ```jsonl
 {"id":"refund-policy","input":"How long does a travel refund take?","context":{"region":"US"},"expected_contains":["five business days"],"required_tools":["lookup_policy"]}
 {"id":"greeting","input":"Say hello","expected_output":"Hello."}
 {"id":"classification","input":"Classify this request","expected_structured_output":{"category":"billing","urgent":false}}
+{"id":"blocked-escalation","input":"Sensitive operation","expected_error_type":"AgentRuntimeError"}
 ```
 
 Python callers can use the same runner directly:

@@ -521,6 +521,53 @@ def test_cli_evaluate_emits_json_and_returns_failure_status_for_regressions(
     assert [case["passed"] for case in result["results"]] == [True, False, True, False]
 
 
+def test_cli_evaluate_accepts_expected_error_cases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import gabby.cli as cli_module
+
+    dataset = tmp_path / "expected-error.jsonl"
+    dataset.write_text(
+        '{"id":"blocked","input":"sensitive request","expected_error_type":"RuntimeError"}\n',
+        encoding="utf-8",
+    )
+
+    class EvaluationAgent:
+        def __init__(self, _definition: object) -> None:
+            pass
+
+        async def __aenter__(self) -> EvaluationAgent:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def arun(self, _input: str, **_: Any) -> ExecutionResult:
+            raise RuntimeError("expected block")
+
+    monkeypatch.setattr(cli_module, "load_agent", lambda _path: SimpleNamespace(knowledge={}))
+    monkeypatch.setattr(cli_module, "Agent", EvaluationAgent)
+
+    assert (
+        main(
+            [
+                "evaluate",
+                str(tmp_path / "agent.yaml"),
+                "--dataset",
+                str(dataset),
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["score"] == 1.0
+    assert result["execution_error_count"] == 1
+    assert result["execution_error_rate"] == 1.0
+    assert result["unexpected_execution_error_count"] == 0
+
+
 def test_cli_run_passes_input_context_and_reports_trace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

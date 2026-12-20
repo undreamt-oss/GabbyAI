@@ -46,6 +46,7 @@ _CASE_FIELDS = frozenset(
         "memory",
         "metadata",
         "expected_output",
+        "expected_error_type",
         "expected_structured_output",
         "expected_contains",
         "required_tools",
@@ -60,7 +61,7 @@ class EvaluationError(ValueError):
 
 @dataclass(frozen=True)
 class EvaluationCase:
-    """One isolated run request and its deterministic regression expectations."""
+    """One isolated run request and its output, tool, or expected-error contract."""
 
     id: str
     input: str
@@ -72,6 +73,7 @@ class EvaluationCase:
     required_tools: tuple[str, ...] = ()
     forbidden_tools: tuple[str, ...] = ()
     expected_structured_output: Any = field(default=_NO_STRUCTURED_EXPECTATION, repr=False)
+    expected_error_type: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip() or len(self.id) > 256:
@@ -104,6 +106,12 @@ class EvaluationCase:
             object.__setattr__(self, name, snapshot)
         if self.expected_output is not None and not isinstance(self.expected_output, str):
             raise EvaluationError("expected_output must be a string when provided")
+        if self.expected_error_type is not None and (
+            not isinstance(self.expected_error_type, str)
+            or not self.expected_error_type.strip()
+            or len(self.expected_error_type) > 128
+        ):
+            raise EvaluationError("expected_error_type must contain 1 through 128 characters")
         if self.expected_structured_output is not _NO_STRUCTURED_EXPECTATION:
             try:
                 structured_bytes = json.dumps(
@@ -138,6 +146,7 @@ class EvaluationCase:
                 raise EvaluationError(f"{name} must be a tuple of non-empty strings")
         if not (
             self.expected_output is not None
+            or self.expected_error_type is not None
             or self.expected_contains
             or self.expected_structured_output is not _NO_STRUCTURED_EXPECTATION
             or self.required_tools
@@ -146,6 +155,7 @@ class EvaluationCase:
             raise EvaluationError("evaluation case must define at least one expectation")
         expectation_count = (
             int(self.expected_output is not None)
+            + int(self.expected_error_type is not None)
             + int(self.expected_structured_output is not _NO_STRUCTURED_EXPECTATION)
             + len(self.expected_contains)
             + len(self.required_tools)
@@ -155,6 +165,8 @@ class EvaluationCase:
             raise EvaluationError(
                 f"evaluation case exceeds {MAX_EVALUATION_EXPECTATIONS_PER_CASE} expectations"
             )
+        if self.expected_error_type is not None and expectation_count != 1:
+            raise EvaluationError("expected_error_type cannot be combined with other expectations")
         if _case_size(self) > MAX_EVALUATION_CASE_BYTES:
             raise EvaluationError(f"evaluation case exceeds {MAX_EVALUATION_CASE_BYTES} bytes")
 
@@ -169,7 +181,7 @@ class EvaluationCheck:
 
 @dataclass(frozen=True)
 class EvaluationCaseResult:
-    """Bounded metrics and checks for one evaluation case."""
+    """Bounded metrics, expectation checks, and sanitized execution error type."""
 
     case_id: str
     checks: tuple[EvaluationCheck, ...]
@@ -184,10 +196,15 @@ class EvaluationCaseResult:
     generation_latency_ms: float | None = None
     verification_latency_ms: float | None = None
     repair_latency_ms: float | None = None
+    expected_error_type: str | None = None
 
     @property
     def passed(self) -> bool:
-        """Whether the run completed and every configured expectation passed."""
+        """Whether every configured expectation, including an expected error, passed."""
+        if self.expected_error_type is not None:
+            return self.error_type == self.expected_error_type and all(
+                check.passed for check in self.checks
+            )
         return self.error_type is None and all(check.passed for check in self.checks)
 
     def as_dict(self) -> dict[str, Any]:
@@ -203,6 +220,7 @@ class EvaluationCaseResult:
             "tool_call_count": self.tool_call_count,
             "tool_calls_truncated": self.tool_calls_truncated,
             "error_type": self.error_type,
+            "expected_error_type": self.expected_error_type,
             "token_usage": self.token_usage,
             "generation_latency_ms": self.generation_latency_ms,
             "verification_latency_ms": self.verification_latency_ms,
@@ -212,7 +230,7 @@ class EvaluationCaseResult:
 
 @dataclass(frozen=True)
 class EvaluationReport:
-    """Aggregate results for a bounded stateless evaluation suite."""
+    """Aggregate pass, latency, token, and execution-error results for a bounded suite."""
 
     results: tuple[EvaluationCaseResult, ...]
     duration_ms: float
@@ -251,6 +269,21 @@ class EvaluationReport:
     def p95_latency_ms(self) -> float | None:
         """95th percentile run latency, or None when no executions were recorded."""
         return _percentile((result.duration_ms for result in self.results), 0.95)
+
+    @property
+    def execution_error_count(self) -> int:
+        """Number of executions that raised, including errors explicitly expected by a case."""
+        return sum(result.error_type is not None for result in self.results)
+
+    @property
+    def execution_error_rate(self) -> float:
+        """Fraction of runs that raised an exception, whether expected or unexpected."""
+        return self.execution_error_count / len(self.results) if self.results else 0.0
+
+    @property
+    def unexpected_execution_error_count(self) -> int:
+        """Number of raised exceptions that failed their expected-error contract."""
+        return sum(result.error_type is not None and not result.passed for result in self.results)
 
     @property
     def token_usage(self) -> dict[str, int | None]:
@@ -295,6 +328,9 @@ class EvaluationReport:
             "score": self.score,
             "pass_rate": self.score,
             "consistency_rate": self.consistency_rate,
+            "execution_error_count": self.execution_error_count,
+            "execution_error_rate": self.execution_error_rate,
+            "unexpected_execution_error_count": self.unexpected_execution_error_count,
             "repeat_count": self.repeat_count,
             "model_id": self.model_id,
             "configuration_versions": list(self.configuration_versions),
@@ -388,6 +424,7 @@ def load_evaluation_dataset(path: str | Path) -> tuple[EvaluationCase, ...]:
                 memory=value.get("memory", {}),
                 metadata=value.get("metadata", {}),
                 expected_output=value.get("expected_output"),
+                expected_error_type=value.get("expected_error_type"),
                 expected_structured_output=value.get(
                     "expected_structured_output", _NO_STRUCTURED_EXPECTATION
                 ),
@@ -441,6 +478,7 @@ async def evaluate_agent(
             )
         suite_expectations += (
             int(case.expected_output is not None)
+            + int(case.expected_error_type is not None)
             + int(case.expected_structured_output is not _NO_STRUCTURED_EXPECTATION)
             + len(case.expected_contains)
             + len(case.required_tools)
@@ -470,11 +508,19 @@ async def evaluate_agent(
                 results.append(
                     EvaluationCaseResult(
                         case_id=case.id,
-                        checks=(),
+                        checks=(
+                            EvaluationCheck(
+                                "expected_error_type",
+                                type(exc).__name__ == case.expected_error_type,
+                            )
+                            if case.expected_error_type is not None
+                            else EvaluationCheck("execution_completed", False),
+                        ),
                         duration_ms=(time.perf_counter() - case_started) * 1000,
                         trace_id=None,
                         tool_calls=(),
                         error_type=type(exc).__name__,
+                        expected_error_type=case.expected_error_type,
                         repetition=repetition,
                     )
                 )
@@ -489,6 +535,8 @@ async def evaluate_agent(
                 if event.kind == "tool_call" and isinstance(event.details.get("name"), str)
             )
             checks: list[EvaluationCheck] = []
+            if case.expected_error_type is not None:
+                checks.append(EvaluationCheck("expected_error_type", False))
             if case.expected_output is not None:
                 checks.append(
                     EvaluationCheck("exact_output", result.output == case.expected_output)
@@ -531,6 +579,7 @@ async def evaluate_agent(
                         or any(len(name) > MAX_REPORTED_TOOL_NAME_CHARS for name in all_tool_calls)
                     ),
                     repetition=repetition,
+                    expected_error_type=case.expected_error_type,
                     token_usage=_normalized_token_usage(result.trace.metadata.get("usage")),
                     generation_latency_ms=_event_duration(
                         result.trace.events, {"model_response", "model_error"}
@@ -654,6 +703,7 @@ def _case_size(case: EvaluationCase) -> int:
                     "memory": case.memory,
                     "metadata": case.metadata,
                     "expected_output": case.expected_output,
+                    "expected_error_type": case.expected_error_type,
                     **(
                         {"expected_structured_output": case.expected_structured_output}
                         if case.expected_structured_output is not _NO_STRUCTURED_EXPECTATION
