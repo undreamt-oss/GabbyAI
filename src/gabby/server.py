@@ -518,28 +518,37 @@ class ResponseSizeLimitMiddleware:
 class _RunCapacityLease:
     """One execution slot owned by the service instance."""
 
-    def __init__(self, capacity: _RunCapacity) -> None:
+    def __init__(
+        self, capacity: _RunCapacity, parent_lease: _RunCapacityLease | None = None
+    ) -> None:
         self._capacity = capacity
+        self._parent_lease = parent_lease
         self._released = False
 
     def release(self) -> None:
         if not self._released:
             self._released = True
             self._capacity.active -= 1
+            if self._parent_lease is not None:
+                self._parent_lease.release()
 
 
 class _RunCapacity:
-    """Non-blocking per-process admission control, shared by run and stream routes."""
+    """Non-blocking admission control, optionally bounded by a parent capacity."""
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int, *, parent: _RunCapacity | None = None) -> None:
         self.limit = limit
+        self.parent = parent
         self.active = 0
 
     def try_acquire(self) -> _RunCapacityLease | None:
         if self.active >= self.limit:
             return None
+        parent_lease = self.parent.try_acquire() if self.parent is not None else None
+        if self.parent is not None and parent_lease is None:
+            return None
         self.active += 1
-        return _RunCapacityLease(self)
+        return _RunCapacityLease(self, parent_lease)
 
 
 @dataclass(frozen=True, slots=True)

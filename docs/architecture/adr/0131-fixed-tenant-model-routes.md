@@ -23,16 +23,19 @@ process without allowing a request body or model output to define the agent or i
   model after a failure, because a run may have side effects.
 - Require every model variant on one route to share the resolved agent contract except model
   configuration. Require a distinct `Agent` instance for every tenant/route/model binding.
-- Share one process-level execution and request-admission limit across bindings. Keep stream state
-  separate per binding; optional SQLite journal files use stable binding-specific names.
+- Share process-level execution and request-admission limits across bindings. Support an optional
+  lower per-tenant execution and request-admission limit shared across that tenant's bindings. Keep
+  stream state separate per binding; optional SQLite journal files use stable binding-specific
+  names.
 - Extend `GabbyClient` with tenant route and model alias options while preserving its existing
   single-agent constructor and request contract.
 
 ## Consequences
 
-The routing boundary restricts which configured agent/model a verified tenant can call. It does
-not provision tenants or isolate the host's tool handlers, retrievers, credentials, storage,
-tracing, or sandbox engine. Hosts must configure and review those resources per tenant, and use
-separate deployments when process isolation is required. `create_app()` and `gabby serve` continue
-to expose the original single-agent behavior. The optional router extends ADR 0005's deployment
-choice without changing its warning that authentication alone is not data isolation.
+The routing boundary restricts which configured agent/model a verified tenant can call and can
+bound each tenant's share of one process's request and execution capacity. It does not provision
+tenants or isolate the host's tool handlers, retrievers, credentials, storage, tracing, or sandbox
+engine. Hosts must configure and review those resources per tenant, and use separate deployments
+when process isolation or distributed quotas are required. `create_app()` and `gabby serve`
+continue to expose the original single-agent behavior. The optional router extends ADR 0005's
+deployment choice without changing its warning that authentication alone is not data isolation.

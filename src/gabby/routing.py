@@ -190,6 +190,7 @@ def create_multi_tenant_app(
     authenticator_timeout_seconds: float = DEFAULT_AUTHENTICATOR_TIMEOUT_SECONDS,
     max_response_bytes: int = DEFAULT_MAX_HTTP_RESPONSE_BYTES,
     max_concurrent_runs: int = 8,
+    max_concurrent_runs_per_tenant: int | None = None,
     max_resumable_streams_per_model: int | None = None,
     stream_session_ttl_seconds: float = 600.0,
     stream_journal_directory: str | Path | None = None,
@@ -200,6 +201,8 @@ def create_multi_tenant_app(
     ``Principal.tenant_id``. Each model uses the existing bounded single-agent HTTP app.
     ``X-Gabby-Model`` selects an alias when a route has multiple models and no default.
     Optional SQLite journals use a separate stable file per tenant/route/model binding.
+    ``max_concurrent_runs_per_tenant`` applies across all bindings for one tenant while
+    ``max_concurrent_runs`` remains the shared process-wide cap.
     """
     if not isinstance(routes, Sequence) or isinstance(routes, (str, bytes)):
         raise ValueError("routes must be a sequence of TenantRoute entries")
@@ -213,6 +216,16 @@ def create_multi_tenant_app(
         or max_concurrent_runs < 1
     ):
         raise ValueError("max_concurrent_runs must be a positive integer")
+    if max_concurrent_runs_per_tenant is not None and (
+        isinstance(max_concurrent_runs_per_tenant, bool)
+        or not isinstance(max_concurrent_runs_per_tenant, int)
+        or max_concurrent_runs_per_tenant < 1
+        or max_concurrent_runs_per_tenant > max_concurrent_runs
+    ):
+        raise ValueError(
+            "max_concurrent_runs_per_tenant must be a positive integer no greater than "
+            "max_concurrent_runs"
+        )
     if stream_journal_directory is not None and (
         not isinstance(stream_journal_directory, (str, Path))
         or not str(stream_journal_directory).strip()
@@ -223,6 +236,13 @@ def create_multi_tenant_app(
     seen_agents: set[int] = set()
     shared_run_capacity = _RunCapacity(max_concurrent_runs)
     shared_request_capacity = _RunCapacity(max_concurrent_runs)
+    tenant_run_capacities: dict[str, _RunCapacity] = {}
+    tenant_request_capacities: dict[str, _RunCapacity] = {}
+    tenant_run_limit = (
+        max_concurrent_runs
+        if max_concurrent_runs_per_tenant is None
+        else max_concurrent_runs_per_tenant
+    )
     child_apps: list[FastAPI] = []
     bindings: list[tuple[TenantRoute, Mapping[str, FastAPI]]] = []
     for route in routes:
@@ -232,6 +252,13 @@ def create_multi_tenant_app(
         if key in seen_routes:
             raise ValueError("tenant route names must be unique")
         seen_routes.add(key)
+        if route.tenant_id not in tenant_run_capacities:
+            tenant_run_capacities[route.tenant_id] = _RunCapacity(
+                tenant_run_limit, parent=shared_run_capacity
+            )
+            tenant_request_capacities[route.tenant_id] = _RunCapacity(
+                tenant_run_limit, parent=shared_request_capacity
+            )
         children: dict[str, FastAPI] = {}
         for alias, agent in route.models.items():
             if id(agent) in seen_agents:
@@ -258,8 +285,8 @@ def create_multi_tenant_app(
                 run_scopes=route.run_scopes,
                 stream_scopes=route.stream_scopes,
                 request_guard=_reject_invalid_model_selection,
-                shared_run_capacity=shared_run_capacity,
-                shared_resumable_request_capacity=shared_request_capacity,
+                shared_run_capacity=tenant_run_capacities[route.tenant_id],
+                shared_resumable_request_capacity=tenant_request_capacities[route.tenant_id],
             )
             children[alias] = child
             child_apps.append(child)

@@ -32,6 +32,9 @@ These controls reduce risk; they do not make arbitrary model output or extension
    use to loopback; an embedded ASGI deployment that opts out of authentication must enforce its
    own network boundary. The deployment still owns TLS, request-rate limits, ingress controls, and
    distributed capacity management.
+   Multi-tenant apps can add a capacity limit keyed by the requested tenant route before
+   authentication. This limits route load but is not an authorization boundary; unauthenticated
+   callers can still consume process or route admission slots.
 2. **Model to runtime:** model text, tool names, arguments, and claimed verification results are
    untrusted. Gabby validates tool identity, arguments, permissions, policy, budgets, and declared
    output schemas before or after the corresponding operation. Instructions and retrieved text are

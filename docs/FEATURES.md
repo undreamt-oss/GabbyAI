@@ -190,8 +190,9 @@ and [examples](EXAMPLES.md).
 - **Authentication and routing:** a service can use bearer tokens or host-injected authentication;
   the optional auth extra provides JWT/OIDC validation, scope mapping, and route-specific run and
   stream authorization. Per-request token revocation checks and a SQLite token-revocation store are
-  available. Embedded hosts can bind fixed tenant routes to preconstructed agents and model aliases.
-  This router is not a tenant control plane or a host-data isolation mechanism.
+  available. Embedded hosts can bind fixed tenant routes to preconstructed agents and model aliases,
+  with optional per-tenant concurrency caps inside the process-wide cap. This router is not a tenant
+  control plane or a host-data isolation mechanism.
 - **HTTP clients:** `GabbyClient` provides async and sync Python clients. Generated TypeScript/Node,
   Go, and Rust clients support greeting, run, and SSE operations with bearer auth and stream resume.
   The language clients are source archives and repository packages, not separately published

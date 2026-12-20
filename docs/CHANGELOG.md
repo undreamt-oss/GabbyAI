@@ -24,6 +24,7 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   streaming, live model calls, or the container deployment on AWS.
 - Added fixed tenant-bound model routes, model-assisted persona drafts that require approval, and an
   optional greeting returned to the host rather than added to the model prompt.
+- Added an optional per-tenant request and execution capacity limit within the shared process cap.
 - Enabled safer HTTP response defaults and worker-local per-caller rate limiting. Bounded SDK SSE
   parsing and preserved the generated TypeScript lockfile during regeneration.
 - Tightened MCP tool exposure and starter-pack prerequisites; validated all three source packs and
