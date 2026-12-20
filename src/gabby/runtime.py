@@ -2178,9 +2178,11 @@ class Runtime:
                                     error_message="Configured verification did not pass",
                                 )
                 persona_verification: VerificationResult | None = None
-                if tier2_reason is not None and definition.verification.get(
-                    "persona_compliance", False
-                ) and not verification_fallback_applied:
+                if (
+                    tier2_reason is not None
+                    and definition.verification.get("persona_compliance", False)
+                    and not verification_fallback_applied
+                ):
                     persona_started = time.perf_counter()
                     persona_timeout = verification_stage_deadline - persona_started
                     if persona_timeout <= 0:

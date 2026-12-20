@@ -1217,9 +1217,11 @@ def _validate_execution_config(
     mode = verification.get("mode")
     if mode is not None and mode not in ("tier1_only", "cascade", "always_model"):
         raise ConfigError("verification.mode must be 'tier1_only', 'cascade', or 'always_model'")
-    has_tier2_check = mode in ("cascade", "always_model") or verification.get(
-        "enabled", False
-    ) or verification.get("persona_compliance", False)
+    has_tier2_check = (
+        mode in ("cascade", "always_model")
+        or verification.get("enabled", False)
+        or verification.get("persona_compliance", False)
+    )
     if ("failure_mode" in verification or "fallback_response" in verification) and not (
         has_tier2_check
     ):
