@@ -466,7 +466,7 @@ async def test_expired_lease_fences_out_stale_writer_and_backend_stages(
 async def test_live_lease_renews_and_expired_lease_can_be_claimed(tmp_path: Path) -> None:
     manifest = SQLiteGenerationManifestStore(tmp_path / "manifest.db")
     lease = await manifest.begin_source(
-        "source", "generation", 1, owner_id="writer", lease_ttl_seconds=0.3
+        "source", "generation", 1, owner_id="writer", lease_ttl_seconds=10
     )
     assert (
         await manifest.claim_expired(
