@@ -22,7 +22,7 @@ from scripts import check_documentation
 from scripts.check_documentation import architecture_decision_errors, markdown_errors
 
 
-def test_markdown_heading_check_skips_legacy_license_comment_terminator(
+def test_markdown_heading_check_rejects_legacy_license_comment_terminator(
     tmp_path: Path,
 ) -> None:
     document = tmp_path / "example.md"
@@ -30,7 +30,7 @@ def test_markdown_heading_check_skips_legacy_license_comment_terminator(
 
     errors = markdown_errors(document)
 
-    assert not any("must begin with an H1 heading" in error for error in errors)
+    assert any("must begin with an H1 heading" in error for error in errors)
 
 
 def test_repository_homepages_keep_h1_inside_their_layout_wrappers() -> None:

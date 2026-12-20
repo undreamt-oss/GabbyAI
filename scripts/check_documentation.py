@@ -125,18 +125,19 @@ def markdown_errors(path: Path) -> list[str]:
     """Find missing document headings, unbalanced fences, and broken local links."""
     lines = path.read_text(encoding="utf-8").splitlines()
     errors: list[str] = []
+
+    def skip_html_comment(index: int) -> int:
+        if index >= len(lines) or not lines[index].strip().startswith("<!--"):
+            return index
+        for comment_end in range(index + 1, len(lines)):
+            if "-->" in lines[comment_end]:
+                return comment_end + 1
+        return index
+
     heading_start = 0
     while heading_start < len(lines) and not lines[heading_start].strip():
         heading_start += 1
-    if heading_start < len(lines) and lines[heading_start].strip().startswith("<!--"):
-        for index in range(heading_start + 1, len(lines)):
-            if "-->" in lines[index]:
-                heading_start = index + 1
-                break
-    if heading_start < len(lines) and lines[heading_start].strip() == "-->":
-        heading_start += 1
-        while heading_start < len(lines) and not lines[heading_start].strip():
-            heading_start += 1
+    heading_start = skip_html_comment(heading_start)
     vitepress_home = False
     if (
         path == ROOT / "docs" / "index.md"
@@ -165,6 +166,11 @@ def markdown_errors(path: Path) -> list[str]:
                 and re.search(r"(?m)^  text:\s*\S", hero_text)
             )
             heading_start = frontmatter_end + 1
+            while heading_start < len(lines) and not lines[heading_start].strip():
+                heading_start += 1
+            heading_start = skip_html_comment(heading_start)
+            while heading_start < len(lines) and not lines[heading_start].strip():
+                heading_start += 1
     content_lines = [line.strip() for line in lines[heading_start:] if line.strip()]
     first = content_lines[0] if content_lines else ""
     starts_with_h1 = (

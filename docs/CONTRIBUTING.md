@@ -1,3 +1,16 @@
+<!--
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+     https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+Copyright 2026-present Gabby Contributors.
 -->
 
 # Contributing to Gabby
@@ -44,6 +57,20 @@ container-engine evidence is currently limited to Linux Docker and Podman. See t
 To install the shared local hooks, install `pre-commit` in your
 developer environment and run `pre-commit install`; run `pre-commit run --all-files` before opening
 a pull request.
+
+## License headers
+
+Every maintained source file, test, and Markdown document must include the Apache-2.0 notice and
+Gabby contributor copyright at the top of the file. Use the comment syntax native to the file:
+`#` for Python, YAML, TOML, shell, and configuration files; `//` for Go, Rust, JavaScript, and
+TypeScript; `--` for SQL; `/* ... */` for CSS; and `<!-- ... -->` for Markdown. For Markdown with
+YAML front matter, place the HTML comment immediately after the closing front-matter delimiter so
+the documentation generator can still parse the metadata.
+
+The checker does not require headers in JSON/JSONL or lockfiles, which do not support portable
+comments; binary and generated build artifacts; the empty `src/gabby/py.typed` marker; the
+`LICENSE` text itself; or file formats without portable comments. The checker evaluates only files
+tracked by Git. Run `uv run --no-sync python scripts/check_license_headers.py` to verify the policy.
 
 Run the repository quality gates before submitting changes:
 
