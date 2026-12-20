@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -179,6 +180,10 @@ class EvaluationCaseResult:
     tool_calls_truncated: bool = False
     error_type: str | None = None
     repetition: int = 1
+    token_usage: dict[str, int] | None = None
+    generation_latency_ms: float | None = None
+    verification_latency_ms: float | None = None
+    repair_latency_ms: float | None = None
 
     @property
     def passed(self) -> bool:
@@ -198,6 +203,10 @@ class EvaluationCaseResult:
             "tool_call_count": self.tool_call_count,
             "tool_calls_truncated": self.tool_calls_truncated,
             "error_type": self.error_type,
+            "token_usage": self.token_usage,
+            "generation_latency_ms": self.generation_latency_ms,
+            "verification_latency_ms": self.verification_latency_ms,
+            "repair_latency_ms": self.repair_latency_ms,
         }
 
 
@@ -243,6 +252,40 @@ class EvaluationReport:
         """95th percentile run latency, or None when no executions were recorded."""
         return _percentile((result.duration_ms for result in self.results), 0.95)
 
+    @property
+    def token_usage(self) -> dict[str, int | None]:
+        """Sum normalized provider token counts, preserving unavailable measurements as None."""
+        reported = [result.token_usage for result in self.results if result.token_usage is not None]
+        return {
+            "input_tokens": _sum_usage(reported, "input_tokens"),
+            "output_tokens": _sum_usage(reported, "output_tokens"),
+            "total_tokens": _sum_usage(reported, "total_tokens"),
+            "reported_runs": len(reported),
+            "unreported_runs": len(self.results) - len(reported),
+        }
+
+    @property
+    def stage_latency_ms(self) -> dict[str, dict[str, float | int | None]]:
+        """Report observed p50/p95 latency for generation, verification, and repair."""
+        metrics: dict[str, dict[str, float | int | None]] = {}
+        for stage, attribute in (
+            ("generation", "generation_latency_ms"),
+            ("verification", "verification_latency_ms"),
+            ("repair", "repair_latency_ms"),
+        ):
+            observed = [
+                value
+                for result in self.results
+                if (value := getattr(result, attribute)) is not None
+            ]
+            metrics[stage] = {
+                "p50_ms": _percentile(observed, 0.50),
+                "p95_ms": _percentile(observed, 0.95),
+                "total_ms": sum(observed) if observed else None,
+                "reported_runs": len(observed),
+            }
+        return metrics
+
     def as_dict(self) -> dict[str, Any]:
         """Return aggregate metrics and per-case checks as JSON-ready data."""
         return {
@@ -257,6 +300,8 @@ class EvaluationReport:
             "configuration_versions": list(self.configuration_versions),
             "p50_latency_ms": self.p50_latency_ms,
             "p95_latency_ms": self.p95_latency_ms,
+            "token_usage": self.token_usage,
+            "stage_latency_ms": self.stage_latency_ms,
             "duration_ms": self.duration_ms,
             "results": [result.as_dict() for result in self.results],
         }
@@ -486,6 +531,23 @@ async def evaluate_agent(
                         or any(len(name) > MAX_REPORTED_TOOL_NAME_CHARS for name in all_tool_calls)
                     ),
                     repetition=repetition,
+                    token_usage=_normalized_token_usage(result.trace.metadata.get("usage")),
+                    generation_latency_ms=_event_duration(
+                        result.trace.events, {"model_response", "model_error"}
+                    ),
+                    verification_latency_ms=_event_duration(
+                        result.trace.events,
+                        {
+                            "sensitive_data_verification",
+                            "persona_constraints",
+                            "output_validation",
+                            "verification",
+                            "persona_verification",
+                        },
+                    ),
+                    repair_latency_ms=_event_duration(
+                        result.trace.events, {"persona_repair_completed"}
+                    ),
                 )
             )
     configured_model = agent.definition.model.get("model") if isinstance(agent, Agent) else None
@@ -508,6 +570,53 @@ def _percentile(values: Iterable[float], percentile: float) -> float | None:
     upper = min(len(ordered) - 1, lower + 1)
     fraction = position - lower
     return ordered[lower] + fraction * (ordered[upper] - ordered[lower])
+
+
+def _normalized_token_usage(value: Any) -> dict[str, int] | None:
+    """Normalize common provider token-count aliases without reporting arbitrary usage fields."""
+    if not isinstance(value, Mapping):
+        return None
+    aliases = {
+        "input_tokens": ("input_tokens", "prompt_tokens", "promptTokenCount"),
+        "output_tokens": ("output_tokens", "completion_tokens", "candidatesTokenCount"),
+        "total_tokens": ("total_tokens", "totalTokenCount"),
+    }
+    normalized: dict[str, int] = {}
+    for name, keys in aliases.items():
+        for key in keys:
+            count = value.get(key)
+            if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+                normalized[name] = count
+                break
+    if (
+        "total_tokens" not in normalized
+        and {
+            "input_tokens",
+            "output_tokens",
+        }
+        <= normalized.keys()
+    ):
+        normalized["total_tokens"] = normalized["input_tokens"] + normalized["output_tokens"]
+    return normalized or None
+
+
+def _sum_usage(values: Sequence[dict[str, int]], key: str) -> int | None:
+    counts = [value[key] for value in values if key in value]
+    return sum(counts) if counts else None
+
+
+def _event_duration(events: Sequence[Any], kinds: set[str]) -> float | None:
+    """Sum typed stage durations only when the trace contains that measurement."""
+    durations = [
+        event.duration_ms
+        for event in events
+        if event.kind in kinds
+        and isinstance(event.duration_ms, (int, float))
+        and not isinstance(event.duration_ms, bool)
+        and math.isfinite(event.duration_ms)
+        and event.duration_ms >= 0
+    ]
+    return sum(durations) if durations else None
 
 
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:

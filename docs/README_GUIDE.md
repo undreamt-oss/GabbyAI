@@ -1323,7 +1323,11 @@ shared contracts without selecting agents, routing tasks, or storing private age
 agent. Each case is a fresh stateless request with its own `context` and `memory`. Use `--repeat N`
 to run the full dataset up to 100 times per case; it defaults to one. The report includes the
 execution pass rate, the share of cases that passed every repetition, and p50/p95 run latency. It
-also records the model identifier and configuration snapshot hashes when the runtime supplies them.
+also records normalized input, output, and total token counts, plus p50/p95 and total measured
+generation, verification, and repair latency. Stage latency sums the corresponding trace events per
+run; token counts normalize common provider aliases. Reports include how many runs supplied each
+measurement and use `null` when a value was unavailable. The report also records the model
+identifier and configuration snapshot hashes when the runtime supplies them.
 The evaluator caps one invocation at 10,000 total case runs.
 Repeated runs measure observed model consistency and do not guarantee identical model outputs.
 Capture a report from a previous run and pass it with `--baseline` to compare pass rates. The

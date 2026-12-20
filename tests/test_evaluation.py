@@ -172,6 +172,79 @@ async def test_evaluation_repeats_cases_and_reports_consistency_and_latency() ->
 
 
 @pytest.mark.asyncio
+async def test_evaluation_reports_token_usage_and_stage_latency_from_trace() -> None:
+    class TraceMetricsAgent(FakeAgent):
+        async def arun(
+            self,
+            input: str,
+            *,
+            context: dict[str, Any] | None = None,
+            memory: dict[str, Any] | None = None,
+            metadata: dict[str, Any] | None = None,
+        ) -> ExecutionResult:
+            self.requests.append((input, context or {}, memory or {}, metadata or {}))
+            trace = ExecutionTrace()
+            trace.metadata["usage"] = {
+                "prompt_tokens": 11,
+                "completion_tokens": 7,
+                "provider_detail": 1000,
+            }
+            trace.add("model_response", duration_ms=12.0)
+            trace.add("persona_constraints", duration_ms=1.5)
+            trace.add("verification", duration_ms=4.0)
+            trace.add("persona_repair_completed", duration_ms=3.0)
+            return ExecutionResult("done", trace)
+
+    report = await evaluate_agent(
+        TraceMetricsAgent(["unused"]),
+        [EvaluationCase(id="metrics", input="task", expected_output="done")],
+    )
+
+    result = report.results[0].as_dict()
+    assert result["token_usage"] == {
+        "input_tokens": 11,
+        "output_tokens": 7,
+        "total_tokens": 18,
+    }
+    assert result["generation_latency_ms"] == 12.0
+    assert result["verification_latency_ms"] == 5.5
+    assert result["repair_latency_ms"] == 3.0
+    metrics = report.as_dict()
+    assert metrics["token_usage"] == {
+        "input_tokens": 11,
+        "output_tokens": 7,
+        "total_tokens": 18,
+        "reported_runs": 1,
+        "unreported_runs": 0,
+    }
+    assert metrics["stage_latency_ms"]["verification"] == {
+        "p50_ms": 5.5,
+        "p95_ms": 5.5,
+        "total_ms": 5.5,
+        "reported_runs": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_evaluation_marks_unavailable_token_and_stage_metrics_as_none() -> None:
+    report = await evaluate_agent(
+        FakeAgent(["done"]),
+        [EvaluationCase(id="unreported", input="task", expected_output="done")],
+    )
+
+    metrics = report.as_dict()
+    assert metrics["token_usage"] == {
+        "input_tokens": None,
+        "output_tokens": None,
+        "total_tokens": None,
+        "reported_runs": 0,
+        "unreported_runs": 1,
+    }
+    assert metrics["stage_latency_ms"]["generation"]["p50_ms"] is None
+    assert metrics["stage_latency_ms"]["generation"]["reported_runs"] == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("repeat", [0, 101, True, 1.5])
 async def test_evaluation_rejects_invalid_repeat_count(repeat: Any) -> None:
     with pytest.raises(EvaluationError, match="repeat"):
