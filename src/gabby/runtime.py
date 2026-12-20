@@ -1965,6 +1965,117 @@ class Runtime:
                         passed=True,
                         duration_ms=(time.perf_counter() - output_validation_started) * 1000,
                     )
+                verification_failure_action = "none"
+                verification_fallback_applied = False
+
+                async def resolve_verification_failure(
+                    *, reason: str, operational_failure: bool, error_message: str
+                ) -> None:
+                    """Apply the configured Tier 2 failure policy and validate static fallback."""
+                    nonlocal output, structured_output, persona_constraints
+                    nonlocal verification_failure_action, verification_fallback_applied
+
+                    failure_mode = definition.verification.get("failure_mode", "fail_closed")
+                    fallback_response = definition.verification.get("fallback_response")
+                    if not operational_failure:
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_rejected",
+                            reason=reason,
+                        )
+                    if operational_failure and failure_mode == "fail_open":
+                        verification_failure_action = "fail_open"
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_fallback",
+                            action="fail_open",
+                            reason=reason,
+                        )
+                        return
+                    if not isinstance(fallback_response, str):
+                        verification_failure_action = "fail_closed"
+                        if operational_failure:
+                            await self._record_trace(
+                                trace,
+                                deadline=deadline,
+                                kind="verification_failed",
+                                action="fail_closed",
+                                reason=reason,
+                            )
+                        raise AgentRuntimeError(error_message) from None
+
+                    fallback_structured_output: Any = None
+                    if self._active_output_validators:
+                        try:
+                            fallback_structured_output = _parse_structured_output(
+                                fallback_response, self._active_output_validators
+                            )
+                        except Exception:
+                            await self._record_trace(
+                                trace,
+                                deadline=deadline,
+                                kind="verification_fallback_rejected",
+                                check="output_schema",
+                                reason=reason,
+                            )
+                            raise AgentRuntimeError(
+                                "Configured verification fallback did not satisfy output_schema"
+                            ) from None
+
+                    fallback_sensitive_data = validate_sensitive_data(
+                        output=fallback_response,
+                        detect_pii=True,
+                        detect_secrets=True,
+                    )
+                    if not fallback_sensitive_data.passed:
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_fallback_rejected",
+                            check="sensitive_data",
+                            result=fallback_sensitive_data.as_dict(),
+                            reason=reason,
+                        )
+                        raise AgentRuntimeError(
+                            "Configured verification fallback contained sensitive data"
+                        ) from None
+
+                    fallback_persona_constraints: VerificationResult | None = None
+                    if self._persona_constraints_enabled():
+                        fallback_persona_constraints = validate_persona_constraints(
+                            output=fallback_response,
+                            persona=definition.persona,
+                        )
+                        if not fallback_persona_constraints.passed:
+                            await self._record_trace(
+                                trace,
+                                deadline=deadline,
+                                kind="verification_fallback_rejected",
+                                check="persona_constraints",
+                                result=fallback_persona_constraints.as_dict(),
+                                reason=reason,
+                            )
+                            raise AgentRuntimeError(
+                                "Configured fallback did not satisfy persona constraints"
+                            ) from None
+
+                    output = fallback_response
+                    structured_output = fallback_structured_output
+                    if fallback_persona_constraints is not None:
+                        persona_constraints = fallback_persona_constraints
+                    verification_failure_action = "fallback_response"
+                    verification_fallback_applied = True
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="verification_fallback",
+                        action="configured_response",
+                        reason=reason,
+                        response_chars=len(fallback_response),
+                    )
+
                 verification: VerificationResult | None = None
                 verification_stage_deadline = deadline
                 verification_timeout_configured = policies.get("verification_timeout_seconds")
@@ -1998,6 +2109,7 @@ class Runtime:
                         selected_by=tier2_reason,
                         timeout_seconds=verification_timeout,
                     )
+                    verification_operation_failed = False
                     try:
                         verify = self.verifier.verify
                         verification = await _invoke_with_timeout(
@@ -2006,7 +2118,8 @@ class Runtime:
                             {"request": request, "output": output, "trace": trace},
                             timeout=verification_timeout,
                         )
-                    except TimeoutError as exc:
+                    except TimeoutError:
+                        verification_operation_failed = True
                         verification_event.details["result"] = "timeout"
                         verification_event.duration_ms = (
                             time.perf_counter() - verification_started
@@ -2017,33 +2130,57 @@ class Runtime:
                             if verification_stage_limited
                             else "Verification exceeded the run deadline"
                         )
-                        raise AgentRuntimeError(message) from exc
+                        await resolve_verification_failure(
+                            reason="timeout",
+                            operational_failure=True,
+                            error_message=message,
+                        )
                     except Exception as exc:
+                        verification_operation_failed = True
                         verification_event.details["result"] = "error"
                         verification_event.details["error_type"] = type(exc).__name__
                         verification_event.duration_ms = (
                             time.perf_counter() - verification_started
                         ) * 1000
                         await self._export_trace_event(trace, verification_event, deadline=deadline)
-                        raise AgentRuntimeError("Configured verifier failed") from exc
-                    if not isinstance(verification, VerificationResult):
-                        verification_event.details["result"] = "invalid_result"
-                        verification_event.duration_ms = (
-                            time.perf_counter() - verification_started
-                        ) * 1000
-                        await self._export_trace_event(trace, verification_event, deadline=deadline)
-                        raise AgentRuntimeError("Configured verifier returned an invalid result")
-                    verification_event.details["result"] = verification.as_dict()
-                    verification_event.duration_ms = (
-                        time.perf_counter() - verification_started
-                    ) * 1000
-                    await self._export_trace_event(trace, verification_event, deadline=deadline)
-                    if not verification.passed:
-                        raise AgentRuntimeError("Configured verification did not pass")
+                        await resolve_verification_failure(
+                            reason="error",
+                            operational_failure=True,
+                            error_message="Configured verifier failed",
+                        )
+                    if not verification_operation_failed:
+                        if not isinstance(verification, VerificationResult):
+                            verification_event.details["result"] = "invalid_result"
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            verification = None
+                            await resolve_verification_failure(
+                                reason="invalid_result",
+                                operational_failure=True,
+                                error_message="Configured verifier returned an invalid result",
+                            )
+                        else:
+                            verification_event.details["result"] = verification.as_dict()
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            if not verification.passed:
+                                await resolve_verification_failure(
+                                    reason="verifier_rejected",
+                                    operational_failure=False,
+                                    error_message="Configured verification did not pass",
+                                )
                 persona_verification: VerificationResult | None = None
                 if tier2_reason is not None and definition.verification.get(
                     "persona_compliance", False
-                ):
+                ) and not verification_fallback_applied:
                     persona_started = time.perf_counter()
                     persona_timeout = verification_stage_deadline - persona_started
                     if persona_timeout <= 0:
@@ -2058,6 +2195,7 @@ class Runtime:
                         result="started",
                         timeout_seconds=persona_timeout,
                     )
+                    persona_operation_failed = False
                     persona_verifier = self.persona_verifier
                     if persona_verifier is None:
                         raise AgentRuntimeError(
@@ -2076,7 +2214,8 @@ class Runtime:
                             },
                             timeout=persona_timeout,
                         )
-                    except TimeoutError as exc:
+                    except TimeoutError:
+                        persona_operation_failed = True
                         persona_event.details.update(result="timeout")
                         persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
                         await self._export_trace_event(trace, persona_event, deadline=deadline)
@@ -2085,24 +2224,48 @@ class Runtime:
                             if verification_stage_limited
                             else "Verification exceeded the run deadline"
                         )
-                        raise AgentRuntimeError(message) from exc
+                        await resolve_verification_failure(
+                            reason="timeout",
+                            operational_failure=True,
+                            error_message=message,
+                        )
                     except Exception as exc:
+                        persona_operation_failed = True
                         persona_event.details.update(result="error", error_type=type(exc).__name__)
                         persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
                         await self._export_trace_event(trace, persona_event, deadline=deadline)
-                        raise AgentRuntimeError("Persona compliance verification failed") from exc
-                    if not isinstance(persona_verification, VerificationResult):
-                        persona_event.details["result"] = "invalid_result"
-                        persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
-                        await self._export_trace_event(trace, persona_event, deadline=deadline)
-                        raise AgentRuntimeError("Persona verifier returned an invalid result")
-                    persona_event.details["result"] = persona_verification.as_dict()
-                    persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
-                    await self._export_trace_event(trace, persona_event, deadline=deadline)
-                    if not persona_verification.passed:
-                        raise AgentRuntimeError(
-                            "Configured persona compliance verification did not pass"
+                        await resolve_verification_failure(
+                            reason="persona_verifier_error",
+                            operational_failure=True,
+                            error_message="Persona compliance verification failed",
                         )
+                    if not persona_operation_failed:
+                        if not isinstance(persona_verification, VerificationResult):
+                            persona_event.details["result"] = "invalid_result"
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            persona_verification = None
+                            await resolve_verification_failure(
+                                reason="persona_invalid_result",
+                                operational_failure=True,
+                                error_message="Persona verifier returned an invalid result",
+                            )
+                        else:
+                            persona_event.details["result"] = persona_verification.as_dict()
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            if not persona_verification.passed:
+                                await resolve_verification_failure(
+                                    reason="persona_verifier_rejected",
+                                    operational_failure=False,
+                                    error_message=(
+                                        "Configured persona compliance verification did not pass"
+                                    ),
+                                )
                 if (
                     self._active_output_validators
                     or self._tier2_verification_configured()
@@ -2144,6 +2307,8 @@ class Runtime:
                         persona_verification.as_dict() if persona_verification is not None else None
                     ),
                 }
+                if verification_failure_action != "none":
+                    result_metadata["verification_failure_action"] = verification_failure_action
                 if self._active_output_validators:
                     result_metadata["structured_output"] = structured_output
                 result = ExecutionResult(

@@ -106,6 +106,14 @@ class RejectingVerifier(PassingVerifier):
         return VerificationResult(passed=False, method="fixture")
 
 
+class FailingVerifier(PassingVerifier):
+    """Verifier that raises an operational error after recording the call."""
+
+    async def verify(self, *, request: RunRequest, output: str, trace: Any) -> VerificationResult:
+        self.calls.append((request.input, output))
+        raise RuntimeError("private verifier detail")
+
+
 class DelayedVerifier(PassingVerifier):
     """Verifier that deliberately exceeds a configured stage deadline."""
 
@@ -271,6 +279,97 @@ async def test_always_model_runs_configured_verifier_and_records_selection() -> 
     event = next(event for event in result.trace.events if event.kind == "verification")
     assert event.details["mode"] == "always_model"
     assert event.details["selected_by"] == "always_model"
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_verifier_failure_can_fail_open_and_records_fallback_action() -> None:
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Candidate response")]),
+        verifier=FailingVerifier(),
+        verification={"mode": "always_model", "failure_mode": "fail_open"},
+    )
+
+    result = await agent.arun("Answer")
+
+    assert result.output == "Candidate response"
+    assert result.metadata["verification_failure_action"] == "fail_open"
+    fallback = next(event for event in result.trace.events if event.kind == "verification_fallback")
+    assert fallback.details == {"action": "fail_open", "reason": "error"}
+    assert "private verifier detail" not in str(result.trace.as_dict())
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_verifier_failure_defaults_to_fail_closed() -> None:
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Candidate response")]),
+        verifier=FailingVerifier(),
+        verification={"mode": "always_model"},
+    )
+
+    with pytest.raises(AgentRuntimeError, match="Configured verifier failed"):
+        await agent.arun("Answer")
+
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_verifier_failure_uses_validated_configured_fallback() -> None:
+    agent = make_agent(
+        FakeModel([ModelResponse(content='{"status":"candidate"}')]),
+        verifier=FailingVerifier(),
+        verification={
+            "mode": "always_model",
+            "fallback_response": '{"status":"unavailable"}',
+        },
+        output_schema={
+            "type": "object",
+            "properties": {"status": {"type": "string"}},
+            "required": ["status"],
+            "additionalProperties": False,
+        },
+    )
+
+    result = await agent.arun("Answer")
+
+    assert result.output == '{"status":"unavailable"}'
+    assert result.metadata["structured_output"] == {"status": "unavailable"}
+    assert result.metadata["verification_failure_action"] == "fallback_response"
+    fallback = next(event for event in result.trace.events if event.kind == "verification_fallback")
+    assert fallback.details["action"] == "configured_response"
+    assert "response_chars" in fallback.details
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_configured_fallback_rejects_common_secret_patterns() -> None:
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Candidate response")]),
+        verifier=FailingVerifier(),
+        verification={
+            "mode": "always_model",
+            "fallback_response": "Use token sk-abcdefghijklmnopqrstuvwxyz123456",
+        },
+    )
+
+    with pytest.raises(AgentRuntimeError, match="fallback contained sensitive data"):
+        await agent.arun("Answer")
+
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_fail_open_does_not_allow_verifier_rejection() -> None:
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Rejected response")]),
+        verifier=RejectingVerifier(),
+        verification={"mode": "always_model", "failure_mode": "fail_open"},
+    )
+
+    with pytest.raises(AgentRuntimeError, match="verification did not pass"):
+        await agent.arun("Answer")
+
     await agent.aclose()
 
 
