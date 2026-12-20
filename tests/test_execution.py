@@ -35,6 +35,7 @@ from gabby import (
     ExecutionStepConflict,
     ExecutionVersionConflict,
     SQLiteCheckpointStore,
+    trace_scope,
 )
 
 
@@ -342,6 +343,175 @@ async def test_pause_rejection_is_terminal_and_stale_versions_fail(tmp_path: Pat
             expected_version=rejected.version,
             config_version="agent:1",
         )
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_lifecycle_events_share_host_trace_scope_without_payloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RecordingTracer:
+        def __init__(self) -> None:
+            self.events: list[tuple[str, str, Any]] = []
+
+        async def on_event(self, *, trace_id: str, agent_name: str, event: Any) -> None:
+            self.events.append((trace_id, agent_name, event))
+
+    class MemoryStore:
+        def __init__(self) -> None:
+            self.records: dict[str, ExecutionRecord] = {}
+
+        async def create(self, record: ExecutionRecord) -> ExecutionRecord:
+            self.records[record.execution_id] = record
+            return record
+
+        async def get(self, execution_id: str) -> ExecutionRecord | None:
+            return self.records.get(execution_id)
+
+        async def update(
+            self, record: ExecutionRecord, *, expected_version: int
+        ) -> ExecutionRecord:
+            assert self.records[record.execution_id].version == expected_version
+            self.records[record.execution_id] = record
+            return record
+
+    tracer = RecordingTracer()
+    manager = ExecutionManager(MemoryStore(), tracer=tracer)
+
+    with trace_scope("host-workflow-43", agent_name="support-host"):
+        created = await manager.create(
+            execution_id="private-execution-id",
+            config_version="support-agent:12",
+            task_ref="private-task-ref",
+            task_label="private task label",
+        )
+        updated = await manager.update_progress(
+            created.execution_id,
+            expected_version=created.version,
+            progress="private progress text",
+        )
+        paused = await manager.pause(
+            created.execution_id,
+            expected_version=updated.version,
+            reason="approval",
+            reference="private-approval-ref",
+        )
+        resolved = await manager.resolve_pause(
+            created.execution_id,
+            expected_version=paused.version,
+            decision="approved",
+        )
+        resumed = await manager.resume(
+            created.execution_id,
+            expected_version=resolved.version,
+            config_version="support-agent:12",
+        )
+        claimed = await manager.claim_step(
+            created.execution_id,
+            expected_version=resumed.version,
+            step_id="private-step-id",
+            idempotency_key="private-idempotency-key",
+        )
+        completed = await manager.complete_step(
+            created.execution_id,
+            expected_version=claimed.version,
+            step_id="private-step-id",
+            result={"secret": "private result payload"},
+            result_ref="private-result-reference",
+        )
+        finished = await manager.finish(
+            created.execution_id,
+            expected_version=completed.version,
+            status="completed",
+        )
+
+        second = await manager.create(config_version="support-agent:12")
+        second_claimed = await manager.claim_step(
+            second.execution_id,
+            expected_version=second.version,
+            step_id="uncertain-step",
+            idempotency_key="uncertain-key",
+        )
+        failed = await manager.fail_step(
+            second.execution_id,
+            expected_version=second_claimed.version,
+            step_id="uncertain-step",
+            error_code="private-error-code",
+        )
+        reconciled = await manager.reconcile_step(
+            second.execution_id,
+            expected_version=failed.version,
+            step_id="uncertain-step",
+            completed=True,
+            result={"private": "reconciled payload"},
+        )
+        await manager.finish(
+            second.execution_id,
+            expected_version=reconciled.version,
+            status="completed",
+        )
+
+    assert [event.kind for _, _, event in tracer.events] == [
+        "execution_started",
+        "execution_progress_updated",
+        "execution_paused",
+        "execution_pause_resolved",
+        "execution_resumed",
+        "execution_step_claimed",
+        "execution_step_completed",
+        "execution_finished",
+        "execution_started",
+        "execution_step_claimed",
+        "execution_step_failed",
+        "execution_step_reconciled",
+        "execution_finished",
+    ]
+    assert {trace_id for trace_id, _, _ in tracer.events} == {"host-workflow-43"}
+    assert {agent_name for _, agent_name, _ in tracer.events} == {"support-host"}
+    exported = str([event.details for _, _, event in tracer.events])
+    for private_value in (
+        "private-execution-id",
+        "private-task-ref",
+        "private task label",
+        "private progress text",
+        "private-approval-ref",
+        "private-step-id",
+        "private-idempotency-key",
+        "private result payload",
+        "private-result-reference",
+        "private-error-code",
+        "reconciled payload",
+    ):
+        assert private_value not in exported
+    assert finished.status == "completed"
+
+    class BrokenTracer:
+        async def on_event(self, **_: Any) -> None:
+            raise OSError("private telemetry endpoint detail")
+
+    fail_open_manager = ExecutionManager(MemoryStore(), tracer=BrokenTracer())
+    with trace_scope("host-workflow-45"):
+        persisted = await fail_open_manager.create(config_version="support-agent:12")
+    assert await fail_open_manager.get(persisted.execution_id) == persisted
+
+    class CancelledTracer:
+        async def on_event(self, **_: Any) -> None:
+            raise asyncio.CancelledError
+
+    cancelled_export_manager = ExecutionManager(MemoryStore(), tracer=CancelledTracer())
+    with trace_scope("host-workflow-46"):
+        persisted = await cancelled_export_manager.create(config_version="support-agent:12")
+    assert await cancelled_export_manager.get(persisted.execution_id) == persisted
+
+    monkeypatch.setattr("gabby.tracing._TRACE_EXPORT_TIMEOUT_SECONDS", 0.001)
+
+    class SlowTracer:
+        async def on_event(self, **_: Any) -> None:
+            await asyncio.sleep(1)
+
+    timed_out_manager = ExecutionManager(MemoryStore(), tracer=SlowTracer())
+    with trace_scope("host-workflow-47"):
+        persisted = await timed_out_manager.create(config_version="support-agent:12")
+    assert await timed_out_manager.get(persisted.execution_id) == persisted
 
 
 def test_execution_record_bounds_state_and_rejects_duplicate_step_ids() -> None:

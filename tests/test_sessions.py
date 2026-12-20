@@ -31,6 +31,7 @@ from gabby import (
     SessionTurn,
     SessionVersionConflict,
     SQLiteSessionStore,
+    trace_scope,
 )
 
 
@@ -165,6 +166,63 @@ async def test_session_create_and_delete_enforce_lifecycle_versions(tmp_path: An
     assert await manager.get(created.session_id) is None
     with pytest.raises(SessionNotFoundError):
         await manager.delete(created.session_id, expected_version=created.version)
+
+
+@pytest.mark.asyncio
+async def test_session_lifecycle_events_use_trace_scope_without_session_content() -> None:
+    class RecordingTracer:
+        def __init__(self) -> None:
+            self.events: list[tuple[str, str, Any]] = []
+
+        async def on_event(self, *, trace_id: str, agent_name: str, event: Any) -> None:
+            self.events.append((trace_id, agent_name, event))
+
+    class MemoryStore:
+        def __init__(self) -> None:
+            self.records: dict[str, SessionRecord] = {}
+
+        async def create(self, record: SessionRecord) -> SessionRecord:
+            self.records[record.session_id] = record
+            return record
+
+        async def get(self, session_id: str) -> SessionRecord | None:
+            return self.records.get(session_id)
+
+        async def update(self, record: SessionRecord, *, expected_version: int) -> SessionRecord:
+            assert self.records[record.session_id].version == expected_version
+            self.records[record.session_id] = record
+            return record
+
+        async def delete(self, session_id: str, *, expected_version: int) -> None:
+            assert self.records[session_id].version == expected_version
+            del self.records[session_id]
+
+    tracer = RecordingTracer()
+    manager = SessionManager(MemoryStore(), tracer=tracer)
+
+    with trace_scope("host-workflow-42", agent_name="support-host"):
+        created = await manager.create(
+            session_id="private-session-id",
+            metadata={"contact": "private@example.test"},
+        )
+        updated = await manager.append_turn(
+            created.session_id,
+            (SessionMessage(role="user", content="private message body"),),
+            expected_version=created.version,
+        )
+        await manager.delete(created.session_id, expected_version=updated.version)
+
+    assert [event.kind for _, _, event in tracer.events] == [
+        "session_created",
+        "session_updated",
+        "session_deleted",
+    ]
+    assert {trace_id for trace_id, _, _ in tracer.events} == {"host-workflow-42"}
+    assert {agent_name for _, agent_name, _ in tracer.events} == {"support-host"}
+    exported = str([event.details for _, _, event in tracer.events])
+    assert "private-session-id" not in exported
+    assert "private@example.test" not in exported
+    assert "private message body" not in exported
 
 
 @pytest.mark.parametrize(

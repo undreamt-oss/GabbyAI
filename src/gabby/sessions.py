@@ -33,6 +33,8 @@ from pydantic import (
     model_validator,
 )
 
+from .tracing import Tracer, _emit_lifecycle_event
+
 MAX_SESSION_TURNS = 1_000
 MAX_SESSION_TURN_MESSAGES = 100
 MAX_SESSION_UPDATE_TURNS = 100
@@ -164,13 +166,16 @@ class SessionStore(Protocol):
 class SessionManager:
     """Optional session lifecycle and deterministic bounded history windowing."""
 
-    def __init__(self, store: SessionStore, *, max_turns: int = 100) -> None:
+    def __init__(
+        self, store: SessionStore, *, max_turns: int = 100, tracer: Tracer | None = None
+    ) -> None:
         if not isinstance(max_turns, int) or isinstance(max_turns, bool):
             raise ValueError("max_turns must be an integer")
         if not 1 <= max_turns <= MAX_SESSION_TURNS:
             raise ValueError(f"max_turns must be from 1 through {MAX_SESSION_TURNS}")
         self.store = store
         self.max_turns = max_turns
+        self.tracer = tracer
 
     async def create(
         self,
@@ -201,7 +206,13 @@ class SessionManager:
             pinned_persona_ref=pinned_persona_ref,
             pinned_context_refs=tuple(pinned_context_refs),
         )
-        return await self.store.create(record)
+        created = await self.store.create(record)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="session_created",
+            details={"version": created.version, "turn_count": len(created.turns)},
+        )
+        return created
 
     async def get(self, session_id: str) -> SessionRecord | None:
         """Get a session snapshot without implying any user identity or authorization."""
@@ -269,7 +280,13 @@ class SessionManager:
             ),
         }
         updated = SessionRecord.model_validate(changes)
-        return await self.store.update(updated, expected_version=expected_version)
+        saved = await self.store.update(updated, expected_version=expected_version)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="session_updated",
+            details={"version": saved.version, "turn_count": len(saved.turns)},
+        )
+        return saved
 
     async def append_turns(
         self,
@@ -310,6 +327,11 @@ class SessionManager:
             raise ValueError("expected_version must be a positive integer")
         _validate_session_id(session_id)
         await self.store.delete(session_id, expected_version=expected_version)
+        await _emit_lifecycle_event(
+            self.tracer,
+            kind="session_deleted",
+            details={"version": expected_version},
+        )
 
 
 def _validate_session_id(session_id: str) -> None:
