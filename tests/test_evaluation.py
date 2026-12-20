@@ -30,6 +30,8 @@ from gabby import (
     EvaluationCheck,
     EvaluationError,
     EvaluationReport,
+    ExecutionManager,
+    ExecutionRecord,
     ExecutionResult,
     ExecutionTrace,
     ModelResponse,
@@ -482,6 +484,139 @@ async def test_evaluation_reports_observed_recovery_success_rate() -> None:
         "unobserved_runs": 2,
         "success_rate": 0.5,
     }
+
+
+@pytest.mark.asyncio
+async def test_evaluation_correlates_checkpoint_events_with_host_recovery_outcomes() -> None:
+    class MemoryCheckpointStore:
+        def __init__(self) -> None:
+            self.records: dict[str, ExecutionRecord] = {}
+
+        async def create(self, record: ExecutionRecord) -> ExecutionRecord:
+            self.records[record.execution_id] = record
+            return record
+
+        async def get(self, execution_id: str) -> ExecutionRecord | None:
+            return self.records.get(execution_id)
+
+        async def update(
+            self, record: ExecutionRecord, *, expected_version: int
+        ) -> ExecutionRecord:
+            assert self.records[record.execution_id].version == expected_version
+            self.records[record.execution_id] = record
+            return record
+
+    class RecoveryModel:
+        name = "checkpoint-recovery-fixture"
+
+        def __init__(self) -> None:
+            self.outcomes = iter((True, False))
+
+        async def complete(self, **_kwargs: Any) -> ModelResponse:
+            recovered = next(self.outcomes)
+            manager = ExecutionManager(MemoryCheckpointStore())
+            record = await manager.create(config_version="evaluation-agent:1")
+            paused = await manager.pause(
+                record.execution_id,
+                expected_version=record.version,
+                reason="interruption",
+            )
+            resolved = await manager.resolve_pause(
+                record.execution_id,
+                expected_version=paused.version,
+                decision="resolved",
+            )
+            resumed = await manager.resume(
+                record.execution_id,
+                expected_version=resolved.version,
+                config_version="evaluation-agent:1",
+            )
+            await manager.finish(
+                record.execution_id,
+                expected_version=resumed.version,
+                status="completed" if recovered else "failed",
+            )
+            return ModelResponse(content="done")
+
+    runtime_agent = Agent(
+        AgentDefinition(
+            name="checkpoint-recovery-fixture",
+            model={"provider": "fixture", "model": "fixture"},
+            policies={"max_steps": 2, "timeout_seconds": 2},
+        ),
+        model=RecoveryModel(),
+    )
+
+    class HostRecoveryAgent:
+        def __init__(self) -> None:
+            self.traces: list[ExecutionTrace] = []
+
+        async def arun(
+            self,
+            input: str,
+            *,
+            context: dict[str, Any] | None = None,
+            memory: dict[str, Any] | None = None,
+            metadata: dict[str, Any] | None = None,
+        ) -> ExecutionResult:
+            result = await runtime_agent.arun(
+                input,
+                context=context,
+                memory=memory,
+                metadata=metadata,
+            )
+            finished = next(
+                event
+                for event in reversed(result.trace.events)
+                if event.kind == "execution_finished"
+            )
+            result.trace.add(
+                "execution_recovery", succeeded=finished.details["status"] == "completed"
+            )
+            self.traces.append(result.trace)
+            return result
+
+    agent = HostRecoveryAgent()
+    report = await evaluate_agent(
+        agent,
+        [
+            EvaluationCase(
+                id="checkpoint-recovery-succeeded",
+                input="recover and complete",
+                expected_output="done",
+                expected_recovery_success=True,
+            ),
+            EvaluationCase(
+                id="checkpoint-recovery-failed",
+                input="recover but fail to complete",
+                expected_output="done",
+                expected_recovery_success=False,
+            ),
+        ],
+    )
+
+    assert report.passed_count == 2
+    assert [result.recovery_succeeded for result in report.results] == [True, False]
+    assert report.recovery_metrics == {
+        "successful_recoveries": 1,
+        "failed_recoveries": 1,
+        "observed_runs": 2,
+        "unobserved_runs": 0,
+        "success_rate": 0.5,
+    }
+    assert [result.trace_id for result in report.results] == [
+        trace.trace_id for trace in agent.traces
+    ]
+    assert len({trace.trace_id for trace in agent.traces}) == 2
+    for trace in agent.traces:
+        assert [event.kind for event in trace.events if event.kind.startswith("execution_")] == [
+            "execution_started",
+            "execution_paused",
+            "execution_pause_resolved",
+            "execution_resumed",
+            "execution_finished",
+            "execution_recovery",
+        ]
 
 
 def test_evaluation_rejects_combined_expected_error_and_output_assertions() -> None:
