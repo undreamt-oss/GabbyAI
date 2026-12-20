@@ -557,9 +557,17 @@ async def _invoke_with_timeout(
     """Enforce a sync extension deadline and abandon work that has not started."""
     kwargs = {} if callback_kwargs is None else dict(callback_kwargs)
     if inspect.iscoroutinefunction(callback):
+        timeout_scope = asyncio.timeout(timeout)
         try:
-            return await asyncio.wait_for(callback(*callback_args, **kwargs), timeout=timeout)
-        except (TimeoutError, asyncio.CancelledError):
+            async with timeout_scope:
+                return await callback(*callback_args, **kwargs)
+        except TimeoutError as exc:
+            if timeout_scope.expired():
+                if on_cancel is not None:
+                    on_cancel()
+                raise _InvocationTimeout from exc
+            raise
+        except asyncio.CancelledError:
             if on_cancel is not None:
                 on_cancel()
             raise
@@ -577,7 +585,7 @@ async def _invoke_with_timeout(
                 # Let a queued SyncCallbackPool waiter mark its job canceled before
                 # this run continues and another worker can claim it.
                 await asyncio.sleep(0)
-                raise TimeoutError
+                raise _InvocationTimeout
             # Poll briefly as a fallback for event loops that do not wake their
             # selector promptly for cross-thread Future completion.
             await asyncio.sleep(min(remaining, 0.01))
@@ -589,6 +597,10 @@ async def _invoke_with_timeout(
         await asyncio.sleep(0)
         raise
     return task.result()
+
+
+class _InvocationTimeout(TimeoutError):
+    """Timeout raised by the runtime's invocation budget, not by a callback."""
 
 
 class Runtime:
@@ -1974,6 +1986,7 @@ class Runtime:
                     operational_failure: bool,
                     error_message: str,
                     error_cause: BaseException | None = None,
+                    deadline_exceeded: bool = False,
                 ) -> None:
                     """Apply the configured Tier 2 failure policy and validate static fallback."""
                     nonlocal output, structured_output, persona_constraints
@@ -1988,7 +2001,7 @@ class Runtime:
                             kind="verification_rejected",
                             reason=reason,
                         )
-                    if time.perf_counter() >= deadline:
+                    if deadline_exceeded or time.perf_counter() >= deadline:
                         verification_failure_action = "fail_closed"
                         await self._record_trace(
                             trace,
@@ -2126,6 +2139,7 @@ class Runtime:
                             reason="timeout",
                             operational_failure=True,
                             error_message=message,
+                            deadline_exceeded=not verification_stage_limited,
                         )
                     if not verification_operation_failed:
                         verification_event = trace.add(
@@ -2162,6 +2176,10 @@ class Runtime:
                                 operational_failure=True,
                                 error_message=message,
                                 error_cause=exc,
+                                deadline_exceeded=(
+                                    isinstance(exc, _InvocationTimeout)
+                                    and not verification_stage_limited
+                                ),
                             )
                         except Exception as exc:
                             verification_operation_failed = True
@@ -2234,6 +2252,7 @@ class Runtime:
                             reason="persona_stage_timeout",
                             operational_failure=True,
                             error_message=message,
+                            deadline_exceeded=not verification_stage_limited,
                         )
                     else:
                         persona_event = trace.add(
@@ -2276,6 +2295,10 @@ class Runtime:
                                 operational_failure=True,
                                 error_message=message,
                                 error_cause=exc,
+                                deadline_exceeded=(
+                                    isinstance(exc, _InvocationTimeout)
+                                    and not verification_stage_limited
+                                ),
                             )
                         except Exception as exc:
                             persona_operation_failed = True

@@ -114,6 +114,14 @@ class FailingVerifier(PassingVerifier):
         raise RuntimeError("private verifier detail")
 
 
+class TimeoutFailingVerifier(PassingVerifier):
+    """Verifier that reports its own timeout before the runtime deadline."""
+
+    async def verify(self, *, request: RunRequest, output: str, trace: Any) -> VerificationResult:
+        self.calls.append((request.input, output))
+        raise TimeoutError("verifier-owned timeout")
+
+
 class DelayedVerifier(PassingVerifier):
     """Verifier that deliberately exceeds a configured stage deadline."""
 
@@ -632,6 +640,24 @@ async def test_verification_recovery_fails_closed_after_overall_deadline(
     with pytest.raises(AgentRuntimeError, match="Execution exceeded timeout_seconds=0.2"):
         await agent.arun("Answer")
 
+    assert len(verifier.calls) == 1
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_verifier_owned_timeout_can_fail_open_before_run_deadline() -> None:
+    verifier = TimeoutFailingVerifier()
+    agent = make_agent(
+        FakeModel([ModelResponse(content="Candidate response")]),
+        verifier=verifier,
+        verification={"mode": "always_model", "failure_mode": "fail_open"},
+        policies={"timeout_seconds": 1},
+    )
+
+    result = await agent.arun("Answer")
+
+    assert result.output == "Candidate response"
+    assert result.metadata["verification_failure_action"] == "fail_open"
     assert len(verifier.calls) == 1
     await agent.aclose()
 
