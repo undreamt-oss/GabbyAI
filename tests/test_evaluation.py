@@ -93,6 +93,18 @@ def test_dataset_loader_reads_structured_expectations_including_null(tmp_path: P
     assert cases[1].expected_structured_output is None
 
 
+def test_dataset_loader_reads_expected_error_type(tmp_path: Path) -> None:
+    path = tmp_path / "expected-error.jsonl"
+    path.write_text(
+        '{"input":"sensitive request","expected_error_type":"AgentRuntimeError"}\n',
+        encoding="utf-8",
+    )
+
+    cases = load_evaluation_dataset(path)
+
+    assert cases[0].expected_error_type == "AgentRuntimeError"
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [
@@ -147,6 +159,58 @@ async def test_evaluation_scores_output_and_tool_expectations_without_shared_sta
     assert "The refund" not in json.dumps(report.as_dict())
     assert report.results[0].as_dict()["tool_call_count"] == 1
     assert report.results[0].as_dict()["tool_calls_truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_evaluation_accepts_expected_errors_and_reports_error_rates() -> None:
+    report = await evaluate_agent(
+        FakeAgent(
+            [
+                RuntimeError("expected escalation"),
+                ValueError("unexpected failure"),
+                ValueError("wrong failure type"),
+                "done",
+            ]
+        ),
+        [
+            EvaluationCase(
+                id="expected-escalation",
+                input="sensitive request",
+                expected_error_type="RuntimeError",
+            ),
+            EvaluationCase(id="unexpected-error", input="ordinary request", expected_output="ok"),
+            EvaluationCase(
+                id="wrong-error-type",
+                input="sensitive request",
+                expected_error_type="RuntimeError",
+            ),
+            EvaluationCase(
+                id="missing-error",
+                input="sensitive request",
+                expected_error_type="RuntimeError",
+            ),
+        ],
+    )
+
+    assert [result.passed for result in report.results] == [True, False, False, False]
+    assert report.results[0].error_type == "RuntimeError"
+    assert report.results[0].expected_error_type == "RuntimeError"
+    assert report.results[0].checks[0].name == "expected_error_type"
+    assert report.results[0].checks[0].passed is True
+    metrics = report.as_dict()
+    assert metrics["execution_error_count"] == 3
+    assert metrics["execution_error_rate"] == pytest.approx(3 / 4)
+    assert metrics["unexpected_execution_error_count"] == 2
+
+
+def test_evaluation_rejects_combined_expected_error_and_output_assertions() -> None:
+    with pytest.raises(EvaluationError, match="cannot be combined"):
+        EvaluationCase(
+            id="conflicting-expectations",
+            input="task",
+            expected_error_type="RuntimeError",
+            expected_output="done",
+        )
 
 
 @pytest.mark.asyncio
@@ -359,7 +423,8 @@ async def test_evaluation_records_sanitized_case_errors_and_continues() -> None:
 
     assert report.passed_count == 1
     assert report.results[0].error_type == "RuntimeError"
-    assert report.results[0].checks == ()
+    assert report.results[0].checks[0].name == "execution_completed"
+    assert report.results[0].checks[0].passed is False
     assert "private provider details" not in json.dumps(report.as_dict())
 
 
