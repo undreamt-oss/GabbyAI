@@ -1362,6 +1362,8 @@ completes, or `succeeded=False` when it fails. Set `expected_recovery_success` o
 that outcome. The report counts successful and failed observed outcomes and their success rate;
 runs without a terminal recovery event are unobserved. When one run records multiple terminal
 recovery events, the last boolean `succeeded` value is used.
+This host-owned trace contract is described in
+[ADR 0135](architecture/adr/0135-host-reported-recovery-evaluation.md).
 
 ```jsonl
 {"id":"refund-policy","input":"How long does a travel refund take?","context":{"region":"US"},"expected_contains":["five business days"],"required_tools":["lookup_policy"]}

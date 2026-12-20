@@ -27,6 +27,7 @@ from gabby import (
     Agent,
     AgentDefinition,
     EvaluationCase,
+    EvaluationCheck,
     EvaluationError,
     EvaluationReport,
     ExecutionResult,
@@ -360,9 +361,9 @@ async def test_evaluation_reports_labeled_tier1_and_tier2_detection_rates() -> N
 @pytest.mark.asyncio
 async def test_evaluation_reports_observed_recovery_success_rate() -> None:
     outcomes: list[ExecutionResult | Exception] = []
-    for recovery_outcome in (True, False, None, True):
+    for recovery_events in ((True,), (False,), (True, False), (), (True,)):
         trace = ExecutionTrace()
-        if recovery_outcome is not None:
+        for recovery_outcome in recovery_events:
             trace.add("execution_recovery", succeeded=recovery_outcome)
         outcomes.append(ExecutionResult("done", trace))
     outcomes.append(RuntimeError("recovery returned no trace"))
@@ -391,6 +392,12 @@ async def test_evaluation_reports_observed_recovery_success_rate() -> None:
             expected_recovery_success=False,
         ),
         EvaluationCase(
+            id="recovery-outcome-mismatch",
+            input="resume with an unexpected failure",
+            expected_output="done",
+            expected_recovery_success=True,
+        ),
+        EvaluationCase(
             id="recovery-unobserved",
             input="resume without lifecycle event",
             expected_output="done",
@@ -412,14 +419,36 @@ async def test_evaluation_reports_observed_recovery_success_rate() -> None:
 
     assert report.results[0].recovery_succeeded is True
     assert report.results[1].recovery_succeeded is False
-    assert report.results[2].recovery_succeeded is None
-    assert report.results[4].recovery_succeeded is None
+    assert report.results[2].recovery_succeeded is False
+    assert report.results[3].recovery_succeeded is None
+    assert report.results[5].recovery_succeeded is None
+    assert report.results[0].checks == (
+        EvaluationCheck("recovery_success", True),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[0].passed is True
+    assert report.results[1].checks == (
+        EvaluationCheck("recovery_success", True),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[2].checks == (
+        EvaluationCheck("recovery_success", False),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[2].passed is False
+    assert report.results[1].passed is True
+    assert report.results[3].checks == (
+        EvaluationCheck("recovery_success", False),
+        EvaluationCheck("exact_output", True),
+    )
+    assert report.results[3].passed is False
+    assert report.results[5].passed is False
     assert report.recovery_metrics == {
         "successful_recoveries": 2,
-        "failed_recoveries": 1,
-        "observed_runs": 3,
+        "failed_recoveries": 2,
+        "observed_runs": 4,
         "unobserved_runs": 2,
-        "success_rate": 2 / 3,
+        "success_rate": 0.5,
     }
 
 

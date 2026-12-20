@@ -136,3 +136,4 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Optional execution checkpoints](0132-optional-execution-checkpoints.md)
 - [Scoped multi-agent coordination](0133-scoped-multi-agent-coordination.md)
 - [Configurable verifier failure recovery](0134-verifier-failure-recovery.md)
+- [Host-reported recovery evaluation outcomes](0135-host-reported-recovery-evaluation.md)

@@ -49,6 +49,7 @@ from .skill_trust import SkillIntegrityError, SkillRevocationUnavailable, SkillR
 
 _bearer_security = HTTPBearer(auto_error=False)
 _SSE_KEEPALIVE_INTERVAL_SECONDS = 15.0
+_STREAM_JOURNAL_BUSY_TIMEOUT_MS = 15_000
 DEFAULT_MAX_HTTP_REQUEST_BYTES = 1_000_000
 DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS = 30.0
 DEFAULT_AUTHENTICATOR_TIMEOUT_SECONDS = 5.0
@@ -720,9 +721,9 @@ class _SQLiteStreamJournal:
         return result.result()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=5.0)
+        connection = sqlite3.connect(self.path, timeout=_STREAM_JOURNAL_BUSY_TIMEOUT_MS / 1000)
         connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute(f"PRAGMA busy_timeout={_STREAM_JOURNAL_BUSY_TIMEOUT_MS}")
         return connection
 
     def _initialize_sync(self) -> None:

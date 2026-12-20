@@ -38,6 +38,11 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   Python platform, live Linux sandbox, container, ingress, packaging, and attestation checks.
 - Fixed SQLite stream replay so event frames and completion state come from one database snapshot;
   a concurrent producer could previously cause a resumed stream to stop before its final events.
+- Added expected recovery outcomes and aggregate recovery-success metrics to evaluation reports.
+  Host-integrated recovery fixtures provide terminal trace events; cases without an observed event
+  remain unobserved rather than being counted as successful or failed recoveries.
+- Increased the bounded SQLite busy timeout for concurrent stream-journal writers after Windows CI
+  exposed intermittent lock failures under cross-process append contention.
 - Changed immutable GitHub release creation to collect distribution and SDK assets after PyPI
   publishing, and gated publishing on successful packaging of those assets.
 - Updated the PyPI Trusted Publishing action to v1.14.3 while retaining commit-SHA pinning.
