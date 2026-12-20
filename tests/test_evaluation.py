@@ -105,6 +105,24 @@ def test_dataset_loader_reads_expected_error_type(tmp_path: Path) -> None:
     assert cases[0].expected_error_type == "AgentRuntimeError"
 
 
+def test_dataset_loader_reads_labeled_verification_outcomes(tmp_path: Path) -> None:
+    path = tmp_path / "verification-labels.jsonl"
+    path.write_text(
+        '{"input":"case","expected_tier1_violation":true,"expected_tier2_violation":false}\n',
+        encoding="utf-8",
+    )
+
+    cases = load_evaluation_dataset(path)
+
+    assert cases[0].expected_tier1_violation is True
+    assert cases[0].expected_tier2_violation is False
+
+
+def test_evaluation_case_requires_boolean_verification_labels() -> None:
+    with pytest.raises(EvaluationError, match="expected_tier1_violation must be a boolean"):
+        EvaluationCase(id="invalid-label", input="case", expected_tier1_violation=1)  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [
@@ -250,6 +268,76 @@ async def test_evaluation_reports_observed_persona_and_lifecycle_rates() -> None
     rates = report.as_dict()["lifecycle_rates"]
     for metric in rates.values():
         assert metric == {"triggered_runs": 1, "observed_runs": 2, "rate": 0.5}
+
+
+@pytest.mark.asyncio
+async def test_evaluation_reports_labeled_tier1_and_tier2_detection_rates() -> None:
+    outcomes: list[ExecutionResult | Exception] = []
+    labels = ((True, True), (False, False), (False, False), (True, True))
+    detections = ((True, True), (False, False), (True, False), (False, False))
+    for tier1_detected, tier2_detected in detections:
+        trace = ExecutionTrace()
+        trace.add("persona_constraints", passed=not tier1_detected)
+        trace.add("verification", result={"passed": not tier2_detected})
+        outcomes.append(ExecutionResult("done", trace))
+    outcomes.append(RuntimeError("no trace was returned"))
+
+    class VerificationAgent:
+        def __init__(self) -> None:
+            self.outcomes = list(outcomes)
+
+        async def arun(self, *_args: Any, **_kwargs: Any) -> ExecutionResult:
+            outcome = self.outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    cases = [
+        EvaluationCase(
+            id=f"labeled-{index}",
+            input=f"case-{index}",
+            expected_output="done",
+            expected_tier1_violation=tier1_label,
+            expected_tier2_violation=tier2_label,
+        )
+        for index, (tier1_label, tier2_label) in enumerate(labels)
+    ]
+    cases.append(
+        EvaluationCase(
+            id="unobserved",
+            input="case-unobserved",
+            expected_tier1_violation=True,
+            expected_tier2_violation=False,
+        )
+    )
+
+    report = await evaluate_agent(VerificationAgent(), cases)
+
+    metrics = report.as_dict()["verification_metrics"]
+    assert metrics["tier1"] == {
+        "labeled_runs": 5,
+        "observed_runs": 4,
+        "unobserved_runs": 1,
+        "true_positive": 1,
+        "false_positive": 1,
+        "false_negative": 1,
+        "true_negative": 1,
+        "detection_rate": 0.5,
+        "false_positive_rate": 0.5,
+        "false_negative_rate": 0.5,
+    }
+    assert metrics["tier2"] == {
+        "labeled_runs": 5,
+        "observed_runs": 4,
+        "unobserved_runs": 1,
+        "true_positive": 1,
+        "false_positive": 0,
+        "false_negative": 1,
+        "true_negative": 2,
+        "detection_rate": 0.5,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 0.5,
+    }
 
 
 def test_evaluation_rejects_combined_expected_error_and_output_assertions() -> None:
