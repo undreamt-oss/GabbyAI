@@ -29,7 +29,6 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-import click
 import typer
 import yaml
 from rich.console import Console
@@ -761,7 +760,12 @@ def _run_legacy_command(command: str, arguments: list[str]) -> None:
 
 def _forward_command(command: str) -> Any:
     def forward(ctx: typer.Context) -> None:
-        _run_legacy_command(command, list(ctx.args))
+        raw_args = ctx.obj
+        if isinstance(raw_args, list) and raw_args and raw_args[0] == command:
+            arguments = raw_args[1:]
+        else:
+            arguments = list(ctx.args)
+        _run_legacy_command(command, arguments)
 
     forward.__name__ = f"{command.replace('-', '_')}_command"
     return forward
@@ -798,6 +802,7 @@ app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
     rich_markup_mode="markdown",
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 _COMMAND_HELP = {
@@ -893,15 +898,20 @@ def interactive() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the Typer CLI and return its process exit code."""
+    arguments = list(sys.argv[1:] if argv is None else argv)
     try:
-        result = app(args=argv, prog_name="gabby", standalone_mode=False)
+        result = app(args=arguments, prog_name="gabby", obj=arguments, standalone_mode=False)
     except typer.Exit as exc:
-        return exc.exit_code
-    except click.ClickException as exc:
-        exc.show()
         return exc.exit_code
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
+    except Exception as exc:
+        show_error = getattr(exc, "show", None)
+        exit_code = getattr(exc, "exit_code", None)
+        if callable(show_error) and isinstance(exit_code, int):
+            show_error()
+            return exit_code
+        raise
     return result if isinstance(result, int) else 0
 
 

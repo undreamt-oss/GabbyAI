@@ -48,6 +48,31 @@ def test_cli_typer_help_lists_guided_and_existing_commands(
     assert "serve" in output
 
 
+def test_cli_root_short_help_is_supported(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["-h"]) == 0
+    assert "interactive" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("arguments", [[], ["unknown-command"]])
+def test_cli_usage_errors_return_status_two(arguments: list[str]) -> None:
+    assert main(arguments) == 2
+
+
+def test_cli_forwarding_preserves_argument_delimiter(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gabby.cli as cli_module
+
+    captured: list[str] = []
+
+    def capture_legacy_arguments(arguments: list[str]) -> int:
+        captured.extend(arguments)
+        return 0
+
+    monkeypatch.setattr(cli_module, "_legacy_main", capture_legacy_arguments)
+
+    assert main(["run", "agent.yaml", "--", "--help"]) == 0
+    assert captured == ["run", "agent.yaml", "--", "--help"]
+
+
 def test_cli_interactive_creation_uses_legacy_init_and_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
