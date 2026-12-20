@@ -46,10 +46,11 @@ uv run --no-sync python examples/persona_builder.py
 [`persona_builder.py`](persona_builder.py) uses the selected model to draft and review a custom
 support persona, displays the result, and requires a human to type `APPROVE` before producing a
 candidate `AgentDefinition`. It does not activate the candidate or change organization policy.
-Choose `GABBY_PERSONA_PROVIDER=openai_compatible` and set `OPENAI_API_KEY` to use the default
-OpenAI endpoint, or configure `GABBY_PERSONA_BASE_URL` and `GABBY_PERSONA_API_KEY_ENV` for another
-compatible endpoint. `huggingface`, `anthropic`, and `gemini` use the provider adapters described in
-the [persona builder guide](../docs/PERSONA_BUILDER.md).
+Choose any configured provider with `GABBY_PERSONA_PROVIDER`: `openai_compatible` (GPT),
+`anthropic` (Claude), or `gemini`, and set the corresponding `GABBY_PERSONA_MODEL`. The default
+credential variables are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY`; compatible
+endpoints can use `GABBY_PERSONA_BASE_URL` and `GABBY_PERSONA_API_KEY_ENV`. Ollama and Hugging Face
+are also supported. See the [persona builder guide](../docs/PERSONA_BUILDER.md) for details.
 
 For a real local database tool boundary, run:
 
@@ -79,16 +80,17 @@ it does not mean every registered Python handler is sandboxed automatically. See
 separate Gabby service calls: triage, a knowledge worker, a read-only analyst, and synthesis. The
 host owns routing, identity, tenant-scoped retrieval, durable checkpoints, and workflow-wide budget
 accounting. Its interfaces and YAML files are a reference template, not a standalone deployable
-system. The YAML model entries use the generic `openai_compatible` adapter with placeholder model
-IDs; configure each service for a supported provider and deployment-owned endpoint and credentials.
-Read its README and the [host orchestration guide](../docs/HOST_ORCHESTRATED_PIPELINES.md) before
-adapting it.
+system. Each YAML file has a placeholder model configuration. The example README gives equivalent
+GPT (`openai_compatible`), Claude (`anthropic`), and Gemini (`gemini`) configurations; each role can
+use its own provider and deployment-owned credentials. Read its README and the
+[host orchestration guide](../docs/HOST_ORCHESTRATED_PIPELINES.md) before adapting it.
 
 [`hosted_service.py`](hosted_service.py) and [`hosted-agent.yaml`](hosted-agent.yaml) show an
-optional live-model setup using Gabby's generic OpenAI-compatible adapter. The YAML contains
-placeholder endpoint and model values: replace them with the endpoint and model ID for your chosen
-compatible service. Set the configured `MODEL_API_KEY` and a deployment-owned API token, then start
-the service:
+optional live-model setup using the generic OpenAI-compatible adapter. The YAML contains placeholder
+endpoint and model values. Set `MODEL_API_KEY` to the key for the configured compatible endpoint and
+set a deployment-owned API token, then start the service. To use native Anthropic or Gemini APIs,
+set `model.provider` to `anthropic` or `gemini`, use a matching model ID, and provide
+`ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in the service environment instead.
 
 ```sh
 GABBY_AGENT_CONFIG=examples/hosted-agent.yaml \

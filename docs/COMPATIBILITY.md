@@ -47,6 +47,9 @@ The v1.0 release will support these contracts:
 - **HTTP:** `create_app`, `StreamJournal`, `StreamJournalSnapshot`, `POST /v1/agents/{agent_name}/run`,
   `POST /v1/agents/{agent_name}/stream`, and `GET /health`, with their documented schemas, status
   codes, authorization rules, response limits, and SSE event names and payloads.
+- **OpenAI-compatible provider:** `OpenAICompatibleProvider` is available for OpenAI and compatible
+  chat-completion APIs. Its live model and hosted endpoint support is supported only for the exact
+  combinations verified and named in each release's notes.
 - **Anthropic provider:** `AnthropicProvider` is available as a built-in optional provider using the
   native Messages API. Its live model and hosted endpoint support is supported only for the exact
   combinations verified and named in each release's notes.

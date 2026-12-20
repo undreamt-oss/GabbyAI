@@ -79,9 +79,26 @@ do not support named pipes are rejected by the transport.
 ## Live model-provider acceptance
 
 These checks contact real model providers, so they are opt-in and skipped in the normal test
-suite. Hosted providers receive one completion and one streaming completion;
-acceptance loads a selected checkpoint and runs one bounded completion. Use a model endpoint,
-checkpoint, and account approved for the prompts used by these smoke tests.
+suite. Chat-provider checks make one completion and one streaming completion; Hugging Face checks
+use the selected hosted model. Use a model endpoint and account approved for the prompts used by
+these smoke tests.
+
+### GPT through the OpenAI-compatible API
+
+Set an OpenAI API key through the host environment and choose a model available to the account:
+
+```sh
+GABBY_RUN_OPENAI_INTEGRATION=1 \
+GABBY_OPENAI_MODEL=your-enabled-model-id \
+uv run --frozen pytest tests/integration/test_model_providers_live.py -k openai_compatible -q
+```
+
+The check performs one completion and one streamed completion through the OpenAI-compatible chat
+completions API. The default endpoint is `https://api.openai.com/v1`; set
+`GABBY_OPENAI_BASE_URL` for an approved compatible endpoint. The default credential variable is
+`OPENAI_API_KEY`. Requests can incur API usage charges. Keep the key in a secret manager or
+protected environment injection, out of shell history. See the
+[OpenAI API reference](https://platform.openai.com/docs/api-reference/chat).
 
 ## Cohere reranking
 
@@ -204,8 +221,9 @@ for an approved compatible endpoint. It can incur API usage charges. Keep `GEMIN
 secret manager or protected environment injection and out of shell history. Model and API
 availability depends on the account and selected model.
 
-## Both providers
+## Multiple providers
 
-Set both opt-in flags, both model IDs, and `HF_TOKEN`, then run the test file without `-k`. Only the
-enabled providers make requests. The assertions check non-empty completion output, streamed text
-deltas, and one completion event. They do not evaluate answer quality or prove tool-calling behavior.
+Set the opt-in flag, model ID, and credential for each provider you want to check, then run the test
+file without `-k`. Only enabled providers make requests. The assertions check non-empty completion
+output, streamed text deltas, and one completion event. They do not evaluate answer quality or prove
+tool-calling behavior.
