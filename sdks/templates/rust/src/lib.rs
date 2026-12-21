@@ -875,6 +875,55 @@ mod tests {
     }
 
     #[test]
+    fn tenant_route_uses_configured_route_and_model_alias() {
+        let client = Client::for_route("https://agents.example.com/prefix", "team-7", "support")
+            .expect("create tenant client")
+            .with_model_alias("fast")
+            .expect("set model alias")
+            .with_bearer_token("test-token");
+        let request = client
+            .request(
+                "run",
+                &RunRequest {
+                    input: "work".into(),
+                    ..Default::default()
+                },
+            )
+            .build()
+            .expect("build run request");
+
+        assert_eq!(
+            request.url().as_str(),
+            "https://agents.example.com/prefix/v1/tenants/team-7/routes/support/run"
+        );
+        assert_eq!(
+            request.headers()[header::AUTHORIZATION],
+            "Bearer test-token"
+        );
+        assert_eq!(request.headers()["x-gabby-model"], "fast");
+        let stream_request = client
+            .request(
+                "stream",
+                &RunRequest {
+                    input: "work".into(),
+                    ..Default::default()
+                },
+            )
+            .header(header::ACCEPT, "text/event-stream")
+            .build()
+            .expect("build stream request");
+        assert_eq!(
+            stream_request.url().as_str(),
+            "https://agents.example.com/prefix/v1/tenants/team-7/routes/support/stream"
+        );
+        assert_eq!(stream_request.headers()["x-gabby-model"], "fast");
+        assert_eq!(
+            stream_request.headers()[header::ACCEPT],
+            "text/event-stream"
+        );
+    }
+
+    #[test]
     fn custom_headers_are_applied_to_greeting_requests() {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;

@@ -26,6 +26,28 @@ Tagged project releases attach versioned TypeScript, Go, and Rust source archive
 release. The clients are distributed as source archives and repository packages; they are not
 separately published to npm, crates.io, or a Go module proxy.
 
+For a repository checkout, install the packages from their directories. For a release, download and
+extract the matching language archive, then use the extracted directory in the same way:
+
+```sh
+# TypeScript / Node.js
+npm install /path/to/gabby/sdks/typescript # or the extracted TypeScript SDK directory
+
+# Go: add a local replacement for the source archive or checkout
+go mod edit -replace=github.com/undreamt-oss/gabby/sdks/go=/path/to/gabby/sdks/go
+go mod edit -require=github.com/undreamt-oss/gabby/sdks/go@v0.0.0
+```
+
+For Rust, add the extracted crate as a path dependency:
+
+```toml
+[dependencies]
+gabby-client = { path = "/path/to/gabby/sdks/rust" } # or the extracted Rust SDK directory
+```
+
+The examples below assume the corresponding package is available to the application through these
+local source paths.
+
 The language APIs are experimental in v0.1.x; their run and stream wire payloads follow the
 [beta-supported HTTP contract](../docs/API_STABILITY.md). The clients target
 `/health` and `/v1/agents/{agent_name}/greeting`, `/run`, and `/stream`, support bearer
@@ -40,9 +62,19 @@ the `application/json` media type; error responses retain their structured error
 The Python client exposes the same unauthenticated health check through `ahealth()` and `health()`;
 both return a typed `HealthResult`.
 
-All three clients also support tenant-bound routes for run and stream requests. Use the authenticated
-tenant ID and route name issued by the host; the SDK does not authenticate users or choose tenant
-identity. A configured model alias is sent in the `X-Gabby-Model` header.
+The TypeScript, Go, and Rust clients support tenant-bound routes for run and stream requests. The
+Python client supports the same operations. Use the authenticated tenant ID and route name issued by
+the host; the SDK does not authenticate users or choose tenant identity. A configured model alias is
+sent in the `X-Gabby-Model` header.
+
+| Capability | Python | TypeScript | Go | Rust |
+|---|---|---|---|---|
+| Service health | Sync and async | Yes | Yes | Yes |
+| Greeting for a named agent | Sync and async | Yes | Yes | Yes |
+| Run and SSE stream | Sync and async | Yes | Yes | Yes |
+| Tenant route and model alias | Yes | Yes | Yes | Yes |
+| SSE resume headers | Yes | Yes | Yes | Yes |
+| Configurable response limit | Yes | Yes | Yes | Yes |
 
 ## Limitations
 

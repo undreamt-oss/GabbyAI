@@ -114,6 +114,55 @@ func TestClientMatchesVersionedAPI(t *testing.T) {
 	}
 }
 
+func TestTenantRouteUsesConfiguredRouteAndModelAlias(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("missing bearer authorization: %v", request.Header)
+		}
+		if request.Header.Get("X-Gabby-Model") != "fast" {
+			t.Errorf("model alias header = %q", request.Header.Get("X-Gabby-Model"))
+		}
+		switch request.URL.Path {
+		case "/prefix/v1/tenants/team-7/routes/support/run":
+			if request.Method != http.MethodPost {
+				t.Errorf("run method = %s", request.Method)
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(`{"output":"Done","metadata":{},"trace_id":"trace-1","trace":null}`))
+		case "/prefix/v1/tenants/team-7/routes/support/stream":
+			if request.Method != http.MethodPost || request.Header.Get("Accept") != "text/event-stream" {
+				t.Errorf("stream request = %s, headers %v", request.Method, request.Header)
+			}
+			writer.Header().Set("Content-Type", "text/event-stream")
+			_, _ = writer.Write([]byte("id: 7\ndata: {\"type\":\"text_delta\",\"data\":{\"text\":\"hi\"}}\n\n"))
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewForRoute(server.URL+"/prefix", "team-7", "support")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.ModelAlias = "fast"
+	client.Token = "test-token"
+	result, err := client.Run(context.Background(), Request{Input: "work"})
+	if err != nil || result.Output != "Done" {
+		t.Fatalf("Run() = %#v, %v", result, err)
+	}
+	events, errors, err := client.Stream(context.Background(), Request{Input: "work"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event := <-events; event.Type != "text_delta" || event.ID != "7" {
+		t.Fatalf("Stream() event = %#v", event)
+	}
+	if streamErr := <-errors; streamErr != nil {
+		t.Fatal(streamErr)
+	}
+}
+
 func TestSuccessfulJSONEndpointsRequireJSONContentType(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")

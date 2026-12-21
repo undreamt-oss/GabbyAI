@@ -67,6 +67,34 @@ async def test_async_run_posts_stateless_context_and_parses_result() -> None:
 
 
 @pytest.mark.asyncio
+async def test_tenant_route_run_uses_bound_route_and_model_alias() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"output": "done", "metadata": {}, "trace_id": "trace-1", "trace": None},
+        )
+
+    async with GabbyClient(
+        "http://localhost:8787/prefix",
+        tenant_id="team-7",
+        route_name="support",
+        model_alias="fast",
+        bearer_token="secret",
+        transport=_transport(handle),
+    ) as client:
+        result = await client.arun("task", context={"ticket": "42"})
+
+    assert result.output == "done"
+    assert requests[0].url.path == "/prefix/v1/tenants/team-7/routes/support/run"
+    assert requests[0].headers["authorization"] == "Bearer secret"
+    assert requests[0].headers["x-gabby-model"] == "fast"
+    assert json.loads(requests[0].content)["context"] == {"ticket": "42"}
+
+
+@pytest.mark.asyncio
 async def test_async_health_uses_public_endpoint_without_authentication() -> None:
     requests: list[httpx.Request] = []
 
