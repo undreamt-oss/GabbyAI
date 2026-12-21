@@ -154,9 +154,7 @@ async def test_http_errors_are_typed_and_responses_are_bounded() -> None:
 
     def large(request: httpx.Request) -> httpx.Response:
         del request
-        return httpx.Response(
-            200, headers={"content-type": "application/json"}, content=b"x" * 32
-        )
+        return httpx.Response(200, headers={"content-type": "application/json"}, content=b"x" * 32)
 
     async with GabbyClient(
         "http://localhost", "agent", max_response_bytes=16, transport=_transport(large)
