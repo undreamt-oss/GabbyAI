@@ -44,6 +44,10 @@ type Response struct {
 	Trace    map[string]any `json:"trace"`
 }
 
+type HealthResponse struct {
+	Status string `json:"status"`
+}
+
 type Event struct {
 	Type string         `json:"type"`
 	Data map[string]any `json:"data"`
@@ -129,6 +133,30 @@ func (c *Client) validateModelAlias() error {
 		return fmt.Errorf("set ModelAlias or X-Gabby-Model in Headers, not both")
 	}
 	return nil
+}
+
+func (c *Client) Health(ctx context.Context) (HealthResponse, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/health", nil)
+	if err != nil {
+		return HealthResponse{}, err
+	}
+	req.Header.Set("Accept", "application/json")
+	response, err := c.HTTP.Do(req)
+	if err != nil {
+		return HealthResponse{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return HealthResponse{}, decodeError(response)
+	}
+	var result HealthResponse
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		return HealthResponse{}, err
+	}
+	if result.Status != "ok" {
+		return HealthResponse{}, fmt.Errorf("Gabby health response did not match the public response schema")
+	}
+	return result, nil
 }
 
 func (c *Client) Greeting(ctx context.Context) (*string, error) {

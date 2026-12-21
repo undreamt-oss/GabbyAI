@@ -16,6 +16,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GabbyClient } from "../dist/index.js";
 
+test("checks service health without requiring an agent route or bearer token", async () => {
+  let request;
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    tenantId: "team-7",
+    routeName: "support",
+    bearerToken: "test-token",
+    fetch: async (url, init) => {
+      request = { url: String(url), init };
+      return Response.json({ status: "ok" });
+    },
+  });
+
+  assert.deepEqual(await client.health(), { status: "ok" });
+  assert.equal(request.url, "http://127.0.0.1:8000/health");
+  assert.equal(request.init.method, "GET");
+  assert.equal(new Headers(request.init.headers).has("authorization"), false);
+});
+
 test("greets and runs against the versioned API with bearer auth", async () => {
   const requests = [];
   const client = new GabbyClient({
