@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-const MAX_SSE_EVENT_BYTES: usize = 4 * 1024 * 1024;
+const DEFAULT_MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct RunRequest {
@@ -68,6 +68,8 @@ pub enum GabbyError {
     InvalidRoute(String),
     #[error("invalid request header: {0}")]
     InvalidHeader(String),
+    #[error("max_response_bytes must be a positive integer")]
+    InvalidResponseLimit,
     #[error("greeting is only available for named-agent routes")]
     UnsupportedRouteOperation,
     #[error("{error_type}: {message} (HTTP {status})")]
@@ -80,8 +82,6 @@ pub enum GabbyError {
     Transport(#[from] reqwest::Error),
     #[error("invalid SSE event: {0}")]
     Sse(#[from] serde_json::Error),
-    #[error("Gabby SSE event exceeded the 4 MiB limit")]
-    SseLimit,
     #[error("invalid SSE event encoding: {0}")]
     SseUtf8(#[from] std::str::Utf8Error),
     #[error("Gabby SSE event did not match the public event schema")]
@@ -92,6 +92,13 @@ pub enum GabbyError {
     RunSchema,
     #[error("Gabby greeting response did not match the public response schema")]
     GreetingSchema,
+    #[error("Gabby {kind} response exceeded max_response_bytes ({max_bytes} bytes)")]
+    ResponseTooLarge {
+        max_bytes: usize,
+        kind: &'static str,
+    },
+    #[error("invalid JSON response: {0}")]
+    Json(serde_json::Error),
 }
 
 #[derive(Clone)]
@@ -102,6 +109,7 @@ pub struct Client {
     headers: header::HeaderMap,
     model_alias: Option<String>,
     bearer_token: Option<String>,
+    max_response_bytes: usize,
 }
 
 #[derive(Clone)]
@@ -141,6 +149,7 @@ impl Client {
             headers: header::HeaderMap::new(),
             model_alias: None,
             bearer_token: None,
+            max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
         })
     }
 
@@ -202,6 +211,15 @@ impl Client {
         self
     }
 
+    /// Bound HTTP and SSE response bodies. The default is 4 MiB; zero is invalid.
+    pub fn with_max_response_bytes(mut self, max_bytes: usize) -> Result<Self, GabbyError> {
+        if max_bytes == 0 {
+            return Err(GabbyError::InvalidResponseLimit);
+        }
+        self.max_response_bytes = max_bytes;
+        Ok(self)
+    }
+
     /// Use a configured `reqwest::Client` for timeouts, proxies, TLS, or custom transport settings.
     pub fn with_http_client(mut self, http: reqwest::Client) -> Self {
         self.http = http;
@@ -211,9 +229,10 @@ impl Client {
     pub async fn health(&self) -> Result<HealthResponse, GabbyError> {
         let response = self.http.get(self.health_endpoint()).send().await?;
         if !response.status().is_success() {
-            return Err(decode_error(response).await);
+            return Err(decode_error(response, self.max_response_bytes).await);
         }
-        let health: HealthResponse = response.json().await?;
+        let bytes = read_bounded_response(response, self.max_response_bytes).await?;
+        let health: HealthResponse = serde_json::from_slice(&bytes).map_err(GabbyError::Json)?;
         if health.status != "ok" {
             return Err(GabbyError::HealthSchema);
         }
@@ -288,17 +307,19 @@ impl Client {
             None => request.send().await?,
         };
         if !response.status().is_success() {
-            return Err(decode_error(response).await);
+            return Err(decode_error(response, self.max_response_bytes).await);
         }
-        decode_greeting_response(response.json().await?)
+        let bytes = read_bounded_response(response, self.max_response_bytes).await?;
+        decode_greeting_response(serde_json::from_slice(&bytes).map_err(GabbyError::Json)?)
     }
 
     pub async fn run(&self, body: &RunRequest) -> Result<RunResponse, GabbyError> {
         let response = self.request("run", body).send().await?;
         if !response.status().is_success() {
-            return Err(decode_error(response).await);
+            return Err(decode_error(response, self.max_response_bytes).await);
         }
-        decode_run_response(response.json().await?)
+        let bytes = read_bounded_response(response, self.max_response_bytes).await?;
+        decode_run_response(serde_json::from_slice(&bytes).map_err(GabbyError::Json)?)
     }
 
     pub async fn stream(
@@ -318,9 +339,9 @@ impl Client {
         }
         let response = request.send().await?;
         if !response.status().is_success() {
-            return Err(decode_error(response).await);
+            return Err(decode_error(response, self.max_response_bytes).await);
         }
-        Ok(parse_sse(response))
+        Ok(parse_sse(response, self.max_response_bytes))
     }
 }
 
@@ -378,9 +399,37 @@ fn decode_greeting_response(value: Value) -> Result<Option<String>, GabbyError> 
     }
 }
 
-async fn decode_error(response: Response) -> GabbyError {
+async fn read_bounded_response(
+    mut response: Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, GabbyError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        check_response_size(body.len(), chunk.len(), max_bytes, "HTTP")?;
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+fn check_response_size(
+    current_bytes: usize,
+    additional_bytes: usize,
+    max_bytes: usize,
+    kind: &'static str,
+) -> Result<(), GabbyError> {
+    if current_bytes.saturating_add(additional_bytes) > max_bytes {
+        return Err(GabbyError::ResponseTooLarge { max_bytes, kind });
+    }
+    Ok(())
+}
+
+async fn decode_error(response: Response, max_bytes: usize) -> GabbyError {
     let status = response.status();
-    let value = response.json::<Value>().await.unwrap_or(Value::Null);
+    let bytes = match read_bounded_response(response, max_bytes).await {
+        Ok(bytes) => bytes,
+        Err(error) => return error,
+    };
+    let value = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
     let detail = value.get("detail").unwrap_or(&value);
     GabbyError::Http {
         status: status.as_u16(),
@@ -400,22 +449,26 @@ async fn decode_error(response: Response) -> GabbyError {
 
 fn parse_sse(
     response: Response,
+    max_bytes: usize,
 ) -> impl futures_util::Stream<Item = Result<StreamEvent, GabbyError>> {
     async_stream::try_stream! {
         let mut source = response.bytes_stream();
         let mut buffer = Vec::<u8>::new();
+        let mut total_bytes = 0usize;
         while let Some(chunk) = source.next().await {
             let chunk = chunk?;
-            if chunk.len() > MAX_SSE_EVENT_BYTES { Err(GabbyError::SseLimit)?; }
+            check_response_size(total_bytes, chunk.len(), max_bytes, "SSE")?;
+            total_bytes += chunk.len();
             buffer.extend_from_slice(&chunk);
             while let Some((boundary, delimiter_len)) = sse_boundary(&buffer) {
-                if boundary + delimiter_len > MAX_SSE_EVENT_BYTES { Err(GabbyError::SseLimit)?; }
+                check_response_size(0, boundary + delimiter_len, max_bytes, "SSE")?;
                 let block = buffer.drain(..boundary + delimiter_len).collect::<Vec<_>>();
                 if let Some(event) = parse_sse_block(&block)? { yield event; }
             }
-            if buffer.len() > MAX_SSE_EVENT_BYTES { Err(GabbyError::SseLimit)?; }
+            check_response_size(0, buffer.len(), max_bytes, "SSE")?;
         }
         if !buffer.is_empty() {
+            check_response_size(0, buffer.len(), max_bytes, "SSE")?;
             if let Some(event) = parse_sse_block(&buffer)? { yield event; }
         }
     }
@@ -528,6 +581,53 @@ mod tests {
             .block_on(client.health())
             .expect("health request succeeds");
         assert_eq!(health.status, "ok");
+        server.join().expect("health server thread completes");
+    }
+
+    #[test]
+    fn health_response_respects_configured_size_limit() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build async test runtime");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let address = listener.local_addr().expect("read listener address");
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept health request");
+            let mut request = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                request.read_line(&mut line).expect("read request");
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+            }
+            request
+                .get_mut()
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}",
+                )
+                .expect("write health response");
+        });
+
+        let client = Client::new(&format!("http://{address}"), "agent")
+            .expect("create client")
+            .with_max_response_bytes(8)
+            .expect("set response limit");
+        let error = runtime
+            .block_on(client.health())
+            .expect_err("oversized health response is rejected");
+        assert!(matches!(
+            error,
+            GabbyError::ResponseTooLarge {
+                max_bytes: 8,
+                kind: "HTTP"
+            }
+        ));
         server.join().expect("health server thread completes");
     }
 
@@ -710,6 +810,31 @@ mod tests {
                 .expect("set model header")
                 .with_model_alias("fast"),
             Err(GabbyError::InvalidHeader(_))
+        ));
+    }
+
+    #[test]
+    fn bounds_http_and_sse_response_sizes() {
+        assert!(check_response_size(0, 4, 4, "HTTP").is_ok());
+        assert!(matches!(
+            check_response_size(4, 1, 4, "HTTP"),
+            Err(GabbyError::ResponseTooLarge {
+                max_bytes: 4,
+                kind: "HTTP"
+            })
+        ));
+        assert!(matches!(
+            check_response_size(8, 1, 8, "SSE"),
+            Err(GabbyError::ResponseTooLarge {
+                max_bytes: 8,
+                kind: "SSE"
+            })
+        ));
+        assert!(matches!(
+            Client::new("http://127.0.0.1:8000", "agent")
+                .expect("create client")
+                .with_max_response_bytes(0),
+            Err(GabbyError::InvalidResponseLimit)
         ));
     }
 

@@ -17,6 +17,7 @@ package gabby
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -190,5 +191,47 @@ func stringPointer(value string) *string { return &value }
 func TestClientRequiresHTTPSOutsideLoopback(t *testing.T) {
 	if _, err := New("http://example.com", "agent"); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 		t.Fatalf("New() error = %v, want HTTPS validation error", err)
+	}
+}
+
+func TestResponseBodyUsesConfigurableLimit(t *testing.T) {
+	client, err := New("http://127.0.0.1:8000", "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if client.MaxResponseBytes != DefaultMaxResponseBytes {
+		t.Fatalf("default response limit = %d, want %d", client.MaxResponseBytes, DefaultMaxResponseBytes)
+	}
+	client.MaxResponseBytes = 4
+	if body, err := readResponseBody(strings.NewReader("four"), client.responseLimit(), false); err != nil || string(body) != "four" {
+		t.Fatalf("readResponseBody() = %q, %v", body, err)
+	}
+	_, err = readResponseBody(strings.NewReader("oversized"), client.responseLimit(), false)
+	var limitErr *ResponseLimitError
+	if !errors.As(err, &limitErr) || limitErr.MaxBytes != 4 || limitErr.Stream {
+		t.Fatalf("readResponseBody() error = %#v, want HTTP response limit error", err)
+	}
+}
+
+func TestStreamUsesConfigurableResponseLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = writer.Write([]byte("data: {\"type\":\"text_delta\",\"data\":{}}\n\n"))
+	}))
+	defer server.Close()
+
+	client, err := New(server.URL, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.MaxResponseBytes = 8
+	_, streamErrors, err := client.Stream(context.Background(), Request{Input: "work"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = <-streamErrors
+	var limitErr *ResponseLimitError
+	if !errors.As(err, &limitErr) || !limitErr.Stream || limitErr.MaxBytes != 8 {
+		t.Fatalf("Stream() error = %#v, want SSE response limit error", err)
 	}
 }
