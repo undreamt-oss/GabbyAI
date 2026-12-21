@@ -28,11 +28,12 @@ separately published to npm, crates.io, or a Go module proxy.
 
 The language APIs are experimental in v0.1.x; their run and stream wire payloads follow the
 [beta-supported HTTP contract](../docs/API_STABILITY.md). The clients target
-`/v1/agents/{agent_name}/greeting`, `/run`, and `/stream`, support bearer
-authentication, and preserve the SSE idempotency and resume headers. The optional greeting is host
-display text; the clients do not retain conversation history. Pass context, memory, metadata, and
-host context explicitly for each run. Use HTTPS outside loopback and read API tokens from your
-deployment's secret store.
+`/health` and `/v1/agents/{agent_name}/greeting`, `/run`, and `/stream`, support bearer
+authentication, and preserve the SSE idempotency and resume headers. Health checks use the service
+endpoint for both named-agent and tenant-route clients and do not require bearer authentication. The
+optional greeting is host display text; the clients do not retain conversation history. Pass context,
+memory, metadata, and host context explicitly for each run. Use HTTPS outside loopback and read API
+tokens from your deployment's secret store.
 
 All three clients also support tenant-bound routes for run and stream requests. Use the authenticated
 tenant ID and route name issued by the host; the SDK does not authenticate users or choose tenant
@@ -52,6 +53,8 @@ const client = new GabbyClient({
   agentName: "support-agent",
   bearerToken: process.env.GABBY_API_TOKEN,
 });
+const health = await client.health();
+console.log(health.status);
 const greeting = await client.greeting();
 if (greeting) console.log(greeting); // display in the host application's chat UI
 const result = await client.run({ input: "Triage this ticket", include_trace: false });
@@ -78,6 +81,9 @@ for await (const event of client.stream({ input: "Summarize this report" })) {
 client, err := gabby.New("https://agents.example.com", "support-agent")
 if err != nil { panic(err) }
 client.Token = os.Getenv("GABBY_API_TOKEN")
+health, err := client.Health(ctx)
+if err != nil { return err }
+fmt.Println(health.Status)
 greeting, err := client.Greeting(ctx)
 if err != nil { return err }
 if greeting != nil { fmt.Println(*greeting) }
@@ -99,6 +105,8 @@ fmt.Println(tenantResult.Output)
 ```rust
 let client = gabby_client::Client::new("https://agents.example.com", "support-agent")?
     .with_bearer_token(std::env::var("GABBY_API_TOKEN")?);
+let health = client.health().await?;
+println!("{}", health.status);
 if let Some(greeting) = client.greeting().await? {
     println!("{}", greeting);
 }

@@ -47,6 +47,11 @@ pub struct RunResponse {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct HealthResponse {
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct StreamEvent {
     #[serde(rename = "type")]
     pub event_type: String,
@@ -69,7 +74,11 @@ pub enum GabbyError {
     #[error("greeting is only available for named-agent routes")]
     UnsupportedRouteOperation,
     #[error("{error_type}: {message} (HTTP {status})")]
-    Http { status: u16, error_type: String, message: String },
+    Http {
+        status: u16,
+        error_type: String,
+        message: String,
+    },
     #[error(transparent)]
     Transport(#[from] reqwest::Error),
     #[error("invalid SSE event: {0}")]
@@ -80,6 +89,8 @@ pub enum GabbyError {
     SseUtf8(#[from] std::str::Utf8Error),
     #[error("Gabby SSE event did not match the public event schema")]
     SseSchema,
+    #[error("Gabby health response did not match the public response schema")]
+    HealthSchema,
 }
 
 #[derive(Clone)]
@@ -94,7 +105,10 @@ pub struct Client {
 #[derive(Clone)]
 enum ClientTarget {
     Agent(String),
-    TenantRoute { tenant_id: String, route_name: String },
+    TenantRoute {
+        tenant_id: String,
+        route_name: String,
+    },
 }
 
 impl Client {
@@ -114,7 +128,9 @@ impl Client {
         }
         let agent_name = agent_name.into();
         if agent_name.trim().is_empty() {
-            return Err(GabbyError::InvalidUrl("agent name must not be empty".into()));
+            return Err(GabbyError::InvalidUrl(
+                "agent name must not be empty".into(),
+            ));
         }
         Ok(Self {
             http: HttpClient::new(),
@@ -136,7 +152,10 @@ impl Client {
         let route_name = route_name.into();
         validate_route_identifier("tenant ID", &tenant_id)?;
         validate_route_identifier("route name", &route_name)?;
-        client.target = ClientTarget::TenantRoute { tenant_id, route_name };
+        client.target = ClientTarget::TenantRoute {
+            tenant_id,
+            route_name,
+        };
         Ok(client)
     }
 
@@ -158,6 +177,28 @@ impl Client {
         self
     }
 
+    pub async fn health(&self) -> Result<HealthResponse, GabbyError> {
+        let response = self.http.get(self.health_endpoint()).send().await?;
+        if !response.status().is_success() {
+            return Err(decode_error(response).await);
+        }
+        let health: HealthResponse = response.json().await?;
+        if health.status != "ok" {
+            return Err(GabbyError::HealthSchema);
+        }
+        Ok(health)
+    }
+
+    fn health_endpoint(&self) -> Url {
+        let mut url = self.base_url.clone();
+        {
+            let mut segments = url.path_segments_mut().expect("HTTP URL is hierarchical");
+            segments.pop_if_empty();
+            segments.push("health");
+        }
+        url
+    }
+
     fn endpoint(&self, action: &str) -> Url {
         let mut url = self.base_url.clone();
         {
@@ -165,9 +206,16 @@ impl Client {
             segments.pop_if_empty();
             match &self.target {
                 ClientTarget::Agent(agent_name) => {
-                    segments.push("v1").push("agents").push(agent_name).push(action);
+                    segments
+                        .push("v1")
+                        .push("agents")
+                        .push(agent_name)
+                        .push(action);
                 }
-                ClientTarget::TenantRoute { tenant_id, route_name } => {
+                ClientTarget::TenantRoute {
+                    tenant_id,
+                    route_name,
+                } => {
                     segments
                         .push("v1")
                         .push("tenants")
@@ -201,13 +249,17 @@ impl Client {
             Some(token) => request.bearer_auth(token).send().await?,
             None => request.send().await?,
         };
-        if !response.status().is_success() { return Err(decode_error(response).await); }
+        if !response.status().is_success() {
+            return Err(decode_error(response).await);
+        }
         Ok(response.json::<GreetingResponse>().await?.greeting_message)
     }
 
     pub async fn run(&self, body: &RunRequest) -> Result<RunResponse, GabbyError> {
         let response = self.request("run", body).send().await?;
-        if !response.status().is_success() { return Err(decode_error(response).await); }
+        if !response.status().is_success() {
+            return Err(decode_error(response).await);
+        }
         Ok(response.json().await?)
     }
 
@@ -217,11 +269,19 @@ impl Client {
         idempotency_key: Option<&str>,
         last_event_id: Option<&str>,
     ) -> Result<impl futures_util::Stream<Item = Result<StreamEvent, GabbyError>>, GabbyError> {
-        let mut request = self.request("stream", body).header(header::ACCEPT, "text/event-stream");
-        if let Some(key) = idempotency_key { request = request.header("Idempotency-Key", key); }
-        if let Some(id) = last_event_id { request = request.header("Last-Event-ID", id); }
+        let mut request = self
+            .request("stream", body)
+            .header(header::ACCEPT, "text/event-stream");
+        if let Some(key) = idempotency_key {
+            request = request.header("Idempotency-Key", key);
+        }
+        if let Some(id) = last_event_id {
+            request = request.header("Last-Event-ID", id);
+        }
         let response = request.send().await?;
-        if !response.status().is_success() { return Err(decode_error(response).await); }
+        if !response.status().is_success() {
+            return Err(decode_error(response).await);
+        }
         Ok(parse_sse(response))
     }
 }
@@ -247,14 +307,23 @@ async fn decode_error(response: Response) -> GabbyError {
     let detail = value.get("detail").unwrap_or(&value);
     GabbyError::Http {
         status: status.as_u16(),
-        error_type: detail.get("error_type").and_then(Value::as_str).unwrap_or("HTTPError").into(),
-        message: detail.get("error").and_then(Value::as_str)
+        error_type: detail
+            .get("error_type")
+            .and_then(Value::as_str)
+            .unwrap_or("HTTPError")
+            .into(),
+        message: detail
+            .get("error")
+            .and_then(Value::as_str)
             .or_else(|| detail.as_str())
-            .unwrap_or(status.canonical_reason().unwrap_or("request failed")).into(),
+            .unwrap_or(status.canonical_reason().unwrap_or("request failed"))
+            .into(),
     }
 }
 
-fn parse_sse(response: Response) -> impl futures_util::Stream<Item = Result<StreamEvent, GabbyError>> {
+fn parse_sse(
+    response: Response,
+) -> impl futures_util::Stream<Item = Result<StreamEvent, GabbyError>> {
     async_stream::try_stream! {
         let mut source = response.bytes_stream();
         let mut buffer = Vec::<u8>::new();
@@ -276,7 +345,10 @@ fn parse_sse(response: Response) -> impl futures_util::Stream<Item = Result<Stre
 }
 
 fn sse_boundary(buffer: &[u8]) -> Option<(usize, usize)> {
-    let lf = buffer.windows(2).position(|pair| pair == b"\n\n").map(|index| (index, 2));
+    let lf = buffer
+        .windows(2)
+        .position(|pair| pair == b"\n\n")
+        .map(|index| (index, 2));
     let crlf = buffer
         .windows(4)
         .position(|pair| pair == b"\r\n\r\n")
@@ -293,21 +365,78 @@ fn parse_sse_block(block: &[u8]) -> Result<Option<StreamEvent>, GabbyError> {
     let mut data = Vec::new();
     let mut id = None;
     for line in text.lines() {
-        if line.is_empty() || line.starts_with(':') { continue; }
+        if line.is_empty() || line.starts_with(':') {
+            continue;
+        }
         let (field, value) = line.split_once(':').unwrap_or((line, ""));
         let value = value.strip_prefix(' ').unwrap_or(value);
-        match field { "data" => data.push(value), "id" => id = Some(value.to_owned()), _ => {} }
+        match field {
+            "data" => data.push(value),
+            "id" => id = Some(value.to_owned()),
+            _ => {}
+        }
     }
-    if data.is_empty() { return Ok(None); }
+    if data.is_empty() {
+        return Ok(None);
+    }
     let mut event: StreamEvent = serde_json::from_str(&data.join("\n"))?;
-    if event.event_type.is_empty() || !event.data.is_object() { return Err(GabbyError::SseSchema); }
-    if event.event_id.is_none() { event.event_id = id; }
+    if event.event_type.is_empty() || !event.data.is_object() {
+        return Err(GabbyError::SseSchema);
+    }
+    if event.event_id.is_none() {
+        event.event_id = id;
+    }
     Ok(Some(event))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_uses_public_service_route() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build async test runtime");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let address = listener.local_addr().expect("read listener address");
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept health request");
+            let mut request = BufReader::new(stream);
+            let mut line = String::new();
+            request.read_line(&mut line).expect("read request line");
+            assert_eq!(line.trim(), "GET /prefix/health HTTP/1.1");
+            let mut authorization = false;
+            loop {
+                line.clear();
+                request.read_line(&mut line).expect("read request headers");
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                authorization |= line.to_ascii_lowercase().starts_with("authorization:");
+            }
+            assert!(!authorization, "health must not send bearer credentials");
+            request
+                .get_mut()
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}",
+                )
+                .expect("write health response");
+        });
+
+        let client = Client::for_route(&format!("http://{address}/prefix"), "team-7", "support")
+            .expect("create tenant client")
+            .with_bearer_token("test-token");
+        let health = runtime
+            .block_on(client.health())
+            .expect("health request succeeds");
+        assert_eq!(health.status, "ok");
+        server.join().expect("health server thread completes");
+    }
 
     #[test]
     fn parses_api_sse_envelope_and_event_id() {
@@ -324,8 +453,8 @@ mod tests {
 
     #[test]
     fn rejects_sse_envelopes_outside_public_schema() {
-        let error = parse_sse_block(b"data: {\"type\":\"\",\"data\":{}}\n\n")
-            .expect_err("empty type");
+        let error =
+            parse_sse_block(b"data: {\"type\":\"\",\"data\":{}}\n\n").expect_err("empty type");
         assert!(matches!(error, GabbyError::SseSchema));
     }
 

@@ -23,6 +23,33 @@ import (
 	"testing"
 )
 
+func TestHealthUsesPublicServiceEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet || request.URL.Path != "/health" {
+			t.Errorf("health request = %s %s", request.Method, request.URL.Path)
+		}
+		if request.Header.Get("Authorization") != "" {
+			t.Errorf("health request unexpectedly sent authorization: %v", request.Header)
+		}
+		if request.Header.Get("Accept") != "application/json" {
+			t.Errorf("health Accept header = %q", request.Header.Get("Accept"))
+		}
+		_, _ = writer.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer server.Close()
+
+	client, err := NewForRoute(server.URL, "team-7", "support")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Token = "test-token"
+
+	health, err := client.Health(context.Background())
+	if err != nil || health.Status != "ok" {
+		t.Fatalf("Health() = %#v, %v", health, err)
+	}
+}
+
 func TestClientMatchesVersionedAPI(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer test-token" {

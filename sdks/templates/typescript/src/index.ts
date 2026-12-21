@@ -56,6 +56,10 @@ export interface RunResponse {
   trace: JsonObject | null;
 }
 
+export interface HealthResponse {
+  status: string;
+}
+
 export interface StreamEvent {
   type: string;
   data: JsonObject;
@@ -154,6 +158,24 @@ export class GabbyClient {
     if (this.modelAlias !== undefined) headers["X-Gabby-Model"] = this.modelAlias;
     if (accept !== undefined) headers.accept = accept;
     return headers;
+  }
+
+  async health(signal?: AbortSignal): Promise<HealthResponse> {
+    const response = await this.fetchImpl(`${this.baseUrl}/health`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal,
+    });
+    if (!response.ok) throw await this.toError(response);
+    const value: unknown = await response.json();
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new TypeError("Gabby health response did not match the public response schema");
+    }
+    const status = (value as Record<string, unknown>).status;
+    if (status !== "ok") {
+      throw new TypeError("Gabby health response did not match the public response schema");
+    }
+    return { status };
   }
 
   async greeting(signal?: AbortSignal): Promise<string | null> {
