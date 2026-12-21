@@ -58,6 +58,21 @@ test("greets and runs against the versioned API with bearer auth", async () => {
   assert.deepEqual(JSON.parse(requests[1].init.body), { input: "work" });
 });
 
+test("rejects greeting responses outside the public schema", async () => {
+  for (const greeting of [{}, { greeting_message: 42 }, []]) {
+    const client = new GabbyClient({
+      baseUrl: "http://127.0.0.1:8000",
+      agentName: "support-agent",
+      fetch: async () => Response.json(greeting),
+    });
+
+    await assert.rejects(client.greeting(), {
+      name: "TypeError",
+      message: "Gabby greeting response did not match the public response schema",
+    });
+  }
+});
+
 test("rejects successful run responses outside the public schema", async () => {
   const client = new GabbyClient({
     baseUrl: "http://127.0.0.1:8000",

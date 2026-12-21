@@ -149,6 +149,8 @@ is retained when the checked-in SDKs are regenerated.
 Successful run responses are checked against Gabby's response schema: `output` and `trace_id` must
 be strings, `metadata` must be an object when present, and `trace` must be an object or `null` when
 present. Missing metadata defaults to an empty object, and missing trace defaults to `null`.
+Greeting responses require a `greeting_message` field containing a string or `null`; malformed or
+incomplete responses fail consistently across all three SDKs.
 
 ## Validation
 

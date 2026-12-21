@@ -60,11 +60,6 @@ pub struct StreamEvent {
     pub event_id: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct GreetingResponse {
-    greeting_message: Option<String>,
-}
-
 #[derive(Debug, Error)]
 pub enum GabbyError {
     #[error("invalid base URL: {0}")]
@@ -95,6 +90,8 @@ pub enum GabbyError {
     HealthSchema,
     #[error("Gabby run response did not match the public response schema")]
     RunSchema,
+    #[error("Gabby greeting response did not match the public response schema")]
+    GreetingSchema,
 }
 
 #[derive(Clone)]
@@ -293,7 +290,7 @@ impl Client {
         if !response.status().is_success() {
             return Err(decode_error(response).await);
         }
-        Ok(response.json::<GreetingResponse>().await?.greeting_message)
+        decode_greeting_response(response.json().await?)
     }
 
     pub async fn run(&self, body: &RunRequest) -> Result<RunResponse, GabbyError> {
@@ -370,6 +367,15 @@ fn decode_run_response(value: Value) -> Result<RunResponse, GabbyError> {
         trace_id,
         trace,
     })
+}
+
+fn decode_greeting_response(value: Value) -> Result<Option<String>, GabbyError> {
+    let object = value.as_object().ok_or(GabbyError::GreetingSchema)?;
+    match object.get("greeting_message") {
+        Some(Value::String(greeting)) => Ok(Some(greeting.clone())),
+        Some(Value::Null) => Ok(None),
+        _ => Err(GabbyError::GreetingSchema),
+    }
 }
 
 async fn decode_error(response: Response) -> GabbyError {
@@ -585,6 +591,31 @@ mod tests {
             assert!(matches!(
                 decode_run_response(invalid),
                 Err(GabbyError::RunSchema)
+            ));
+        }
+    }
+
+    #[test]
+    fn validates_greeting_response_schema() {
+        assert_eq!(
+            decode_greeting_response(serde_json::json!({"greeting_message": "Hello"}))
+                .expect("valid greeting"),
+            Some("Hello".into())
+        );
+        assert_eq!(
+            decode_greeting_response(serde_json::json!({"greeting_message": null}))
+                .expect("null greeting"),
+            None
+        );
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({"greeting_message": 42}),
+            serde_json::json!([]),
+            serde_json::json!(null),
+        ] {
+            assert!(matches!(
+                decode_greeting_response(invalid),
+                Err(GabbyError::GreetingSchema)
             ));
         }
     }
