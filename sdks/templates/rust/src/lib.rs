@@ -177,6 +177,12 @@ impl Client {
         self
     }
 
+    /// Use a configured `reqwest::Client` for timeouts, proxies, TLS, or custom transport settings.
+    pub fn with_http_client(mut self, http: reqwest::Client) -> Self {
+        self.http = http;
+        self
+    }
+
     pub async fn health(&self) -> Result<HealthResponse, GabbyError> {
         let response = self.http.get(self.health_endpoint()).send().await?;
         if !response.status().is_success() {
@@ -411,6 +417,7 @@ mod tests {
             request.read_line(&mut line).expect("read request line");
             assert_eq!(line.trim(), "GET /prefix/health HTTP/1.1");
             let mut authorization = false;
+            let mut configured_transport = false;
             loop {
                 line.clear();
                 request.read_line(&mut line).expect("read request headers");
@@ -418,8 +425,13 @@ mod tests {
                     break;
                 }
                 authorization |= line.to_ascii_lowercase().starts_with("authorization:");
+                if line.to_ascii_lowercase().starts_with("x-sdk-transport:") {
+                    assert_eq!(line.trim(), "x-sdk-transport: configured");
+                    configured_transport = true;
+                }
             }
             assert!(!authorization, "health must not send bearer credentials");
+            assert!(configured_transport, "configured HTTP client must be used");
             request
                 .get_mut()
                 .write_all(
@@ -431,6 +443,16 @@ mod tests {
         let client = Client::for_route(&format!("http://{address}/prefix"), "team-7", "support")
             .expect("create tenant client")
             .with_bearer_token("test-token");
+        let mut headers = header::HeaderMap::new();
+        headers.insert(
+            "x-sdk-transport",
+            header::HeaderValue::from_static("configured"),
+        );
+        let http = HttpClient::builder()
+            .default_headers(headers)
+            .build()
+            .expect("build configured HTTP client");
+        let client = client.with_http_client(http);
         let health = runtime
             .block_on(client.health())
             .expect("health request succeeds");

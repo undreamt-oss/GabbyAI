@@ -103,7 +103,11 @@ fmt.Println(tenantResult.Output)
 ## Rust
 
 ```rust
+let http_client = reqwest::Client::builder()
+    .timeout(std::time::Duration::from_secs(30))
+    .build()?;
 let client = gabby_client::Client::new("https://agents.example.com", "support-agent")?
+    .with_http_client(http_client)
     .with_bearer_token(std::env::var("GABBY_API_TOKEN")?);
 let health = client.health().await?;
 println!("{}", health.status);
@@ -125,6 +129,10 @@ let tenant_result = tenant_client.run(&gabby_client::RunRequest {
 }).await?;
 println!("{}", tenant_result.output);
 ```
+
+Rust callers can pass a configured `reqwest::Client` with `with_http_client` to set their own
+timeouts, proxy, TLS, and transport options. TypeScript and Go expose the corresponding `fetch` and
+`http.Client` configuration hooks.
 
 SSE clients yield the API's typed JSON event envelopes. Resume a disconnected stream by reusing the
 same idempotency key and passing the last event ID received. The server's documented retention and
