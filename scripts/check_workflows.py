@@ -160,6 +160,14 @@ def main() -> int:
                 failures.append(f"CI platform job does not include the {runner} runner.")
         if "python-version: ${{ matrix.python-version }}" not in ci_platform:
             failures.append("CI platform job must run its supported Python version matrix.")
+        ci_quality = ci.partition("  quality:\n")[2]
+        for required in (
+            "Verify checked-in SDKs match their templates",
+            "uv run --no-sync python scripts/generate_client_sdks.py",
+            "git diff --exit-code -- sdks/typescript sdks/go sdks/rust",
+        ):
+            if required not in ci_quality:
+                failures.append(f"CI quality job must include {required!r}.")
         ci_sandbox = ci.partition("  sandbox-live:\n")[2].partition("  quality:\n")[0]
         for required in (
             "runs-on: ubuntu-24.04",

@@ -58,6 +58,40 @@ test("greets and runs against the versioned API with bearer auth", async () => {
   assert.deepEqual(JSON.parse(requests[1].init.body), { input: "work" });
 });
 
+test("uses the configured tenant route and model alias for run and stream", async () => {
+  const requests = [];
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000/prefix",
+    tenantId: "team-7",
+    routeName: "support",
+    modelAlias: "fast",
+    bearerToken: "test-token",
+    fetch: async (url, init) => {
+      requests.push({ url: String(url), init });
+      if (init.headers.accept === "text/event-stream") {
+        return new Response('id: 7\ndata: {"type":"text_delta","data":{"text":"hi"}}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      return Response.json({ output: "Done", metadata: {}, trace_id: "trace-1", trace: null });
+    },
+  });
+
+  assert.equal((await client.run({ input: "work" })).output, "Done");
+  const events = [];
+  for await (const event of client.stream({ input: "work" })) events.push(event);
+
+  assert.deepEqual(requests.map(({ url }) => url), [
+    "http://127.0.0.1:8000/prefix/v1/tenants/team-7/routes/support/run",
+    "http://127.0.0.1:8000/prefix/v1/tenants/team-7/routes/support/stream",
+  ]);
+  for (const { init } of requests) {
+    assert.equal(init.headers.authorization, "Bearer test-token");
+    assert.equal(init.headers["X-Gabby-Model"], "fast");
+  }
+  assert.deepEqual(events, [{ type: "text_delta", data: { text: "hi" }, event_id: "7" }]);
+});
+
 test("rejects greeting responses outside the public schema", async () => {
   for (const greeting of [{}, { greeting_message: 42 }, []]) {
     const client = new GabbyClient({
