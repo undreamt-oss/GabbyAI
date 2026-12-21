@@ -31,6 +31,8 @@ async def main() -> None:
     async with GabbyClient(
         "https://agents.example.com", "researcher", bearer_token="read-from-your-secret-store"
     ) as client:
+        health = await client.ahealth()
+        print(health.status)
         greeting = await client.agreeting()
         if greeting:
             print(greeting)  # display in the host application's chat UI
@@ -51,7 +53,9 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Synchronous applications can use `greeting()`, `run()`, and `stream()` with the same connection.
+Synchronous applications can use `health()`, `greeting()`, `run()`, and `stream()` with the same
+connection. `ahealth()` and `health()` check the service-wide `/health` endpoint and return a
+`HealthResult`; this request does not require an agent route or send the configured bearer token.
 `agreeting()` and `greeting()` return the optional configured host-display text, or `None` when it is
 unset. The greeting is fetched from `GET /v1/agents/{agent_name}/greeting` and is never inserted
 into the model prompt or run response. A client must use either the async or sync interface

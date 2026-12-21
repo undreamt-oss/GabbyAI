@@ -45,7 +45,7 @@ from .auth import (
     TokenRevocationChecker,
 )
 from .autorag import AutoRAGRetriever
-from .client import GabbyAPIError, GabbyClient, RunResult, StreamEvent
+from .client import GabbyAPIError, GabbyClient, HealthResult, RunResult, StreamEvent
 from .composition import AgentTool
 from .config import (
     AgentDefinition,
@@ -323,6 +323,7 @@ __all__ = [
     "Agent",
     "GabbyAPIError",
     "GabbyClient",
+    "HealthResult",
     "RunResult",
     "StreamEvent",
     "AgentDefinition",

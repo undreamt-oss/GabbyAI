@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 import pytest
 
-from gabby import GabbyAPIError, GabbyClient, RunResult, StreamEvent
+from gabby import GabbyAPIError, GabbyClient, HealthResult, RunResult, StreamEvent
 
 
 def _transport(handler: Any) -> httpx.MockTransport:
@@ -64,6 +64,38 @@ async def test_async_run_posts_stateless_context_and_parses_result() -> None:
         "host_context": {"user_preferences": {"locale": "en-AU"}},
         "include_trace": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_async_health_uses_public_endpoint_without_authentication() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"status": "ok"})
+
+    async with GabbyClient(
+        "http://localhost", "agent", bearer_token="secret", transport=_transport(handle)
+    ) as client:
+        assert await client.ahealth() == HealthResult("ok")
+
+    assert len(requests) == 1
+    assert requests[0].method == "GET"
+    assert requests[0].url.path == "/health"
+    assert requests[0].headers["accept"] == "application/json"
+    assert "authorization" not in requests[0].headers
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{}, {"status": "degraded"}, []])
+async def test_async_health_rejects_invalid_response_schema(body: object) -> None:
+    async with GabbyClient(
+        "http://localhost",
+        "agent",
+        transport=_transport(lambda request: httpx.Response(200, json=body)),
+    ) as client:
+        with pytest.raises(ValueError, match="health response did not match"):
+            await client.ahealth()
 
 
 @pytest.mark.asyncio
@@ -151,6 +183,15 @@ def test_sync_wrappers_reuse_client_and_close_cleanly() -> None:
         assert client.run("one").output == "ok"
         assert [event.type for event in client.stream("two")] == ["completed"]
     assert calls == 2
+
+
+def test_sync_health_is_available_to_route_free_clients() -> None:
+    with GabbyClient(
+        "http://localhost",
+        "agent",
+        transport=_transport(lambda request: httpx.Response(200, json={"status": "ok"})),
+    ) as client:
+        assert client.health() == HealthResult("ok")
 
 
 @pytest.mark.parametrize(

@@ -36,6 +36,9 @@ memory, metadata, and host context explicitly for each run. Use HTTPS outside lo
 tokens from your deployment's secret store. Stream responses are accepted only when the service
 returns the `text/event-stream` media type.
 
+The Python client exposes the same unauthenticated health check through `ahealth()` and `health()`;
+both return a typed `HealthResult`.
+
 All three clients also support tenant-bound routes for run and stream requests. Use the authenticated
 tenant ID and route name issued by the host; the SDK does not authenticate users or choose tenant
 identity. A configured model alias is sent in the `X-Gabby-Model` header.
