@@ -26,6 +26,7 @@ import (
 
 func TestHealthUsesPublicServiceEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
 		if request.Method != http.MethodGet || request.URL.Path != "/health" {
 			t.Errorf("health request = %s %s", request.Method, request.URL.Path)
 		}
@@ -53,6 +54,7 @@ func TestHealthUsesPublicServiceEndpoint(t *testing.T) {
 
 func TestClientMatchesVersionedAPI(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
 		if request.Header.Get("Authorization") != "Bearer test-token" {
 			t.Errorf("missing bearer authorization: %v", request.Header)
 		}
@@ -109,6 +111,34 @@ func TestClientMatchesVersionedAPI(t *testing.T) {
 	}
 	if streamErr := <-errors; streamErr != nil {
 		t.Fatal(streamErr)
+	}
+}
+
+func TestSuccessfulJSONEndpointsRequireJSONContentType(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = writer.Write([]byte("<html>unexpected</html>"))
+	}))
+	defer server.Close()
+
+	client, err := New(server.URL, "support-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{name: "health", call: func() error { _, err := client.Health(context.Background()); return err }},
+		{name: "greeting", call: func() error { _, err := client.Greeting(context.Background()); return err }},
+		{name: "run", call: func() error { _, err := client.Run(context.Background(), Request{Input: "work"}); return err }},
+	}
+	for _, item := range calls {
+		t.Run(item.name, func(t *testing.T) {
+			if err := item.call(); err == nil || !strings.Contains(err.Error(), "did not return application/json") {
+				t.Fatalf("call error = %v, want JSON content type error", err)
+			}
+		})
 	}
 }
 
@@ -262,6 +292,19 @@ func TestValidateStreamContentType(t *testing.T) {
 	for _, value := range []string{"", "application/json", "text/event-streaming"} {
 		if err := validateStreamContentType(value); err == nil {
 			t.Errorf("validateStreamContentType(%q) succeeded, want error", value)
+		}
+	}
+}
+
+func TestValidateJSONContentType(t *testing.T) {
+	for _, value := range []string{"application/json", "Application/JSON; charset=utf-8"} {
+		if err := validateJSONContentType(value, "run"); err != nil {
+			t.Errorf("validateJSONContentType(%q) error = %v", value, err)
+		}
+	}
+	for _, value := range []string{"", "text/html", "application/problem+json", "application/jsonp"} {
+		if err := validateJSONContentType(value, "run"); err == nil {
+			t.Errorf("validateJSONContentType(%q) succeeded, want error", value)
 		}
 	}
 }

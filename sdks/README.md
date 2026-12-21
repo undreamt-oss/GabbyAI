@@ -34,7 +34,8 @@ endpoint for both named-agent and tenant-route clients and do not require bearer
 optional greeting is host display text; the clients do not retain conversation history. Pass context,
 memory, metadata, and host context explicitly for each run. Use HTTPS outside loopback and read API
 tokens from your deployment's secret store. Stream responses are accepted only when the service
-returns the `text/event-stream` media type.
+returns the `text/event-stream` media type. Successful health, greeting, and run responses must use
+the `application/json` media type; error responses retain their structured error handling.
 
 The Python client exposes the same unauthenticated health check through `ahealth()` and `health()`;
 both return a typed `HealthResult`.

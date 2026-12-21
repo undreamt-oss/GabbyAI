@@ -127,6 +127,27 @@ test("rejects successful run responses outside the public schema", async () => {
   });
 });
 
+test("rejects successful JSON responses with a non-JSON content type", async () => {
+  for (const [endpoint, invoke] of [
+    ["health", (client) => client.health()],
+    ["greeting", (client) => client.greeting()],
+    ["run", (client) => client.run({ input: "work" })],
+  ]) {
+    const client = new GabbyClient({
+      baseUrl: "http://127.0.0.1:8000",
+      agentName: "support-agent",
+      fetch: async () => new Response("<html>unexpected response</html>", {
+        headers: { "content-type": "text/html" },
+      }),
+    });
+
+    await assert.rejects(invoke(client), {
+      name: "TypeError",
+      message: `Gabby ${endpoint} endpoint did not return application/json`,
+    });
+  }
+});
+
 test("defaults omitted run metadata and trace fields", async () => {
   const client = new GabbyClient({
     baseUrl: "http://127.0.0.1:8000",

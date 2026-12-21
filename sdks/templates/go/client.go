@@ -181,6 +181,9 @@ func (c *Client) Health(ctx context.Context) (HealthResponse, error) {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return HealthResponse{}, decodeError(response, c.responseLimit())
 	}
+	if err := validateJSONContentType(response.Header.Get("Content-Type"), "health"); err != nil {
+		return HealthResponse{}, err
+	}
 	body, err := readResponseBody(response.Body, c.responseLimit(), false)
 	if err != nil {
 		return HealthResponse{}, err
@@ -218,6 +221,9 @@ func (c *Client) Greeting(ctx context.Context) (*string, error) {
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, decodeError(response, c.responseLimit())
+	}
+	if err := validateJSONContentType(response.Header.Get("Content-Type"), "greeting"); err != nil {
+		return nil, err
 	}
 	body, err := readResponseBody(response.Body, c.responseLimit(), false)
 	if err != nil {
@@ -288,6 +294,9 @@ func (c *Client) Run(ctx context.Context, body Request) (Response, error) {
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return Response{}, decodeError(response, c.responseLimit())
+	}
+	if err := validateJSONContentType(response.Header.Get("Content-Type"), "run"); err != nil {
+		return Response{}, err
 	}
 	responseBody, err := readResponseBody(response.Body, c.responseLimit(), false)
 	if err != nil {
@@ -489,6 +498,14 @@ func validateStreamContentType(value string) error {
 	mediaType, _, err := mime.ParseMediaType(value)
 	if err != nil || mediaType != "text/event-stream" {
 		return fmt.Errorf("Gabby stream endpoint did not return text/event-stream")
+	}
+	return nil
+}
+
+func validateJSONContentType(value, endpoint string) error {
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil || !strings.EqualFold(mediaType, "application/json") {
+		return fmt.Errorf("Gabby %s endpoint did not return application/json", endpoint)
 	}
 	return nil
 }

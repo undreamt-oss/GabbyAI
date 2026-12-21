@@ -59,6 +59,7 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 - Added matching runtime schema checks for successful run responses in the TypeScript, Go, and Rust
   SDKs.
 - Added asynchronous and synchronous health checks to the Python HTTP client.
+- Aligned Python, TypeScript, Go, and Rust clients on successful JSON response media-type checks.
 - Tightened MCP tool exposure and starter-pack prerequisites; validated all three source packs and
   exercised signed package verification and installation with a temporary key. Signed release
   assets remain conditional on the publisher signing job and independently trusted key identity.

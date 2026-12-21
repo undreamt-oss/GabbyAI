@@ -199,6 +199,8 @@ class GabbyClient:
         async with client.stream(
             "GET", f"{self._base_url}/health", headers={"Accept": "application/json"}
         ) as response:
+            if response.is_success:
+                _require_json_content_type(response, "health")
             body = await self._read_bounded(response)
             self._raise_for_response(response, body)
         try:
@@ -229,6 +231,8 @@ class GabbyClient:
         async with client.stream(
             "POST", url, json=payload, headers=self._request_headers()
         ) as response:
+            if response.is_success:
+                _require_json_content_type(response, "run")
             body = await self._read_bounded(response)
             self._raise_for_response(response, body)
         try:
@@ -255,6 +259,8 @@ class GabbyClient:
         self._bind("async")
         client = self._get_client()
         async with client.stream("GET", self._url("greeting"), headers=self._headers) as response:
+            if response.is_success:
+                _require_json_content_type(response, "greeting")
             body = await self._read_bounded(response)
             self._raise_for_response(response, body)
         try:
@@ -506,6 +512,12 @@ class GabbyClient:
         except (json.JSONDecodeError, UnicodeDecodeError):
             pass
         raise GabbyAPIError(response.status_code, error_type, message)
+
+
+def _require_json_content_type(response: httpx.Response, endpoint: str) -> None:
+    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise ValueError(f"Gabby {endpoint} endpoint did not return application/json")
 
 
 async def _decode_sse(response: httpx.Response, *, max_bytes: int) -> AsyncIterator[StreamEvent]:

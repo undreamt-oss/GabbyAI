@@ -72,6 +72,8 @@ pub enum GabbyError {
     InvalidResponseLimit,
     #[error("Gabby stream endpoint did not return text/event-stream")]
     StreamContentType,
+    #[error("Gabby {0} endpoint did not return application/json")]
+    JsonContentType(&'static str),
     #[error("invalid SSE resume headers: {0}")]
     InvalidResumeHeaders(&'static str),
     #[error("greeting is only available for named-agent routes")]
@@ -235,6 +237,7 @@ impl Client {
         if !response.status().is_success() {
             return Err(decode_error(response, self.max_response_bytes).await);
         }
+        validate_json_content_type(&response, "health")?;
         let bytes = read_bounded_response(response, self.max_response_bytes).await?;
         let health: HealthResponse = serde_json::from_slice(&bytes).map_err(GabbyError::Json)?;
         if health.status != "ok" {
@@ -313,6 +316,7 @@ impl Client {
         if !response.status().is_success() {
             return Err(decode_error(response, self.max_response_bytes).await);
         }
+        validate_json_content_type(&response, "greeting")?;
         let bytes = read_bounded_response(response, self.max_response_bytes).await?;
         decode_greeting_response(serde_json::from_slice(&bytes).map_err(GabbyError::Json)?)
     }
@@ -322,6 +326,7 @@ impl Client {
         if !response.status().is_success() {
             return Err(decode_error(response, self.max_response_bytes).await);
         }
+        validate_json_content_type(&response, "run")?;
         let bytes = read_bounded_response(response, self.max_response_bytes).await?;
         decode_run_response(serde_json::from_slice(&bytes).map_err(GabbyError::Json)?)
     }
@@ -362,6 +367,27 @@ fn is_event_stream_content_type(value: Option<&str>) -> bool {
     value
         .and_then(|value| value.split(';').next())
         .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"))
+}
+
+fn validate_json_content_type(
+    response: &Response,
+    endpoint: &'static str,
+) -> Result<(), GabbyError> {
+    let value = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    if is_json_content_type(value) {
+        Ok(())
+    } else {
+        Err(GabbyError::JsonContentType(endpoint))
+    }
+}
+
+fn is_json_content_type(value: Option<&str>) -> bool {
+    value
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
 }
 
 fn validate_resume_headers(
@@ -679,6 +705,63 @@ mod tests {
     }
 
     #[test]
+    fn successful_json_endpoints_reject_non_json_content_types() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build async test runtime");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let address = listener.local_addr().expect("read listener address");
+        let server = std::thread::spawn(move || {
+            for expected_path in [
+                "/health",
+                "/v1/agents/agent/greeting",
+                "/v1/agents/agent/run",
+            ] {
+                let (stream, _) = listener.accept().expect("accept API request");
+                let mut request = BufReader::new(stream);
+                let mut line = String::new();
+                request.read_line(&mut line).expect("read request line");
+                assert!(line.contains(expected_path), "unexpected request: {line}");
+                loop {
+                    line.clear();
+                    request.read_line(&mut line).expect("read request headers");
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                request
+                    .get_mut()
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 8\r\nConnection: close\r\n\r\nnot json",
+                    )
+                    .expect("write invalid media type response");
+            }
+        });
+
+        let client = Client::new(&format!("http://{address}"), "agent").expect("create client");
+        assert!(matches!(
+            runtime.block_on(client.health()),
+            Err(GabbyError::JsonContentType("health"))
+        ));
+        assert!(matches!(
+            runtime.block_on(client.greeting()),
+            Err(GabbyError::JsonContentType("greeting"))
+        ));
+        assert!(matches!(
+            runtime.block_on(client.run(&RunRequest {
+                input: "work".into(),
+                ..Default::default()
+            })),
+            Err(GabbyError::JsonContentType("run"))
+        ));
+        server.join().expect("test server thread completes");
+    }
+
+    #[test]
     fn parses_api_sse_envelope_and_event_id() {
         let event = parse_sse_block(
             b"id: event-7\ndata: {\"type\":\"text_delta\",\"data\":{\"text\":\"hello\"}}\n\n",
@@ -894,6 +977,18 @@ mod tests {
         assert!(!is_event_stream_content_type(None));
         assert!(!is_event_stream_content_type(Some("application/json")));
         assert!(!is_event_stream_content_type(Some("text/event-streaming")));
+    }
+
+    #[test]
+    fn validates_json_content_type() {
+        assert!(is_json_content_type(Some("application/json")));
+        assert!(is_json_content_type(Some(
+            "Application/JSON; charset=utf-8"
+        )));
+        assert!(!is_json_content_type(None));
+        assert!(!is_json_content_type(Some("text/html")));
+        assert!(!is_json_content_type(Some("application/problem+json")));
+        assert!(!is_json_content_type(Some("application/jsonp")));
     }
 
     #[test]
