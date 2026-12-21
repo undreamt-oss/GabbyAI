@@ -51,6 +51,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   the existing TypeScript and Go configuration options.
 - Aligned Go and Rust greeting response validation with the TypeScript and Python clients, rejecting
   responses that omit `greeting_message` or provide a non-string value.
+- Added a configurable 4 MiB default response limit to the TypeScript, Go, and Rust SDKs for HTTP
+  responses and total SSE streams.
 - Added matching runtime schema checks for successful run responses in the TypeScript, Go, and Rust
   SDKs.
 - Tightened MCP tool exposure and starter-pack prerequisites; validated all three source packs and

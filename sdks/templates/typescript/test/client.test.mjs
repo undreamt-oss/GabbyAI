@@ -73,6 +73,40 @@ test("rejects greeting responses outside the public schema", async () => {
   }
 });
 
+test("bounds HTTP and SSE response bodies with a configurable limit", async () => {
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    maxResponseBytes: 8,
+    fetch: async () => Response.json({ status: "ok" }),
+  });
+  await assert.rejects(client.health(), {
+    name: "GabbyResponseTooLargeError",
+    message: "Gabby HTTP response exceeded maxResponseBytes",
+  });
+  assert.throws(() => new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    maxResponseBytes: 0,
+  }), { message: "maxResponseBytes must be a positive safe integer" });
+
+  const streamClient = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    maxResponseBytes: 8,
+    fetch: async () => new Response("data: {\"type\":\"text_delta\"}\n\n"),
+  });
+  const consume = async () => {
+    for await (const _event of streamClient.stream({ input: "work" })) {
+      // Consume until the response limit is reached.
+    }
+  };
+  await assert.rejects(consume(), {
+    name: "GabbyResponseTooLargeError",
+    message: "Gabby SSE response exceeded maxResponseBytes",
+  });
+});
+
 test("rejects successful run responses outside the public schema", async () => {
   const client = new GabbyClient({
     baseUrl: "http://127.0.0.1:8000",

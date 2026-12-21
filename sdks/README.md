@@ -52,6 +52,7 @@ const client = new GabbyClient({
   baseUrl: "https://agents.example.com",
   agentName: "support-agent",
   bearerToken: process.env.GABBY_API_TOKEN,
+  maxResponseBytes: 8 * 1024 * 1024,
 });
 const health = await client.health();
 console.log(health.status);
@@ -81,6 +82,7 @@ for await (const event of client.stream({ input: "Summarize this report" })) {
 client, err := gabby.New("https://agents.example.com", "support-agent")
 if err != nil { panic(err) }
 client.Token = os.Getenv("GABBY_API_TOKEN")
+client.MaxResponseBytes = 8 << 20
 health, err := client.Health(ctx)
 if err != nil { return err }
 fmt.Println(health.Status)
@@ -109,6 +111,7 @@ let http_client = reqwest::Client::builder()
 let client = gabby_client::Client::new("https://agents.example.com", "support-agent")?
     .with_http_client(http_client)
     .with_header("X-Request-ID", "request-42")?
+    .with_max_response_bytes(8 * 1024 * 1024)?
     .with_bearer_token(std::env::var("GABBY_API_TOKEN")?);
 let health = client.health().await?;
 println!("{}", health.status);
@@ -135,6 +138,10 @@ Rust callers can pass a configured `reqwest::Client` with `with_http_client` to 
 timeouts, proxy, TLS, and transport options. Add per-client headers with `with_header`; these are
 sent on greeting, run, and stream requests. TypeScript and Go expose corresponding header and
 `fetch`/`http.Client` configuration hooks.
+
+Each SDK defaults to a 4 MiB response limit and lets callers raise it per client. The limit applies
+to health, greeting, run, error, and total SSE response bodies; an oversized response returns a
+typed limit error.
 
 SSE clients yield the API's typed JSON event envelopes. Resume a disconnected stream by reusing the
 same idempotency key and passing the last event ID received. The server's documented retention and

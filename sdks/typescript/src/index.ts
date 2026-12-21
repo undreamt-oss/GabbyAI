@@ -15,7 +15,7 @@
 /** Generated lightweight client for Gabby's versioned HTTP and SSE API. */
 
 export type JsonObject = Record<string, unknown>;
-const MAX_SSE_EVENT_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 function utf8ByteLength(value: string): number {
   let byteLength = 0;
@@ -97,6 +97,7 @@ interface GabbyClientCommonOptions {
   bearerToken?: string;
   headers?: Record<string, string>;
   fetch?: typeof fetch;
+  maxResponseBytes?: number;
 }
 
 export type GabbyClientOptions = GabbyClientCommonOptions & (
@@ -112,6 +113,13 @@ export class GabbyError extends Error {
   ) {
     super(`${errorType}: ${message}`);
     this.name = "GabbyError";
+  }
+}
+
+export class GabbyResponseTooLargeError extends Error {
+  constructor(public readonly maxBytes: number, public readonly responseKind: "HTTP" | "SSE") {
+    super(`Gabby ${responseKind} response exceeded maxResponseBytes`);
+    this.name = "GabbyResponseTooLargeError";
   }
 }
 
@@ -135,6 +143,7 @@ export class GabbyClient {
   private readonly tenantId?: string;
   private readonly routeName?: string;
   private readonly modelAlias?: string;
+  private readonly maxResponseBytes: number;
 
   constructor(options: GabbyClientOptions) {
     const agentName = options.agentName;
@@ -157,7 +166,12 @@ export class GabbyClient {
     if (options.modelAlias !== undefined && !hasTenantRoute) {
       throw new TypeError("modelAlias requires tenantId and routeName");
     }
+    const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1) {
+      throw new TypeError("maxResponseBytes must be a positive safe integer");
+    }
     this.baseUrl = validateBaseUrl(options.baseUrl).toString().replace(/\/$/, "");
+    this.maxResponseBytes = maxResponseBytes;
     this.fetchImpl = options.fetch ?? fetch;
     this.headers = { "content-type": "application/json", ...options.headers };
     if (options.modelAlias !== undefined && Object.keys(this.headers).some((name) => name.toLowerCase() === "x-gabby-model")) {
@@ -193,7 +207,7 @@ export class GabbyClient {
       signal,
     });
     if (!response.ok) throw await this.toError(response);
-    const value: unknown = await response.json();
+    const value: unknown = await this.responseJson(response);
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new TypeError("Gabby health response did not match the public response schema");
     }
@@ -214,7 +228,7 @@ export class GabbyClient {
       signal,
     });
     if (!response.ok) throw await this.toError(response);
-    const value: unknown = await response.json();
+    const value: unknown = await this.responseJson(response);
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new TypeError("Gabby greeting response did not match the public response schema");
     }
@@ -233,7 +247,7 @@ export class GabbyClient {
       signal,
     });
     if (!response.ok) throw await this.toError(response);
-    return parseRunResponse(await response.json());
+    return parseRunResponse(await this.responseJson(response));
   }
 
   async *stream(
@@ -255,14 +269,15 @@ export class GabbyClient {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let buffer = "";
     let bufferBytes = 0;
+    let responseBytes = 0;
     let pendingCarriageReturn = false;
     let completed = false;
 
     const append = (text: string): void => {
       if (!text) return;
       const additionalBytes = utf8ByteLength(text);
-      if (bufferBytes + additionalBytes > MAX_SSE_EVENT_BYTES) {
-        throw new Error("Gabby SSE event exceeded the 4 MiB limit");
+      if (bufferBytes + additionalBytes > this.maxResponseBytes) {
+        throw new GabbyResponseTooLargeError(this.maxResponseBytes, "SSE");
       }
       buffer += text;
       bufferBytes += additionalBytes;
@@ -323,6 +338,10 @@ export class GabbyClient {
           completed = true;
           break;
         }
+        responseBytes += value.byteLength;
+        if (responseBytes > this.maxResponseBytes) {
+          throw new GabbyResponseTooLargeError(this.maxResponseBytes, "SSE");
+        }
         yield* consumeText(decoder.decode(value, { stream: true }));
       }
       yield* consumeText(decoder.decode(), true);
@@ -342,7 +361,8 @@ export class GabbyClient {
 
   private async toError(response: Response): Promise<GabbyError> {
     try {
-      const body: unknown = await response.json();
+      const text = await this.readResponseText(response, "HTTP");
+      const body: unknown = JSON.parse(text);
       const envelope = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
       const detail = envelope.detail;
       const fields = typeof detail === "object" && detail !== null ? detail as Record<string, unknown> : envelope;
@@ -352,9 +372,48 @@ export class GabbyClient {
         typeof fields.error === "string" ? fields.error :
           typeof detail === "string" ? detail : response.statusText,
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof GabbyResponseTooLargeError) throw error;
       return new GabbyError(response.status, "HTTPError", response.statusText);
     }
+  }
+
+  private async responseJson(response: Response): Promise<unknown> {
+    return JSON.parse(await this.readResponseText(response, "HTTP"));
+  }
+
+  private async readResponseText(response: Response, responseKind: "HTTP" | "SSE"): Promise<string> {
+    if (!response.body) return "";
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > this.maxResponseBytes) {
+          throw new GabbyResponseTooLargeError(this.maxResponseBytes, responseKind);
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      try {
+        await reader.cancel();
+      } catch {
+        // Response cleanup after a read failure is best-effort.
+      }
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   }
 }
 

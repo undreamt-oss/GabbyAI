@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -62,19 +63,31 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.ErrorType, e.Message) }
 
-type Client struct {
-	BaseURL    string
-	AgentName  string
-	TenantID   string
-	RouteName  string
-	ModelAlias string
-	Token      string
-	Headers    http.Header
-	HTTP       *http.Client
+type ResponseLimitError struct {
+	MaxBytes int64
+	Stream   bool
 }
 
-const maxSSELineBytes = 4 * 1024 * 1024
-const maxSSEEventBytes = 4 * 1024 * 1024
+func (e *ResponseLimitError) Error() string {
+	if e.Stream {
+		return "Gabby SSE response exceeded MaxResponseBytes"
+	}
+	return "Gabby HTTP response exceeded MaxResponseBytes"
+}
+
+type Client struct {
+	BaseURL          string
+	AgentName        string
+	TenantID         string
+	RouteName        string
+	ModelAlias       string
+	Token            string
+	Headers          http.Header
+	HTTP             *http.Client
+	MaxResponseBytes int64
+}
+
+const DefaultMaxResponseBytes int64 = 4 * 1024 * 1024
 
 var routeIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -90,7 +103,7 @@ func New(baseURL, agentName string) (*Client, error) {
 	if strings.TrimSpace(agentName) == "" {
 		return nil, fmt.Errorf("agent name must not be empty")
 	}
-	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), AgentName: agentName, Headers: make(http.Header), HTTP: http.DefaultClient}, nil
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), AgentName: agentName, Headers: make(http.Header), HTTP: http.DefaultClient, MaxResponseBytes: DefaultMaxResponseBytes}, nil
 }
 
 // NewForRoute creates a client for a tenant-bound route. Set ModelAlias to select
@@ -109,7 +122,25 @@ func NewForRoute(baseURL, tenantID, routeName string) (*Client, error) {
 			return nil, fmt.Errorf("%s must be a URL-safe route identifier", name)
 		}
 	}
-	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), TenantID: tenantID, RouteName: routeName, Headers: make(http.Header), HTTP: http.DefaultClient}, nil
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), TenantID: tenantID, RouteName: routeName, Headers: make(http.Header), HTTP: http.DefaultClient, MaxResponseBytes: DefaultMaxResponseBytes}, nil
+}
+
+func (c *Client) responseLimit() int64 {
+	if c.MaxResponseBytes < 1 {
+		return DefaultMaxResponseBytes
+	}
+	return c.MaxResponseBytes
+}
+
+func readResponseBody(body io.Reader, limit int64, stream bool) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, &ResponseLimitError{MaxBytes: limit, Stream: stream}
+	}
+	return data, nil
 }
 
 func (c *Client) endpoint(action string) string {
@@ -147,10 +178,14 @@ func (c *Client) Health(ctx context.Context) (HealthResponse, error) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return HealthResponse{}, decodeError(response)
+		return HealthResponse{}, decodeError(response, c.responseLimit())
+	}
+	body, err := readResponseBody(response.Body, c.responseLimit(), false)
+	if err != nil {
+		return HealthResponse{}, err
 	}
 	var result HealthResponse
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+	if err := json.Unmarshal(body, &result); err != nil {
 		return HealthResponse{}, err
 	}
 	if result.Status != "ok" {
@@ -181,9 +216,13 @@ func (c *Client) Greeting(ctx context.Context) (*string, error) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, decodeError(response)
+		return nil, decodeError(response, c.responseLimit())
 	}
-	return decodeGreetingResponse(response.Body)
+	body, err := readResponseBody(response.Body, c.responseLimit(), false)
+	if err != nil {
+		return nil, err
+	}
+	return decodeGreetingResponse(bytes.NewReader(body))
 }
 
 func decodeGreetingResponse(body io.Reader) (*string, error) {
@@ -247,9 +286,13 @@ func (c *Client) Run(ctx context.Context, body Request) (Response, error) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return Response{}, decodeError(response)
+		return Response{}, decodeError(response, c.responseLimit())
 	}
-	result, err := decodeRunResponse(response.Body)
+	responseBody, err := readResponseBody(response.Body, c.responseLimit(), false)
+	if err != nil {
+		return Response{}, err
+	}
+	result, err := decodeRunResponse(bytes.NewReader(responseBody))
 	if err != nil {
 		return Response{}, err
 	}
@@ -317,7 +360,7 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		defer response.Body.Close()
-		return nil, nil, decodeError(response)
+		return nil, nil, decodeError(response, c.responseLimit())
 	}
 	events := make(chan Event)
 	errors := make(chan error, 1)
@@ -325,8 +368,19 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 		defer close(events)
 		defer close(errors)
 		defer response.Body.Close()
-		scanner := bufio.NewScanner(response.Body)
-		scanner.Buffer(make([]byte, 4096), maxSSELineBytes)
+		limit := c.responseLimit()
+		limitedBody := &io.LimitedReader{R: response.Body, N: limit + 1}
+		scanner := bufio.NewScanner(limitedBody)
+		maxInt := int(^uint(0) >> 1)
+		maxTokenSize := maxInt
+		if limit < int64(maxInt) {
+			maxTokenSize = int(limit + 1)
+		}
+		initialBufferSize := maxTokenSize
+		if initialBufferSize > 4096 {
+			initialBufferSize = 4096
+		}
+		scanner.Buffer(make([]byte, initialBufferSize), maxTokenSize)
 		var data []string
 		dataBytes := 0
 		var eventID string
@@ -370,8 +424,8 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 			switch field {
 			case "data":
 				dataBytes += len(value) + 1
-				if dataBytes > maxSSEEventBytes {
-					errors <- fmt.Errorf("Gabby SSE event exceeded the 4 MiB limit")
+				if int64(dataBytes) > limit {
+					errors <- &ResponseLimitError{MaxBytes: limit, Stream: true}
 					return
 				}
 				data = append(data, value)
@@ -380,7 +434,15 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 			}
 		}
 		if err := scanner.Err(); err != nil {
+			if stderrors.Is(err, bufio.ErrTooLong) {
+				errors <- &ResponseLimitError{MaxBytes: limit, Stream: true}
+				return
+			}
 			errors <- err
+			return
+		}
+		if limitedBody.N == 0 {
+			errors <- &ResponseLimitError{MaxBytes: limit, Stream: true}
 			return
 		}
 		if err := flush(); err != nil {
@@ -390,15 +452,18 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 	return events, errors, nil
 }
 
-func decodeError(response *http.Response) error {
+func decodeError(response *http.Response, limit int64) error {
 	defer response.Body.Close()
 	var envelope struct {
 		Detail    json.RawMessage `json:"detail"`
 		Error     string          `json:"error"`
 		ErrorType string          `json:"error_type"`
 	}
-	limited := io.LimitReader(response.Body, 64*1024)
-	if err := json.NewDecoder(limited).Decode(&envelope); err != nil {
+	body, err := readResponseBody(response.Body, limit, false)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
 		return &Error{StatusCode: response.StatusCode, ErrorType: "HTTPError", Message: response.Status}
 	}
 	if len(envelope.Detail) > 0 {
