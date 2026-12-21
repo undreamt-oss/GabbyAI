@@ -55,10 +55,9 @@ function markdownIncludePlugin(md: {
     if (sourcePath !== repoRoot && !sourcePath.startsWith(`${repoRoot}${sep}`)) {
       throw new Error(`Markdown include must stay inside the repository: ${match[1]}`)
     }
-    const source = readFileSync(sourcePath, 'utf8').replace(
-      /(\]\()docs\/([^)#]+?)(?:\.md)?(#[^)]*)?(\))/g,
-      '$1/$2$3$4',
-    )
+    const source = readFileSync(sourcePath, 'utf8')
+      .replace(/^# Changelog\s*$/m, '')
+      .replace(/(\]\()docs\/([^)#]+?)(?:\.md)?(#[^)]*)?(\))/g, '$1/$2$3$4')
     const token = state.push('html_block', '', 0)
     token.content = md.render(source, state.env)
     state.line = startLine + 1

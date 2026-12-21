@@ -13,4 +13,6 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
+# Changelog
+
 @include-markdown CHANGELOG.md
