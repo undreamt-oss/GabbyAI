@@ -33,6 +33,13 @@ from .server import DEFAULT_MAX_HTTP_RESPONSE_BYTES
 
 
 @dataclass(frozen=True)
+class HealthResult:
+    """Service health status returned by the unauthenticated health endpoint."""
+
+    status: str
+
+
+@dataclass(frozen=True)
 class RunResult:
     """One stateless remote execution result."""
 
@@ -185,6 +192,25 @@ class GabbyClient:
             transport=self._transport,
         )
 
+    async def ahealth(self) -> HealthResult:
+        """Check service availability without an agent route or bearer token."""
+        self._bind("async")
+        client = self._get_client()
+        async with client.stream(
+            "GET", f"{self._base_url}/health", headers={"Accept": "application/json"}
+        ) as response:
+            body = await self._read_bounded(response)
+            self._raise_for_response(response, body)
+        try:
+            value = json.loads(body)
+            if not isinstance(value, dict) or value.get("status") != "ok":
+                raise ValueError
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "Gabby health response did not match the public response schema"
+            ) from exc
+        return HealthResult("ok")
+
     async def arun(
         self,
         input: str,
@@ -300,6 +326,13 @@ class GabbyClient:
         if self._bridge is None:
             self._bridge = SyncLoopBridge()
         return self._bridge.run(self.arun(input, **kwargs))
+
+    def health(self) -> HealthResult:
+        """Synchronous wrapper around :meth:`ahealth`."""
+        self._bind("sync")
+        if self._bridge is None:
+            self._bridge = SyncLoopBridge()
+        return self._bridge.run(self.ahealth())
 
     def greeting(self) -> str | None:
         """Synchronous wrapper around :meth:`agreeting`."""
