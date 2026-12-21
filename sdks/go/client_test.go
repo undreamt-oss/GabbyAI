@@ -155,6 +155,38 @@ func TestDecodeRunResponseValidatesPublicSchema(t *testing.T) {
 	}
 }
 
+func TestDecodeGreetingResponseValidatesPublicSchema(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		want    *string
+		wantErr bool
+	}{
+		{name: "string greeting", body: `{"greeting_message":"Hello"}`, want: stringPointer("Hello")},
+		{name: "null greeting", body: `{"greeting_message":null}`},
+		{name: "missing greeting", body: `{}`, wantErr: true},
+		{name: "wrong greeting type", body: `{"greeting_message":42}`, wantErr: true},
+		{name: "non-object response", body: `[]`, wantErr: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := decodeGreetingResponse(strings.NewReader(test.body))
+			if (err != nil) != test.wantErr {
+				t.Fatalf("decodeGreetingResponse() error = %v, wantErr %v", err, test.wantErr)
+			}
+			if !test.wantErr && (got == nil) != (test.want == nil) {
+				t.Fatalf("decodeGreetingResponse() = %v, want %v", got, test.want)
+			}
+			if got != nil && *got != *test.want {
+				t.Fatalf("decodeGreetingResponse() = %q, want %q", *got, *test.want)
+			}
+		})
+	}
+}
+
+func stringPointer(value string) *string { return &value }
+
 func TestClientRequiresHTTPSOutsideLoopback(t *testing.T) {
 	if _, err := New("http://example.com", "agent"); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 		t.Fatalf("New() error = %v, want HTTPS validation error", err)

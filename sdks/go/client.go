@@ -183,13 +183,30 @@ func (c *Client) Greeting(ctx context.Context) (*string, error) {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, decodeError(response)
 	}
-	var result struct {
-		GreetingMessage *string `json:"greeting_message"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+	return decodeGreetingResponse(response.Body)
+}
+
+func decodeGreetingResponse(body io.Reader) (*string, error) {
+	const schemaError = "Gabby greeting response did not match the public response schema"
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(body).Decode(&payload); err != nil {
 		return nil, err
 	}
-	return result.GreetingMessage, nil
+	if payload == nil {
+		return nil, fmt.Errorf(schemaError)
+	}
+	value, ok := payload["greeting_message"]
+	if !ok {
+		return nil, fmt.Errorf(schemaError)
+	}
+	if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		return nil, nil
+	}
+	var greeting string
+	if err := json.Unmarshal(value, &greeting); err != nil {
+		return nil, fmt.Errorf(schemaError)
+	}
+	return &greeting, nil
 }
 
 func (c *Client) request(ctx context.Context, action string, body Request) (*http.Request, error) {
