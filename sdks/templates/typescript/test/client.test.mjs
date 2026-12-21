@@ -32,7 +32,7 @@ test("checks service health without requiring an agent route or bearer token", a
   assert.deepEqual(await client.health(), { status: "ok" });
   assert.equal(request.url, "http://127.0.0.1:8000/health");
   assert.equal(request.init.method, "GET");
-  assert.equal(request.init.headers.authorization, undefined);
+  assert.equal(new Headers(request.init.headers).has("authorization"), false);
 });
 
 test("greets and runs against the versioned API with bearer auth", async () => {
