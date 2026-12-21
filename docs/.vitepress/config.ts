@@ -41,6 +41,31 @@ function sourceSnippetPlugin(md: { block: { ruler: { before: (before: string, na
   })
 }
 
+function markdownIncludePlugin(md: {
+  block: { ruler: { before: (before: string, name: string, rule: (...args: any[]) => boolean) => void } }
+  render: (source: string, env: Record<string, unknown>) => string
+}) {
+  md.block.ruler.before('fence', 'gabby_markdown_include', (state, startLine, _endLine, silent) => {
+    const line = state.getLines(startLine, startLine + 1, 0, false).trim()
+    const match = /^@include-markdown\s+(.+)$/.exec(line)
+    if (!match) return false
+    if (silent) return true
+
+    const sourcePath = resolve(repoRoot, match[1])
+    if (sourcePath !== repoRoot && !sourcePath.startsWith(`${repoRoot}${sep}`)) {
+      throw new Error(`Markdown include must stay inside the repository: ${match[1]}`)
+    }
+    const source = readFileSync(sourcePath, 'utf8').replace(
+      /(\]\()docs\/([^)#]+?)(?:\.md)?(#[^)]*)?(\))/g,
+      '$1/$2$3$4',
+    )
+    const token = state.push('html_block', '', 0)
+    token.content = md.render(source, state.env)
+    state.line = startLine + 1
+    return true
+  })
+}
+
 const sections = [
   {
     text: 'Start here',
@@ -104,7 +129,10 @@ export default defineConfig({
   markdown: {
     theme: { light: 'github-light', dark: 'github-dark' },
     lineNumbers: true,
-    config(md) { sourceSnippetPlugin(md) },
+    config(md) {
+      sourceSnippetPlugin(md)
+      markdownIncludePlugin(md)
+    },
   },
   themeConfig: {
     logo: '/assets/logo/svg/Background=No%20Fill.svg',
