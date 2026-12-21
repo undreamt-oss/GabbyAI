@@ -33,7 +33,8 @@ authentication, and preserve the SSE idempotency and resume headers. Health chec
 endpoint for both named-agent and tenant-route clients and do not require bearer authentication. The
 optional greeting is host display text; the clients do not retain conversation history. Pass context,
 memory, metadata, and host context explicitly for each run. Use HTTPS outside loopback and read API
-tokens from your deployment's secret store.
+tokens from your deployment's secret store. Stream responses are accepted only when the service
+returns the `text/event-stream` media type.
 
 All three clients also support tenant-bound routes for run and stream requests. Use the authenticated
 tenant ID and route name issued by the host; the SDK does not authenticate users or choose tenant

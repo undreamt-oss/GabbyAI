@@ -235,3 +235,33 @@ func TestStreamUsesConfigurableResponseLimit(t *testing.T) {
 		t.Fatalf("Stream() error = %#v, want SSE response limit error", err)
 	}
 }
+
+func TestStreamRequiresEventStreamContentType(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"type":"text_delta","data":{}}`))
+	}))
+	defer server.Close()
+
+	client, err := New(server.URL, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = client.Stream(context.Background(), Request{Input: "work"}, "", "")
+	if err == nil || err.Error() != "Gabby stream endpoint did not return text/event-stream" {
+		t.Fatalf("Stream() error = %v, want content-type error", err)
+	}
+}
+
+func TestValidateStreamContentType(t *testing.T) {
+	for _, value := range []string{"text/event-stream", "text/event-stream; charset=utf-8"} {
+		if err := validateStreamContentType(value); err != nil {
+			t.Errorf("validateStreamContentType(%q) error = %v", value, err)
+		}
+	}
+	for _, value := range []string{"", "application/json", "text/event-streaming"} {
+		if err := validateStreamContentType(value); err == nil {
+			t.Errorf("validateStreamContentType(%q) succeeded, want error", value)
+		}
+	}
+}

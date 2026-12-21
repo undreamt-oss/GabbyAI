@@ -264,6 +264,10 @@ export class GabbyClient {
       signal: options.signal,
     });
     if (!response.ok) throw await this.toError(response);
+    const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+    if (contentType !== "text/event-stream") {
+      throw new TypeError("Gabby stream endpoint did not return text/event-stream");
+    }
     if (!response.body) throw new Error("Gabby returned an empty SSE body");
     const reader = response.body.getReader();
     const decoder = new TextDecoder("utf-8", { fatal: true });

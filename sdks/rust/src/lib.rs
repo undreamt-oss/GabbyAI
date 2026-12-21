@@ -70,6 +70,8 @@ pub enum GabbyError {
     InvalidHeader(String),
     #[error("max_response_bytes must be a positive integer")]
     InvalidResponseLimit,
+    #[error("Gabby stream endpoint did not return text/event-stream")]
+    StreamContentType,
     #[error("greeting is only available for named-agent routes")]
     UnsupportedRouteOperation,
     #[error("{error_type}: {message} (HTTP {status})")]
@@ -341,8 +343,22 @@ impl Client {
         if !response.status().is_success() {
             return Err(decode_error(response, self.max_response_bytes).await);
         }
+        if !is_event_stream_content_type(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+        ) {
+            return Err(GabbyError::StreamContentType);
+        }
         Ok(parse_sse(response, self.max_response_bytes))
     }
+}
+
+fn is_event_stream_content_type(value: Option<&str>) -> bool {
+    value
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"))
 }
 
 fn validate_route_identifier(name: &str, value: &str) -> Result<(), GabbyError> {
@@ -836,6 +852,17 @@ mod tests {
                 .with_max_response_bytes(0),
             Err(GabbyError::InvalidResponseLimit)
         ));
+    }
+
+    #[test]
+    fn validates_sse_content_type() {
+        assert!(is_event_stream_content_type(Some("text/event-stream")));
+        assert!(is_event_stream_content_type(Some(
+            "Text/Event-Stream; charset=utf-8"
+        )));
+        assert!(!is_event_stream_content_type(None));
+        assert!(!is_event_stream_content_type(Some("application/json")));
+        assert!(!is_event_stream_content_type(Some("text/event-streaming")));
     }
 
     #[test]
