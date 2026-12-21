@@ -421,7 +421,8 @@ def test_generated_sdk_sources_implement_run_sse_and_resume_contracts() -> None:
         assert "run" in source and "stream" in source
         assert "Idempotency-Key" in source
         assert "Last-Event-ID" in source
-    assert '"v1").push("agents' in rust
+    rust_without_whitespace = "".join(rust.split())
+    assert '"v1").push("agents' in rust_without_whitespace
     assert "run" in rust and "stream" in rust
     assert "Idempotency-Key" in rust
     assert "Last-Event-ID" in rust
