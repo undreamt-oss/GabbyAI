@@ -254,9 +254,24 @@ export class GabbyClient {
     request: RunRequest,
     options: { signal?: AbortSignal; idempotencyKey?: string; lastEventId?: string } = {},
   ): AsyncGenerator<StreamEvent> {
+    if (options.idempotencyKey !== undefined && (
+      typeof options.idempotencyKey !== "string" ||
+      options.idempotencyKey.length < 1 ||
+      options.idempotencyKey.length > 128 ||
+      /[^\x21-\x7e]/.test(options.idempotencyKey)
+    )) {
+      throw new TypeError("idempotencyKey must contain 1 to 128 visible ASCII characters");
+    }
+    if (options.lastEventId !== undefined && (
+      options.idempotencyKey === undefined ||
+      typeof options.lastEventId !== "string" ||
+      !/^[0-9]{1,20}$/.test(options.lastEventId)
+    )) {
+      throw new TypeError("lastEventId requires a valid idempotencyKey and numeric event ID");
+    }
     const headers = this.requestHeaders("text/event-stream");
-    if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
-    if (options.lastEventId) headers["Last-Event-ID"] = options.lastEventId;
+    if (options.idempotencyKey !== undefined) headers["Idempotency-Key"] = options.idempotencyKey;
+    if (options.lastEventId !== undefined) headers["Last-Event-ID"] = options.lastEventId;
     const response = await this.fetchImpl(this.endpoint("stream"), {
       method: "POST",
       headers,

@@ -72,6 +72,8 @@ pub enum GabbyError {
     InvalidResponseLimit,
     #[error("Gabby stream endpoint did not return text/event-stream")]
     StreamContentType,
+    #[error("invalid SSE resume headers: {0}")]
+    InvalidResumeHeaders(&'static str),
     #[error("greeting is only available for named-agent routes")]
     UnsupportedRouteOperation,
     #[error("{error_type}: {message} (HTTP {status})")]
@@ -330,6 +332,7 @@ impl Client {
         idempotency_key: Option<&str>,
         last_event_id: Option<&str>,
     ) -> Result<impl futures_util::Stream<Item = Result<StreamEvent, GabbyError>>, GabbyError> {
+        validate_resume_headers(idempotency_key, last_event_id)?;
         let mut request = self
             .request("stream", body)
             .header(header::ACCEPT, "text/event-stream");
@@ -359,6 +362,34 @@ fn is_event_stream_content_type(value: Option<&str>) -> bool {
     value
         .and_then(|value| value.split(';').next())
         .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"))
+}
+
+fn validate_resume_headers(
+    idempotency_key: Option<&str>,
+    last_event_id: Option<&str>,
+) -> Result<(), GabbyError> {
+    if let Some(key) = idempotency_key {
+        if key.is_empty()
+            || key.len() > 128
+            || !key.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+        {
+            return Err(GabbyError::InvalidResumeHeaders(
+                "idempotency key must contain 1 to 128 visible ASCII characters",
+            ));
+        }
+    }
+    if let Some(event_id) = last_event_id {
+        if idempotency_key.is_none()
+            || event_id.is_empty()
+            || event_id.len() > 20
+            || !event_id.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(GabbyError::InvalidResumeHeaders(
+                "last event ID requires a valid idempotency key and numeric event ID",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn validate_route_identifier(name: &str, value: &str) -> Result<(), GabbyError> {
@@ -863,6 +894,20 @@ mod tests {
         assert!(!is_event_stream_content_type(None));
         assert!(!is_event_stream_content_type(Some("application/json")));
         assert!(!is_event_stream_content_type(Some("text/event-streaming")));
+    }
+
+    #[test]
+    fn validates_sse_resume_headers() {
+        assert!(validate_resume_headers(None, None).is_ok());
+        assert!(validate_resume_headers(Some("run-1"), None).is_ok());
+        assert!(validate_resume_headers(Some("run-1"), Some("0")).is_ok());
+        assert!(validate_resume_headers(Some(&"x".repeat(128)), Some(&"9".repeat(20))).is_ok());
+        assert!(validate_resume_headers(Some(""), None).is_err());
+        assert!(validate_resume_headers(Some("bad key"), None).is_err());
+        assert!(validate_resume_headers(Some(&"x".repeat(129)), None).is_err());
+        assert!(validate_resume_headers(None, Some("1")).is_err());
+        assert!(validate_resume_headers(Some("run-1"), Some("event-1")).is_err());
+        assert!(validate_resume_headers(Some("run-1"), Some(&"1".repeat(21))).is_err());
     }
 
     #[test]

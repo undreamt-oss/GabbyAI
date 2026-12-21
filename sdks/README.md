@@ -146,7 +146,9 @@ typed limit error.
 
 SSE clients yield the API's typed JSON event envelopes. Resume a disconnected stream by reusing the
 same idempotency key and passing the last event ID received. The server's documented retention and
-same-worker routing limits still apply.
+same-worker routing limits still apply. SDKs validate resume headers before sending a request:
+idempotency keys must contain 1 to 128 visible ASCII characters, and event IDs must contain 1 to 20
+ASCII digits and require an idempotency key.
 
 Each client bounds an individual SSE event to 4 MiB and rejects malformed event payloads. A
 stream error closes that stream; callers should use their language's error path before deciding

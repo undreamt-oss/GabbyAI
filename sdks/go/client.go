@@ -343,7 +343,35 @@ func decodeRunResponse(body io.Reader) (Response, error) {
 	return result, nil
 }
 
+func validateResumeHeaders(idempotencyKey, lastEventID string) error {
+	if idempotencyKey != "" {
+		if len(idempotencyKey) > 128 {
+			return fmt.Errorf("idempotency key must contain 1 to 128 visible ASCII characters")
+		}
+		for index := 0; index < len(idempotencyKey); index++ {
+			if idempotencyKey[index] < 0x21 || idempotencyKey[index] > 0x7e {
+				return fmt.Errorf("idempotency key must contain 1 to 128 visible ASCII characters")
+			}
+		}
+	}
+	if lastEventID == "" {
+		return nil
+	}
+	if idempotencyKey == "" || len(lastEventID) > 20 {
+		return fmt.Errorf("last event ID requires a valid idempotency key and numeric event ID")
+	}
+	for index := 0; index < len(lastEventID); index++ {
+		if lastEventID[index] < '0' || lastEventID[index] > '9' {
+			return fmt.Errorf("last event ID requires a valid idempotency key and numeric event ID")
+		}
+	}
+	return nil
+}
+
 func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastEventID string) (<-chan Event, <-chan error, error) {
+	if err := validateResumeHeaders(idempotencyKey, lastEventID); err != nil {
+		return nil, nil, err
+	}
 	req, err := c.request(ctx, "stream", body)
 	if err != nil {
 		return nil, nil, err

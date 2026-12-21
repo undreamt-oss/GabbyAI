@@ -55,6 +55,7 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   responses and total SSE streams.
 - Made the TypeScript, Go, and Rust SDKs reject successful stream responses that do not use the
   `text/event-stream` media type.
+- Aligned SDK validation of SSE idempotency keys and last-event IDs with the server contract.
 - Added matching runtime schema checks for successful run responses in the TypeScript, Go, and Rust
   SDKs.
 - Tightened MCP tool exposure and starter-pack prerequisites; validated all three source packs and
