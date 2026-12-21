@@ -94,7 +94,9 @@ test("bounds HTTP and SSE response bodies with a configurable limit", async () =
     baseUrl: "http://127.0.0.1:8000",
     agentName: "support-agent",
     maxResponseBytes: 8,
-    fetch: async () => new Response("data: {\"type\":\"text_delta\"}\n\n"),
+    fetch: async () => new Response("data: {\"type\":\"text_delta\"}\n\n", {
+      headers: { "content-type": "text/event-stream" },
+    }),
   });
   const consume = async () => {
     for await (const _event of streamClient.stream({ input: "work" })) {
@@ -165,4 +167,29 @@ test("streams typed events with resume headers", async () => {
   assert.equal(request.headers["Idempotency-Key"], "run-1");
   assert.equal(request.headers["Last-Event-ID"], "event-6");
   assert.deepEqual(events, [{ type: "text_delta", data: { text: "hello" }, event_id: "event-7" }]);
+});
+
+test("rejects successful stream responses with the wrong content type", async () => {
+  let cancellationStarted = false;
+  const body = new ReadableStream({
+    cancel() {
+      cancellationStarted = true;
+      return Promise.reject(new Error("body cancellation failed"));
+    },
+  });
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    fetch: async () => new Response(body, { headers: { "content-type": "application/json" } }),
+  });
+  const consume = async () => {
+    for await (const _event of client.stream({ input: "work" })) {
+      // The stream must fail before interpreting a non-SSE body.
+    }
+  };
+  await assert.rejects(consume(), {
+    name: "TypeError",
+    message: "Gabby stream endpoint did not return text/event-stream",
+  });
+  assert.equal(cancellationStarted, true);
 });

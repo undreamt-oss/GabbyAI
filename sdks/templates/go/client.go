@@ -23,6 +23,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -362,6 +363,10 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 		defer response.Body.Close()
 		return nil, nil, decodeError(response, c.responseLimit())
 	}
+	if err := validateStreamContentType(response.Header.Get("Content-Type")); err != nil {
+		response.Body.Close()
+		return nil, nil, err
+	}
 	events := make(chan Event)
 	errors := make(chan error, 1)
 	go func() {
@@ -450,6 +455,14 @@ func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastE
 		}
 	}()
 	return events, errors, nil
+}
+
+func validateStreamContentType(value string) error {
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil || mediaType != "text/event-stream" {
+		return fmt.Errorf("Gabby stream endpoint did not return text/event-stream")
+	}
+	return nil
 }
 
 func decodeError(response *http.Response, limit int64) error {
