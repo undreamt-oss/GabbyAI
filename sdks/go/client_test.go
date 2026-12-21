@@ -74,7 +74,7 @@ func TestClientMatchesVersionedAPI(t *testing.T) {
 		case "/v1/agents/support-agent/stream":
 			if request.Header.Get("Accept") != "text/event-stream" ||
 				request.Header.Get("Idempotency-Key") != "run-1" ||
-				request.Header.Get("Last-Event-ID") != "event-6" {
+				request.Header.Get("Last-Event-ID") != "6" {
 				t.Errorf("stream headers = %v", request.Header)
 			}
 			writer.Header().Set("Content-Type", "text/event-stream")
@@ -99,7 +99,7 @@ func TestClientMatchesVersionedAPI(t *testing.T) {
 	if err != nil || result.Output != "Done" {
 		t.Fatalf("Run() = %#v, %v", result, err)
 	}
-	events, errors, err := client.Stream(context.Background(), Request{Input: "work"}, "run-1", "event-6")
+	events, errors, err := client.Stream(context.Background(), Request{Input: "work"}, "run-1", "6")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,6 +262,37 @@ func TestValidateStreamContentType(t *testing.T) {
 	for _, value := range []string{"", "application/json", "text/event-streaming"} {
 		if err := validateStreamContentType(value); err == nil {
 			t.Errorf("validateStreamContentType(%q) succeeded, want error", value)
+		}
+	}
+}
+
+func TestValidateResumeHeaders(t *testing.T) {
+	valid := []struct {
+		key, eventID string
+	}{
+		{},
+		{"run-1", ""},
+		{"run-1", "0"},
+		{strings.Repeat("x", 128), strings.Repeat("9", 20)},
+	}
+	for _, item := range valid {
+		if err := validateResumeHeaders(item.key, item.eventID); err != nil {
+			t.Errorf("validateResumeHeaders(%q, %q) error = %v", item.key, item.eventID, err)
+		}
+	}
+	invalid := []struct {
+		key, eventID string
+	}{
+		{"bad key", ""},
+		{"bad\nkey", ""},
+		{strings.Repeat("x", 129), ""},
+		{"", "1"},
+		{"run-1", "event-1"},
+		{"run-1", strings.Repeat("1", 21)},
+	}
+	for _, item := range invalid {
+		if err := validateResumeHeaders(item.key, item.eventID); err == nil {
+			t.Errorf("validateResumeHeaders(%q, %q) succeeded, want error", item.key, item.eventID)
 		}
 	}
 }

@@ -159,14 +159,43 @@ test("streams typed events with resume headers", async () => {
   const events = [];
   for await (const event of client.stream(
     { input: "work" },
-    { idempotencyKey: "run-1", lastEventId: "event-6" },
+    { idempotencyKey: "run-1", lastEventId: "6" },
   )) {
     events.push(event);
   }
 
   assert.equal(request.headers["Idempotency-Key"], "run-1");
-  assert.equal(request.headers["Last-Event-ID"], "event-6");
+  assert.equal(request.headers["Last-Event-ID"], "6");
   assert.deepEqual(events, [{ type: "text_delta", data: { text: "hello" }, event_id: "event-7" }]);
+});
+
+test("validates SSE resume headers before making a request", async () => {
+  let requests = 0;
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    fetch: async () => {
+      requests += 1;
+      return new Response("", { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  const invalidOptions = [
+    { idempotencyKey: "" },
+    { idempotencyKey: "bad key" },
+    { idempotencyKey: "x".repeat(129) },
+    { lastEventId: "1" },
+    { idempotencyKey: "run-1", lastEventId: "event-1" },
+    { idempotencyKey: "run-1", lastEventId: "1".repeat(21) },
+  ];
+  for (const options of invalidOptions) {
+    const consume = async () => {
+      for await (const _event of client.stream({ input: "work" }, options)) {
+        // Invalid resume options must fail before any request is made.
+      }
+    };
+    await assert.rejects(consume(), { name: "TypeError" });
+  }
+  assert.equal(requests, 0);
 });
 
 test("rejects successful stream responses with the wrong content type", async () => {
