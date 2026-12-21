@@ -16,6 +16,7 @@ import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { registerMarkdownIncludePlugin } from './markdown-include.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const siteBase = '/gabby/'
@@ -36,30 +37,6 @@ function sourceSnippetPlugin(md: { block: { ruler: { before: (before: string, na
     token.info = language === 'yaml' ? 'yaml' : language
     token.content = readFileSync(sourcePath, 'utf8')
     token.map = [startLine, startLine + 1]
-    state.line = startLine + 1
-    return true
-  })
-}
-
-function markdownIncludePlugin(md: {
-  block: { ruler: { before: (before: string, name: string, rule: (...args: any[]) => boolean) => void } }
-  render: (source: string, env: Record<string, unknown>) => string
-}) {
-  md.block.ruler.before('fence', 'gabby_markdown_include', (state, startLine, _endLine, silent) => {
-    const line = state.getLines(startLine, startLine + 1, 0, false).trim()
-    const match = /^@include-markdown\s+(.+)$/.exec(line)
-    if (!match) return false
-    if (silent) return true
-
-    const sourcePath = resolve(repoRoot, match[1])
-    if (sourcePath !== repoRoot && !sourcePath.startsWith(`${repoRoot}${sep}`)) {
-      throw new Error(`Markdown include must stay inside the repository: ${match[1]}`)
-    }
-    const source = readFileSync(sourcePath, 'utf8')
-      .replace(/^# Changelog\s*$/m, '')
-      .replace(/(\]\()docs\/([^)#]+?)(?:\.md)?(#[^)]*)?(\))/g, '$1/$2$3$4')
-    const token = state.push('html_block', '', 0)
-    token.content = md.render(source, state.env)
     state.line = startLine + 1
     return true
   })
@@ -130,7 +107,7 @@ export default defineConfig({
     lineNumbers: true,
     config(md) {
       sourceSnippetPlugin(md)
-      markdownIncludePlugin(md)
+      registerMarkdownIncludePlugin(md, repoRoot)
     },
   },
   themeConfig: {
