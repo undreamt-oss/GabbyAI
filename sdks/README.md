@@ -15,8 +15,8 @@ Copyright 2026-present Gabby Contributors.
 
 # Gabby client SDKs
 
-Small HTTP and Server-Sent Events clients for TypeScript/Node.js, Go, and Rust are generated from
-the checked-in templates. Regenerate them from the repository root with:
+The TypeScript/Node.js, Go, and Rust HTTP and Server-Sent Events clients are generated from the
+checked-in templates. Regenerate them from the repository root with:
 
 ```sh
 python scripts/generate_client_sdks.py
@@ -165,6 +165,12 @@ be strings, `metadata` must be an object when present, and `trace` must be an ob
 present. Missing metadata defaults to an empty object, and missing trace defaults to `null`.
 Greeting responses require a `greeting_message` field containing a string or `null`; malformed or
 incomplete responses fail consistently across all three SDKs.
+
+## Python
+
+The Python HTTP client ships in the `gabby-ai` package and supports both async and synchronous
+applications. See the [Python client guide](../docs/CLIENT.md) for setup, lifecycle management,
+tenant-bound routes, streaming, and reconnect examples.
 
 ## Validation
 
