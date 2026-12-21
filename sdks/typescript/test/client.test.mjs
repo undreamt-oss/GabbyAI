@@ -170,10 +170,17 @@ test("streams typed events with resume headers", async () => {
 });
 
 test("rejects successful stream responses with the wrong content type", async () => {
+  let cancellationStarted = false;
+  const body = new ReadableStream({
+    cancel() {
+      cancellationStarted = true;
+      return Promise.reject(new Error("body cancellation failed"));
+    },
+  });
   const client = new GabbyClient({
     baseUrl: "http://127.0.0.1:8000",
     agentName: "support-agent",
-    fetch: async () => Response.json({ type: "text_delta", data: { text: "hello" } }),
+    fetch: async () => new Response(body, { headers: { "content-type": "application/json" } }),
   });
   const consume = async () => {
     for await (const _event of client.stream({ input: "work" })) {
@@ -184,4 +191,5 @@ test("rejects successful stream responses with the wrong content type", async ()
     name: "TypeError",
     message: "Gabby stream endpoint did not return text/event-stream",
   });
+  assert.equal(cancellationStarted, true);
 });
