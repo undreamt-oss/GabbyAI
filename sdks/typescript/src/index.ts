@@ -70,6 +70,18 @@ function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function requireJsonContentType(response: Response, endpoint: string): void {
+  const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (contentType === "application/json") return;
+  try {
+    const cancellation = response.body?.cancel();
+    if (cancellation) void cancellation.catch(() => {});
+  } catch {
+    // Response cleanup after an invalid content type is best-effort.
+  }
+  throw new TypeError(`Gabby ${endpoint} endpoint did not return application/json`);
+}
+
 function parseRunResponse(value: unknown): RunResponse {
   if (!isJsonObject(value)) {
     throw new TypeError("Gabby run response did not match the public response schema");
@@ -207,6 +219,7 @@ export class GabbyClient {
       signal,
     });
     if (!response.ok) throw await this.toError(response);
+    requireJsonContentType(response, "health");
     const value: unknown = await this.responseJson(response);
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new TypeError("Gabby health response did not match the public response schema");
@@ -228,6 +241,7 @@ export class GabbyClient {
       signal,
     });
     if (!response.ok) throw await this.toError(response);
+    requireJsonContentType(response, "greeting");
     const value: unknown = await this.responseJson(response);
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new TypeError("Gabby greeting response did not match the public response schema");
@@ -247,6 +261,7 @@ export class GabbyClient {
       signal,
     });
     if (!response.ok) throw await this.toError(response);
+    requireJsonContentType(response, "run");
     return parseRunResponse(await this.responseJson(response));
   }
 

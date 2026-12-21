@@ -167,7 +167,11 @@ async def test_run_rejects_invalid_request_values_before_http_call(
 )
 @pytest.mark.asyncio
 async def test_run_rejects_malformed_public_response_schema(body: bytes) -> None:
-    async with GabbyClient("http://localhost", "agent", transport=_transport(body)) as client:
+    async with GabbyClient(
+        "http://localhost",
+        "agent",
+        transport=_transport(body, headers={"content-type": "application/json"}),
+    ) as client:
         with pytest.raises(ValueError, match="public response schema"):
             await client.arun("task")
 
@@ -276,6 +280,43 @@ async def test_stream_rejects_invalid_content_and_sse_frames(
     ) as client:
         with pytest.raises(ValueError, match=message):
             _ = [event async for event in client.astream("task")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method_name", "endpoint"),
+    [("ahealth", "health"), ("agreeting", "greeting"), ("arun", "run")],
+)
+async def test_successful_json_endpoints_reject_non_json_content_types(
+    method_name: str, endpoint: str
+) -> None:
+    async with GabbyClient(
+        "http://localhost",
+        "agent",
+        transport=_transport(
+            b"<html>unexpected response</html>", headers={"content-type": "text/html"}
+        ),
+    ) as client:
+        message = f"Gabby {endpoint} endpoint did not return application/json"
+        with pytest.raises(ValueError, match=message):
+            method = getattr(client, method_name)
+            if method_name == "arun":
+                await method("task")
+            else:
+                await method()
+
+
+@pytest.mark.asyncio
+async def test_json_content_type_allows_parameters_and_case_variation() -> None:
+    async with GabbyClient(
+        "http://localhost",
+        "agent",
+        transport=_transport(
+            b'{"output":"Done","trace_id":"trace-1"}',
+            headers={"content-type": "Application/JSON; charset=utf-8"},
+        ),
+    ) as client:
+        assert (await client.arun("task")).output == "Done"
 
 
 @pytest.mark.asyncio
