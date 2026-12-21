@@ -111,6 +111,50 @@ func TestClientMatchesVersionedAPI(t *testing.T) {
 	}
 }
 
+func TestDecodeRunResponseValidatesPublicSchema(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		wantErr bool
+	}{
+		{
+			name: "valid response",
+			body: `{"output":"Done","metadata":{},"trace_id":"trace-1","trace":null}`,
+		},
+		{
+			name: "omitted optional fields",
+			body: `{"output":"Done","trace_id":"trace-1"}`,
+		},
+		{
+			name:    "missing required field",
+			body:    `{"output":"Done"}`,
+			wantErr: true,
+		},
+		{
+			name:    "non-object metadata",
+			body:    `{"output":"Done","metadata":[],"trace_id":"trace-1","trace":null}`,
+			wantErr: true,
+		},
+		{
+			name:    "non-object trace",
+			body:    `{"output":"Done","metadata":{},"trace_id":"trace-1","trace":[]}`,
+			wantErr: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := decodeRunResponse(strings.NewReader(test.body))
+			if (err != nil) != test.wantErr {
+				t.Fatalf("decodeRunResponse() error = %v, wantErr %v", err, test.wantErr)
+			}
+			if !test.wantErr && (result.Output != "Done" || result.TraceID != "trace-1" || result.Metadata == nil || result.Trace != nil) {
+				t.Fatalf("decodeRunResponse() = %#v", result)
+			}
+		})
+	}
+}
+
 func TestClientRequiresHTTPSOutsideLoopback(t *testing.T) {
 	if _, err := New("http://example.com", "agent"); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 		t.Fatalf("New() error = %v, want HTTPS validation error", err)

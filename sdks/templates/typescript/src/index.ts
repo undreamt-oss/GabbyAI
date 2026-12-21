@@ -66,6 +66,32 @@ export interface StreamEvent {
   event_id?: string;
 }
 
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseRunResponse(value: unknown): RunResponse {
+  if (!isJsonObject(value)) {
+    throw new TypeError("Gabby run response did not match the public response schema");
+  }
+  const metadata = value.metadata === undefined ? {} : value.metadata;
+  const trace = value.trace === undefined ? null : value.trace;
+  if (
+    typeof value.output !== "string" ||
+    typeof value.trace_id !== "string" ||
+    !isJsonObject(metadata) ||
+    (trace !== null && !isJsonObject(trace))
+  ) {
+    throw new TypeError("Gabby run response did not match the public response schema");
+  }
+  return {
+    output: value.output,
+    metadata,
+    trace_id: value.trace_id,
+    trace,
+  };
+}
+
 interface GabbyClientCommonOptions {
   baseUrl: string;
   bearerToken?: string;
@@ -207,7 +233,7 @@ export class GabbyClient {
       signal,
     });
     if (!response.ok) throw await this.toError(response);
-    return (await response.json()) as RunResponse;
+    return parseRunResponse(await response.json());
   }
 
   async *stream(

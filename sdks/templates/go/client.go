@@ -232,9 +232,52 @@ func (c *Client) Run(ctx context.Context, body Request) (Response, error) {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return Response{}, decodeError(response)
 	}
-	var result Response
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+	result, err := decodeRunResponse(response.Body)
+	if err != nil {
 		return Response{}, err
+	}
+	return result, nil
+}
+
+func decodeRunResponse(body io.Reader) (Response, error) {
+	const schemaError = "Gabby run response did not match the public response schema"
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(body).Decode(&payload); err != nil {
+		return Response{}, err
+	}
+	if payload == nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	var result Response
+	output, ok := payload["output"]
+	var outputValue any
+	if !ok || json.Unmarshal(output, &outputValue) != nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	result.Output, ok = outputValue.(string)
+	if !ok {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	traceID, ok := payload["trace_id"]
+	var traceIDValue any
+	if !ok || json.Unmarshal(traceID, &traceIDValue) != nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	result.TraceID, ok = traceIDValue.(string)
+	if !ok {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	metadata, ok := payload["metadata"]
+	if !ok {
+		result.Metadata = map[string]any{}
+	} else if err := json.Unmarshal(metadata, &result.Metadata); err != nil || result.Metadata == nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	trace, ok := payload["trace"]
+	if ok && !bytes.Equal(bytes.TrimSpace(trace), []byte("null")) {
+		if err := json.Unmarshal(trace, &result.Trace); err != nil || result.Trace == nil {
+			return Response{}, fmt.Errorf(schemaError)
+		}
 	}
 	return result, nil
 }

@@ -58,6 +58,39 @@ test("greets and runs against the versioned API with bearer auth", async () => {
   assert.deepEqual(JSON.parse(requests[1].init.body), { input: "work" });
 });
 
+test("rejects successful run responses outside the public schema", async () => {
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    fetch: async () => Response.json({
+      output: "Done",
+      metadata: [],
+      trace_id: "trace-1",
+      trace: null,
+    }),
+  });
+
+  await assert.rejects(client.run({ input: "work" }), {
+    name: "TypeError",
+    message: "Gabby run response did not match the public response schema",
+  });
+});
+
+test("defaults omitted run metadata and trace fields", async () => {
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    fetch: async () => Response.json({ output: "Done", trace_id: "trace-1" }),
+  });
+
+  assert.deepEqual(await client.run({ input: "work" }), {
+    output: "Done",
+    metadata: {},
+    trace_id: "trace-1",
+    trace: null,
+  });
+});
+
 test("streams typed events with resume headers", async () => {
   let request;
   const client = new GabbyClient({

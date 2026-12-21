@@ -144,6 +144,10 @@ whether to reconnect. HTTP errors preserve Gabby's structured error type when av
 surface plain-text `detail` messages from request-body limit responses. The generated Rust lockfile
 is retained when the checked-in SDKs are regenerated.
 
+Successful run responses are checked against Gabby's response schema: `output` and `trace_id` must
+be strings, `metadata` must be an object when present, and `trace` must be an object or `null` when
+present. Missing metadata defaults to an empty object, and missing trace defaults to `null`.
+
 ## Validation
 
 The SDKs are experimental in v0.1.0. CI verifies the TypeScript build and offline HTTP/SSE behavior

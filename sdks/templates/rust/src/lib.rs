@@ -91,6 +91,8 @@ pub enum GabbyError {
     SseSchema,
     #[error("Gabby health response did not match the public response schema")]
     HealthSchema,
+    #[error("Gabby run response did not match the public response schema")]
+    RunSchema,
 }
 
 #[derive(Clone)]
@@ -266,7 +268,7 @@ impl Client {
         if !response.status().is_success() {
             return Err(decode_error(response).await);
         }
-        Ok(response.json().await?)
+        decode_run_response(response.json().await?)
     }
 
     pub async fn stream(
@@ -305,6 +307,36 @@ fn validate_route_identifier(name: &str, value: &str) -> Result<(), GabbyError> 
         )));
     }
     Ok(())
+}
+
+fn decode_run_response(value: Value) -> Result<RunResponse, GabbyError> {
+    let object = value.as_object().ok_or(GabbyError::RunSchema)?;
+    let output = object
+        .get("output")
+        .and_then(Value::as_str)
+        .ok_or(GabbyError::RunSchema)?
+        .to_owned();
+    let trace_id = object
+        .get("trace_id")
+        .and_then(Value::as_str)
+        .ok_or(GabbyError::RunSchema)?
+        .to_owned();
+    let metadata = match object.get("metadata") {
+        None => Value::Object(serde_json::Map::new()),
+        Some(value) if value.is_object() => value.clone(),
+        _ => return Err(GabbyError::RunSchema),
+    };
+    let trace = match object.get("trace") {
+        None | Some(Value::Null) => None,
+        Some(value) if value.is_object() => Some(value.clone()),
+        _ => return Err(GabbyError::RunSchema),
+    };
+    Ok(RunResponse {
+        output,
+        metadata,
+        trace_id,
+        trace,
+    })
 }
 
 async fn decode_error(response: Response) -> GabbyError {
@@ -478,6 +510,50 @@ mod tests {
         let error =
             parse_sse_block(b"data: {\"type\":\"\",\"data\":{}}\n\n").expect_err("empty type");
         assert!(matches!(error, GabbyError::SseSchema));
+    }
+
+    #[test]
+    fn validates_run_response_schema() {
+        let result = decode_run_response(serde_json::json!({
+            "output": "Done",
+            "metadata": {},
+            "trace_id": "trace-1",
+            "trace": null,
+        }))
+        .expect("valid response");
+        assert_eq!(result.output, "Done");
+        assert_eq!(result.trace_id, "trace-1");
+        assert!(result.metadata.is_object());
+        assert!(result.trace.is_none());
+
+        let result = decode_run_response(serde_json::json!({
+            "output": "Done",
+            "trace_id": "trace-1",
+        }))
+        .expect("omitted optional fields");
+        assert_eq!(result.metadata, serde_json::json!({}));
+        assert!(result.trace.is_none());
+
+        for invalid in [
+            serde_json::json!({"output": "Done"}),
+            serde_json::json!({
+                "output": "Done",
+                "metadata": [],
+                "trace_id": "trace-1",
+                "trace": null,
+            }),
+            serde_json::json!({
+                "output": "Done",
+                "metadata": {},
+                "trace_id": "trace-1",
+                "trace": [],
+            }),
+        ] {
+            assert!(matches!(
+                decode_run_response(invalid),
+                Err(GabbyError::RunSchema)
+            ));
+        }
     }
 
     #[test]
