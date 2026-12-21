@@ -47,6 +47,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   parsing and preserved the generated TypeScript lockfile during regeneration.
 - Added a Rust SDK builder method for injecting a configured `reqwest::Client`, so hosts can set
   their own timeout, proxy, TLS, and transport options.
+- Added per-client custom headers to the Rust SDK for greeting, run, and stream requests, matching
+  the existing TypeScript and Go configuration options.
 - Added matching runtime schema checks for successful run responses in the TypeScript, Go, and Rust
   SDKs.
 - Tightened MCP tool exposure and starter-pack prerequisites; validated all three source packs and

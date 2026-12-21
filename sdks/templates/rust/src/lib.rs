@@ -71,6 +71,8 @@ pub enum GabbyError {
     InvalidUrl(String),
     #[error("invalid tenant route: {0}")]
     InvalidRoute(String),
+    #[error("invalid request header: {0}")]
+    InvalidHeader(String),
     #[error("greeting is only available for named-agent routes")]
     UnsupportedRouteOperation,
     #[error("{error_type}: {message} (HTTP {status})")]
@@ -100,6 +102,7 @@ pub struct Client {
     http: HttpClient,
     base_url: Url,
     target: ClientTarget,
+    headers: header::HeaderMap,
     model_alias: Option<String>,
     bearer_token: Option<String>,
 }
@@ -138,6 +141,7 @@ impl Client {
             http: HttpClient::new(),
             base_url: url,
             target: ClientTarget::Agent(agent_name),
+            headers: header::HeaderMap::new(),
             model_alias: None,
             bearer_token: None,
         })
@@ -170,7 +174,29 @@ impl Client {
                 "model alias requires a tenant-bound route".into(),
             ));
         }
+        if self.headers.contains_key("x-gabby-model") {
+            return Err(GabbyError::InvalidHeader(
+                "set a model alias or X-Gabby-Model header, not both".into(),
+            ));
+        }
         self.model_alias = Some(model_alias);
+        Ok(self)
+    }
+
+    /// Add a header to greeting, run, and stream requests.
+    ///
+    /// Bearer tokens and configured model aliases take precedence over matching headers.
+    pub fn with_header(mut self, name: &str, value: &str) -> Result<Self, GabbyError> {
+        let name = header::HeaderName::from_bytes(name.as_bytes())
+            .map_err(|error| GabbyError::InvalidHeader(error.to_string()))?;
+        let value = header::HeaderValue::from_bytes(value.as_bytes())
+            .map_err(|error| GabbyError::InvalidHeader(error.to_string()))?;
+        if name == "x-gabby-model" && self.model_alias.is_some() {
+            return Err(GabbyError::InvalidHeader(
+                "set a model alias or X-Gabby-Model header, not both".into(),
+            ));
+        }
+        self.headers.insert(name, value);
         Ok(self)
     }
 
@@ -238,7 +264,11 @@ impl Client {
     }
 
     fn request(&self, action: &str, body: &RunRequest) -> reqwest::RequestBuilder {
-        let mut request = self.http.post(self.endpoint(action)).json(body);
+        let mut request = self
+            .http
+            .post(self.endpoint(action))
+            .headers(self.headers.clone())
+            .json(body);
         if let Some(model_alias) = &self.model_alias {
             request = request.header("X-Gabby-Model", model_alias);
         }
@@ -252,7 +282,10 @@ impl Client {
         if matches!(&self.target, ClientTarget::TenantRoute { .. }) {
             return Err(GabbyError::UnsupportedRouteOperation);
         }
-        let request = self.http.get(self.endpoint("greeting"));
+        let request = self
+            .http
+            .get(self.endpoint("greeting"))
+            .headers(self.headers.clone());
         let response = match &self.bearer_token {
             Some(token) => request.bearer_auth(token).send().await?,
             None => request.send().await?,
@@ -554,6 +587,99 @@ mod tests {
                 Err(GabbyError::RunSchema)
             ));
         }
+    }
+
+    #[test]
+    fn custom_headers_are_applied_to_api_requests() {
+        let client = Client::new("http://127.0.0.1:8000", "support-agent")
+            .expect("create client")
+            .with_header("X-Request-ID", "request-7")
+            .expect("set custom header")
+            .with_bearer_token("test-token");
+        let request = client
+            .request(
+                "run",
+                &RunRequest {
+                    input: "hello".into(),
+                    ..Default::default()
+                },
+            )
+            .build()
+            .expect("build run request");
+        assert_eq!(request.headers()["x-request-id"], "request-7");
+        assert_eq!(
+            request.headers()[header::AUTHORIZATION],
+            "Bearer test-token"
+        );
+    }
+
+    #[test]
+    fn custom_headers_are_applied_to_greeting_requests() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build async test runtime");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let address = listener.local_addr().expect("read listener address");
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept greeting request");
+            let mut request = BufReader::new(stream);
+            let mut line = String::new();
+            request.read_line(&mut line).expect("read request line");
+            assert_eq!(
+                line.trim(),
+                "GET /v1/agents/support-agent/greeting HTTP/1.1"
+            );
+            let mut request_id = false;
+            loop {
+                line.clear();
+                request.read_line(&mut line).expect("read request headers");
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                if line.to_ascii_lowercase().starts_with("x-request-id:") {
+                    assert_eq!(line.trim(), "x-request-id: request-42");
+                    request_id = true;
+                }
+            }
+            assert!(request_id, "custom request ID header must be sent");
+            request
+                .get_mut()
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 28\r\nConnection: close\r\n\r\n{\"greeting_message\":\"Hello\"}",
+                )
+                .expect("write greeting response");
+        });
+
+        let client = Client::new(&format!("http://{address}"), "support-agent")
+            .expect("create client")
+            .with_header("X-Request-ID", "request-42")
+            .expect("set custom header");
+        let greeting = runtime
+            .block_on(client.greeting())
+            .expect("greeting request succeeds");
+        assert_eq!(greeting.as_deref(), Some("Hello"));
+        server.join().expect("greeting server thread completes");
+    }
+
+    #[test]
+    fn rejects_invalid_and_conflicting_custom_headers() {
+        let client = Client::for_route("http://127.0.0.1:8000", "team-7", "support")
+            .expect("create tenant client");
+        assert!(matches!(
+            client.clone().with_header("bad header", "value"),
+            Err(GabbyError::InvalidHeader(_))
+        ));
+        assert!(matches!(
+            client
+                .with_header("X-Gabby-Model", "manual")
+                .expect("set model header")
+                .with_model_alias("fast"),
+            Err(GabbyError::InvalidHeader(_))
+        ));
     }
 
     #[test]
