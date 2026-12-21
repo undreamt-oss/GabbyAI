@@ -16,6 +16,7 @@ import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { registerMarkdownIncludePlugin } from './markdown-include.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const siteBase = '/gabby/'
@@ -104,7 +105,10 @@ export default defineConfig({
   markdown: {
     theme: { light: 'github-light', dark: 'github-dark' },
     lineNumbers: true,
-    config(md) { sourceSnippetPlugin(md) },
+    config(md) {
+      sourceSnippetPlugin(md)
+      registerMarkdownIncludePlugin(md, repoRoot)
+    },
   },
   themeConfig: {
     logo: '/assets/logo/svg/Background=No%20Fill.svg',

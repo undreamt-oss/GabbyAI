@@ -19,6 +19,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/pages.yml
+      - CHANGELOG.md
       - docs/**
   workflow_dispatch:
 
@@ -51,6 +52,10 @@ jobs:
 
       - name: Install documentation dependencies
         run: npm ci
+        working-directory: docs
+
+      - name: Test documentation Markdown includes
+        run: npm test
         working-directory: docs
 
       - name: Build VitePress site
