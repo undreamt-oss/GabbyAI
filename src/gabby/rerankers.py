@@ -47,7 +47,7 @@ class RerankingResponseSizeError(RerankingError):
 class CohereReranker:
     """Rerank a bounded set of document texts with Cohere's v2 rerank endpoint.
 
-    Only document text is sent to the provider. Gabby maps returned indexes back to the original
+    Only document text is sent to the provider. GabbyAI maps returned indexes back to the original
     ``Document`` objects, preserving local source metadata and identifiers. Credentials are read
     from the host environment unless an application injects ``api_key`` directly.
     """

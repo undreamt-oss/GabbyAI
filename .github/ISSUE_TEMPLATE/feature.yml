@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a capability or improvement for Gabby.
+description: Propose a capability or improvement for GabbyAI.
 labels: [enhancement]
 body:
   - type: textarea

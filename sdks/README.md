@@ -13,7 +13,7 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby client SDKs
+# GabbyAI client SDKs
 
 The TypeScript/Node.js, Go, and Rust HTTP and Server-Sent Events clients are generated from the
 checked-in templates. Regenerate them from the repository root with:
@@ -241,11 +241,11 @@ ASCII digits and require an idempotency key.
 
 Each client bounds an individual SSE event to 4 MiB and rejects malformed event payloads. A
 stream error closes that stream; callers should use their language's error path before deciding
-whether to reconnect. HTTP errors preserve Gabby's structured error type when available and also
+whether to reconnect. HTTP errors preserve GabbyAI's structured error type when available and also
 surface plain-text `detail` messages from request-body limit responses. The generated Rust lockfile
 is retained when the checked-in SDKs are regenerated.
 
-Successful run responses are checked against Gabby's response schema: `output` and `trace_id` must
+Successful run responses are checked against GabbyAI's response schema: `output` and `trace_id` must
 be strings, `metadata` must be an object when present, and `trace` must be an object or `null` when
 present. Missing metadata defaults to an empty object, and missing trace defaults to `null`.
 Greeting responses require a `greeting_message` field containing a string or `null`; malformed or
@@ -257,7 +257,7 @@ Clients preserve structured service errors in the language's normal error mechan
 
 | Failure | Python | TypeScript | Go | Rust |
 | --- | --- | --- | --- | --- |
-| Gabby HTTP error | `GabbyAPIError` (`status_code`, `error_type`) | `GabbyError` (`statusCode`, `errorType`) | `*gabby.Error` (`StatusCode`, `ErrorType`) | `GabbyError::Http` |
+| GabbyAI HTTP error | `GabbyAPIError` (`status_code`, `error_type`) | `GabbyError` (`statusCode`, `errorType`) | `*gabby.Error` (`StatusCode`, `ErrorType`) | `GabbyError::Http` |
 | Response exceeds configured bound | `ValueError` | `GabbyResponseTooLargeError` | `*gabby.ResponseLimitError` | `GabbyError::ResponseTooLarge` |
 | Transport or malformed response | underlying HTTP or validation exception | fetch, type, or JSON error | `error` from the HTTP client or decoder | `GabbyError` transport or schema variant |
 

@@ -26,7 +26,7 @@ from gabby import Agent, BearerTokenAuthenticator, Principal, create_app
 
 
 class _FunctionUrlAuthenticator:
-    """Keep the AWS SigV4 Authorization header separate from Gabby's token."""
+    """Keep the AWS SigV4 Authorization header separate from GabbyAI's token."""
 
     def __init__(self) -> None:
         self._token = os.environ["GABBY_API_TOKEN"]

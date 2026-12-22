@@ -16,7 +16,7 @@ Copyright 2026-present Gabby Contributors.
 # Host-Orchestrated Multi-Agent Pipelines
 
 This guide describes Approach A: a host application owns workflow decisions and durable state,
-then calls several independently configured Gabby services for bounded agent work. Gabby remains
+then calls several independently configured GabbyAI services for bounded agent work. GabbyAI remains
 the governed execution runtime for each agent. It does not become the workflow engine, identity
 provider, or system of record. The optional [multi-tenant router](MULTI_TENANT_ROUTING.md) can
 dispatch configured routes within one process. See [ADR 0130](architecture/adr/0130-host-orchestrated-multi-agent-pipelines.md)
@@ -71,12 +71,12 @@ the registered tools for its one agent.
    authorization.
 4. **Authorize and retrieve.** The host checks `rag:read` before querying the retriever and applies
    the authenticated tenant filter inside the data access layer. The host validates and bounds the
-   returned snippets, then passes them as `HostContext.rag_snippets`. Gabby's typed host context is
+   returned snippets, then passes them as `HostContext.rag_snippets`. GabbyAI's typed host context is
    request-scoped personalization and evidence; it is not an identity or tenant authorization
-   mechanism. The host owns retrieval and its storage. Gabby does not automatically make a
+   mechanism. The host owns retrieval and its storage. GabbyAI does not automatically make a
    request's snippets tenant-safe, and its local SQLite stores are not a distributed tenant router.
 5. **Run specialists.** Start tenant retrieval and authorized analyst work concurrently; start the
-   RAG agent after bounded retrieval completes. Each Gabby call gets a short-lived,
+   RAG agent after bounded retrieval completes. Each GabbyAI call gets a short-lived,
    audience-specific JWT containing the host-verified `tenant_id` claim, `pipeline:run`, and only
    the worker scope it needs. The API authenticator verifies issuer, audience, signature, expiry,
    subject, and the optional tenant claim; `run_scopes` and `stream_scopes` protect their respective
@@ -84,7 +84,7 @@ the registered tools for its one agent.
    database predicate. The analyst service also applies its `policies.scope_rules` to narrow its
    fixed tool and permission allowlists.
 6. **Checkpoint outcomes.** Save the bounded result, safe status, trace ID, request fingerprint,
-   and workflow version under a tenant-partitioned stage key. The host—not Gabby—owns this durable
+   and workflow version under a tenant-partitioned stage key. The host—not GabbyAI—owns this durable
    state. Keep raw prompts and tool data out of ordinary logs. Encrypt sensitive checkpoint content,
    limit access, and apply a retention/deletion policy.
 7. **Synthesize and return.** Send only the bounded worker outcomes to the synthesis service and
@@ -96,7 +96,7 @@ the registered tools for its one agent.
 context needed by a given worker; the example sends retrieved snippets only to the RAG agent and
 does not send profile/session data or retrieved evidence to the analyst. Caller identity and scopes
 travel in the verified bearer token and authenticated `Principal`, not in model-visible context or
-arbitrary metadata. Gabby is stateless between runs; the host decides what state to persist and send
+arbitrary metadata. GabbyAI is stateless between runs; the host decides what state to persist and send
 on the next request.
 
 ## Authorization and data boundaries
@@ -117,7 +117,7 @@ on the next request.
   for citations. A prompt telling the model to ignore injected instructions is defense in depth,
   not the tenant isolation control.
 - For any side-effecting or elevated action, keep the approval decision in the host workflow and
-  require an explicit approval record before dispatch. Gabby's approval hooks are per-call callbacks;
+  require an explicit approval record before dispatch. GabbyAI's approval hooks are per-call callbacks;
   they do not provide a durable pause/resume workflow. The reference analyst is read-only.
 - Keep worker outputs bounded and mark them as untrusted evidence when synthesizing. A worker's
   output cannot grant another worker authority.
@@ -138,7 +138,7 @@ on the next request.
 | Host process or caller stream is cancelled | Propagate cancellation, stop awaiting child work, keep completed checkpoints, and mark/release the host execution lease. |
 | Same request is retried | Reuse only checkpoints whose tenant, subject/scopes, request/context fingerprint, workflow version, and agent revisions match. |
 
-Retry only operations that are safe to repeat. Gabby does not implicitly retry tool calls. If a
+Retry only operations that are safe to repeat. GabbyAI does not implicitly retry tool calls. If a
 worker performs side effects, add a host idempotency key and a durable operation ledger before
 allowing retries; this reference pipeline's analyst is read-only.
 
@@ -150,7 +150,7 @@ unavailable path, leaving independent analyst work eligible to produce a partial
 
 ## Budgets, concurrency, and observability
 
-Set token and estimated USD limits on every Gabby agent. These limit one agent run; the call that
+Set token and estimated USD limits on every GabbyAI agent. These limit one agent run; the call that
 crosses a limit has already completed, and a multi-stage workflow can otherwise spend the sum of
 several per-run limits. For a hard workflow-wide cap, the host must maintain an atomic budget ledger,
 reserve budget before dispatch (including parallel work), reconcile provider-reported usage, and
@@ -163,7 +163,7 @@ horizontal replicas need a separate host-side quota or admission limit. Add back
 provider, retrieval, and database capacity; bound all request, context, result, and stream sizes.
 
 Propagate a host correlation ID in allowlisted metadata such as `pipeline_execution_id`; do not put
-tokens, caller PII, or confidential task text in metadata. Record each Gabby `trace_id` with the
+tokens, caller PII, or confidential task text in metadata. Record each GabbyAI `trace_id` with the
 stage result. Define trace access and retention with the same care as checkpoint data. If the host
 exports usage, compute it from provider-reported result metadata and label estimates as estimates.
 

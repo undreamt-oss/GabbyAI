@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Consume Gabby's stateless SSE API from an application-owned client."""
+"""Consume GabbyAI's stateless SSE API from an application-owned client."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ import httpx
 
 
 async def iter_sse_events(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
-    """Decode Gabby's JSON SSE envelopes and reject incomplete or mismatched frames."""
+    """Decode GabbyAI's JSON SSE envelopes and reject incomplete or mismatched frames."""
     event_name: str | None = None
     data_lines: list[str] = []
     async for line in response.aiter_lines():
@@ -38,13 +38,13 @@ async def iter_sse_events(response: httpx.Response) -> AsyncIterator[dict[str, A
             if data_lines:
                 payload = json.loads("\n".join(data_lines))
                 if not isinstance(payload, dict):
-                    raise ValueError("Gabby SSE event must contain a JSON object")
+                    raise ValueError("GabbyAI SSE event must contain a JSON object")
                 event_type = payload.get("type")
                 data = payload.get("data")
                 if not isinstance(event_type, str) or not isinstance(data, dict):
-                    raise ValueError("Gabby SSE event has an invalid type or data object")
+                    raise ValueError("GabbyAI SSE event has an invalid type or data object")
                 if event_name is not None and event_name != event_type:
-                    raise ValueError("Gabby SSE event name does not match its JSON envelope")
+                    raise ValueError("GabbyAI SSE event name does not match its JSON envelope")
                 yield {"type": event_type, "data": data}
             event_name = None
             data_lines = []
@@ -63,7 +63,7 @@ async def iter_sse_events(response: httpx.Response) -> AsyncIterator[dict[str, A
             data_lines.append(value)
 
     if data_lines:
-        raise ValueError("Gabby SSE stream ended before the final event delimiter")
+        raise ValueError("GabbyAI SSE stream ended before the final event delimiter")
 
 
 async def stream_agent(
@@ -87,13 +87,13 @@ async def stream_agent(
         or parsed_url.query
         or parsed_url.fragment
     ):
-        raise ValueError("Gabby base URL must be an HTTP(S) origin without credentials or query")
+        raise ValueError("GabbyAI base URL must be an HTTP(S) origin without credentials or query")
     try:
         loopback = ipaddress.ip_address(hostname).is_loopback
     except ValueError:
         loopback = hostname.lower() in {"localhost", "localhost."}
     if parsed_url.scheme == "http" and not loopback:
-        raise ValueError("Gabby base URL must use HTTPS outside loopback")
+        raise ValueError("GabbyAI base URL must use HTTPS outside loopback")
     url = f"{base_url.rstrip('/')}/v1/agents/{quote(agent_name, safe='')}/stream"
     payload = {
         "input": task,
@@ -110,7 +110,7 @@ async def stream_agent(
         response.raise_for_status()
         content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
         if content_type != "text/event-stream":
-            raise ValueError("Gabby stream endpoint did not return text/event-stream")
+            raise ValueError("GabbyAI stream endpoint did not return text/event-stream")
         async for event in iter_sse_events(response):
             yield event
 
@@ -164,11 +164,11 @@ async def _run(args: argparse.Namespace, *, api_token: str) -> None:
 
 
 def main() -> int:
-    """Run one streamed task against a Gabby service."""
+    """Run one streamed task against a GabbyAI service."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", help="one task to send to the agent")
     parser.add_argument("--base-url", default=os.environ.get("GABBY_URL", "http://127.0.0.1:8787"))
-    parser.add_argument("--agent", required=True, help="configured Gabby agent route name")
+    parser.add_argument("--agent", required=True, help="configured GabbyAI agent route name")
     parser.add_argument(
         "--context-json", type=_json_object, default=_json_object("{}"), help="caller context JSON"
     )
@@ -182,7 +182,7 @@ def main() -> int:
     try:
         asyncio.run(_run(args, api_token=api_token))
     except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-        print(f"Gabby request failed: {exc}", file=sys.stderr)
+        print(f"GabbyAI request failed: {exc}", file=sys.stderr)
         return 1
     return 0
 

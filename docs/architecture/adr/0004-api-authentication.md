@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby exposes stateless agent execution through FastAPI. The run endpoint can trigger model calls,
+GabbyAI exposes stateless agent execution through FastAPI. The run endpoint can trigger model calls,
 retrieval, and tools, so API callers need an identity boundary before execution. The framework should
 support hosted use without hard-coding one identity provider into the runtime.
 

@@ -23,7 +23,7 @@ Accepted
 
 ADR 0108 added an optional SQLite journal for durable same-host SSE replay. Tying the FastAPI
 runtime to SQLite would prevent a host from using a shared database or distributed event store for
-multi-host deployments, despite Gabby's extension-oriented architecture.
+multi-host deployments, despite GabbyAI's extension-oriented architecture.
 
 ## Decision
 
@@ -37,7 +37,7 @@ multi-host deployments, despite Gabby's extension-oriented architecture.
   enforce byte limits during append, reject appends after finish, and return ordered events from
   `read_after`.
 - Leave initialization, credentials, connections, and close behavior with the host for injected
-  implementations. Gabby owns and closes only the SQLite backend it creates from a path.
+  implementations. GabbyAI owns and closes only the SQLite backend it creates from a path.
 - Map injected backend failures during session lookup to a sanitized HTTP 503 response.
 
 ## Consequences
@@ -50,6 +50,6 @@ and lifecycle guarantees. The interface is pre-1.0 and remains subject to change
 ## Verification
 
 Contract coverage continues to verify SQLite replay through the path option. An injection contract
-test reuses a host-owned journal across two app lifetimes and confirms Gabby does not close it; the
+test reuses a host-owned journal across two app lifetimes and confirms GabbyAI does not close it; the
 API package-root contract includes the protocol and snapshot. Process-level and live distributed
 backend acceptance remain separate deployment evidence.

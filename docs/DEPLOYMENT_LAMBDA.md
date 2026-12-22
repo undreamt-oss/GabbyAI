@@ -45,8 +45,8 @@ attachment. Supply `GABBY_AGENT_CONFIG=/var/task/agent.yaml` and a deployment-ge
 when making a model request; replace the placeholder model ID and endpoint in `agent.yaml` first.
 
 Create a Function URL with `AWS_IAM` authentication. Invoke it with SigV4 credentials; unsigned
-requests must be rejected before reaching Gabby. SigV4 uses the `Authorization` header, so this
-adapter reads Gabby's additional secret from `X-Gabby-Token`. For a bounded smoke check, verify
+requests must be rejected before reaching GabbyAI. SigV4 uses the `Authorization` header, so this
+adapter reads GabbyAI's additional secret from `X-Gabby-Token`. For a bounded smoke check, verify
 `/health` returns 200, a signed request without `X-Gabby-Token` returns 401 on a run route, and a
 signed request with the token and an invalid body returns 422 without contacting a model. Do not
 set `AuthType=NONE` for this reference.

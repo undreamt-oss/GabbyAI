@@ -13,27 +13,27 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby: Governed Agent Execution Runtime
+# GabbyAI: Governed Agent Execution Runtime
 
 **Status:** living architecture document for the unpublished v0.1.0b7 beta candidate. Accepted decisions and known limitations are recorded in the ADRs, [capability classification](FEATURES.md#capability-classification), roadmap, and [project scorecard](PROJECT_SCORECARD.md). The declared package version in this tree is `0.1.0b7`; public extension contracts may change before v1.0. See the [v0.1.x policy](API_STABILITY.md) and [extension API policy](EXTENSIONS.md).
 
 ## Product boundary
 
-Gabby is a governed execution runtime for AI agents. Developers define an agent's capabilities and
+GabbyAI is a governed execution runtime for AI agents. Developers define an agent's capabilities and
 configure the controls around each run: which tools are available, what policies constrain their
-use, where approval or verification is required, and how execution is bounded and observed. Gabby
+use, where approval or verification is required, and how execution is bounded and observed. GabbyAI
 then executes the configured request within those contracts and returns a result and optional trace.
 
-Gabby is complementary to agent orchestration frameworks such as LangChain, CrewAI, and IBM BeeAI.
-An application may use one of those frameworks to coordinate agents or workflows and use Gabby to
+GabbyAI is complementary to agent orchestration frameworks such as LangChain, CrewAI, and IBM BeeAI.
+An application may use one of those frameworks to coordinate agents or workflows and use GabbyAI to
 execute an agent request under explicit tool permissions, runtime policies, approvals, verification,
-and resource bounds. Gabby does not provide a competing general-purpose workflow orchestration layer
+and resource bounds. GabbyAI does not provide a competing general-purpose workflow orchestration layer
 and is not intended to replace the host application's coordinator. Its boundary is the governed
 execution of a configured agent request.
 
 The runtime is stateless between requests. It does not own the consumer's conversation lifecycle,
 project history, or durable user memory. A caller sends one request with whatever context it wants the
-agent to see. Gabby returns a result and optional trace; request-local state is discarded when
+agent to see. GabbyAI returns a result and optional trace; request-local state is discarded when
 execution ends. The host application owns caller identity, durable state, and deployment-level
 isolation.
 
@@ -44,14 +44,14 @@ authenticates the caller and selects the corresponding data; this envelope is no
 tenant boundary. See the host-context contract in the user guide.
 
 Governance here means controls applied to an agent definition and its execution. It does not mean a
-hosted organizational control plane: Gabby does not centrally manage teams, identities, or policies
+hosted organizational control plane: GabbyAI does not centrally manage teams, identities, or policies
 across deployed applications. The host remains responsible for deciding who may call a deployment
 and how separate users or tenants are isolated.
 
 Agent instructions, skills, and host-provided preferences or reference material shape the model's
-response. Gabby carries this context into the run and enforces configured controls over tools and
+response. GabbyAI carries this context into the run and enforces configured controls over tools and
 execution. Optional output and persona verifiers can reject responses that fail their configured
-checks. The model still generates the content; Gabby does not train models, modify model weights, or
+checks. The model still generates the content; GabbyAI does not train models, modify model weights, or
 load model adapters. A container isolates execution; it does not by itself make agent development
 reproducible or reversible.
 
@@ -73,7 +73,7 @@ The definition resolver validates YAML and programmatic `AgentDefinition` values
 
 ### Agent definition
 
-Persistent, versioned configuration: name, model reference, environment reference, skill references, tool grants, knowledge sources, instructions, policies, and verification configuration. It contains no live conversation state or credentials. Gabby rejects configured model API keys and credential-bearing headers for both YAML and in-memory definitions; secret values come from environment lookup or a provider injected by the host. See [ADR 0017](architecture/adr/0017-provider-credentials-outside-agent-config.md).
+Persistent, versioned configuration: name, model reference, environment reference, skill references, tool grants, knowledge sources, instructions, policies, and verification configuration. It contains no live conversation state or credentials. GabbyAI rejects configured model API keys and credential-bearing headers for both YAML and in-memory definitions; secret values come from environment lookup or a provider injected by the host. See [ADR 0017](architecture/adr/0017-provider-credentials-outside-agent-config.md).
 
 An optional structured `persona` mapping supports the existing flat guidance fields and a versioned
 two-layer form. In version 1, `guidance` contains model-directed role, responsibilities, tone,
@@ -94,7 +94,7 @@ metadata. Structured SSE text is buffered until validation succeeds. See [ADR 00
 
 ### Environment
 
-An environment describes an operating context and supplies scoped resources and capabilities. It can constrain tools, filesystem roots, network routes, runtimes, and external services. At agent construction, Gabby snapshots the environment description, allowlist, and tool registrations into an agent-local resolved environment so composing one agent does not mutate a reusable environment or another agent's registry. Host resource handles remain shared references in the host process and are never serialized into model context. A host-trusted tool can opt into request-scoped `ToolContext` injection and declare the exact environment resource names it may receive; construction fails if any grant is unavailable. The context also carries authenticated principal, run metadata, and a process-local agent instance identity without adding them to model arguments, plus a cooperative cancellation token that is signaled on tool timeout or run cancellation; see [ADR 0037](architecture/adr/0037-cooperative-tool-cancellation.md) and [ADR 0072](architecture/adr/0072-agent-composition-instance-identity.md). The identity is used only for delegation cycle detection, not authorization or durable references. A capability description is explanatory; runtime policy and constrained handlers enforce the actual boundary.
+An environment describes an operating context and supplies scoped resources and capabilities. It can constrain tools, filesystem roots, network routes, runtimes, and external services. At agent construction, GabbyAI snapshots the environment description, allowlist, and tool registrations into an agent-local resolved environment so composing one agent does not mutate a reusable environment or another agent's registry. Host resource handles remain shared references in the host process and are never serialized into model context. A host-trusted tool can opt into request-scoped `ToolContext` injection and declare the exact environment resource names it may receive; construction fails if any grant is unavailable. The context also carries authenticated principal, run metadata, and a process-local agent instance identity without adding them to model arguments, plus a cooperative cancellation token that is signaled on tool timeout or run cancellation; see [ADR 0037](architecture/adr/0037-cooperative-tool-cancellation.md) and [ADR 0072](architecture/adr/0072-agent-composition-instance-identity.md). The identity is used only for delegation cycle detection, not authorization or durable references. A capability description is explanatory; runtime policy and constrained handlers enforce the actual boundary.
 
 ### Agent composition
 
@@ -110,14 +110,14 @@ events remain independently exported. See the
 
 ### Host-orchestrated pipelines
 
-For deterministic multi-stage workflows, the host can call several separate single-agent Gabby
+For deterministic multi-stage workflows, the host can call several separate single-agent GabbyAI
 services using the stateless HTTP client. The host owns routing, authenticated caller and tenant
 resolution, per-stage authorization, retrieval, durable checkpoints, retries, aggregate budgets,
 and final workflow state. Each service enforces its own route authentication, agent policy, tool
 allowlist, and per-run bounds. Typed `HostContext` may carry request-scoped preferences, session
 summaries, and tenant-filtered RAG snippets; it does not establish identity or tenant authorization.
 The reference uses bounded structured triage, host-side scope checks, parallel specialists, and
-final synthesis, but does not add a workflow engine or durable state to Gabby. See the
+final synthesis, but does not add a workflow engine or durable state to GabbyAI. See the
 [host pipeline guide](HOST_ORCHESTRATED_PIPELINES.md) and [ADR 0130](architecture/adr/0130-host-orchestrated-multi-agent-pipelines.md).
 
 ### Skill
@@ -136,7 +136,7 @@ verification against host-managed keys by default; unsigned packages require an 
 development override. Installed packages also require an injected `SkillTrustPolicy` before an
 agent can load them by default. Installation does not execute package code. Signed remote discovery
 and exact-version dependency installation are available through the static HTTPS registry client and
-`gabby skill fetch`; Gabby does not host a registry service. See the
+`gabby skill fetch`; GabbyAI does not host a registry service. See the
 [skill registry guide](SKILL_REGISTRY.md) and [ADR 0082](architecture/adr/0082-static-skill-registry-builder.md).
 
 ### Skill selection
@@ -165,7 +165,7 @@ their error sanitization contract. See
 
 The FastAPI request body defaults to a 1,000,000-byte cap and a 30-second total receive deadline,
 both enforced while buffering ASGI chunks before JSON parsing. A body that misses its deadline
-receives HTTP 408; Gabby closes the HTTP/1 connection or ends the HTTP/2 stream. Embedded apps can set
+receives HTTP 408; GabbyAI closes the HTTP/1 connection or ends the HTTP/2 stream. Embedded apps can set
 `create_app(max_request_bytes=..., request_body_timeout_seconds=...)`; the CLI exposes these with
 `gabby serve --max-request-bytes` and `--request-body-timeout`. These settings bound each request,
 not the number of open connections; deployments still need server and ingress connection limits.
@@ -180,15 +180,15 @@ size-limit error when space remains and never emits an oversized completion. See
 
 ### Tool
 
-A typed operation with a stable name, JSON input schema, handler, output contract, timeout, permission metadata, execution class, and a serialized result byte limit. The default result limit is 1 MiB per tool; Gabby rejects oversized nested strings before JSON encoding and rejects oversized serialized results before content enters model context. Model output is untrusted input: Gabby validates tool identity and arguments, checks policy, then calls a registered handler. Injected handlers are `host_trusted` by default and execute with the Gabby process's host permissions. Built-in shell and filesystem operations declare `sandboxed` execution and run through the per-run container. Sandbox enforcement is on by default: any declared tool without a sandboxed implementation is rejected before model execution. Hosts can explicitly set `policies.require_sandbox: false` to accept trusted in-process handlers. `sandboxed_python_tool()` runs an importable host-registered Python handler through a fixed worker command inside the run sandbox. Docker and Podman can select an installed runtime such as gVisor `runsc`; a custom `EngineAdapter` can supply a stronger backend such as a Firecracker microVM. Gabby defines the adapter contract but does not ship or certify those backends. Python tools run concurrently only when each tool explicitly sets `parallel_safe=True` and the agent opts into `policies.max_parallel_tool_calls` (default 1, maximum 32). This declaration is for independent host handlers without approval; batches containing any other tool stay sequential. Results return to the model in original call order. Tracer-enabled runs stay sequential so trace callbacks retain their ordered contract. A Python handler is never made safe merely by setting a policy.
+A typed operation with a stable name, JSON input schema, handler, output contract, timeout, permission metadata, execution class, and a serialized result byte limit. The default result limit is 1 MiB per tool; GabbyAI rejects oversized nested strings before JSON encoding and rejects oversized serialized results before content enters model context. Model output is untrusted input: GabbyAI validates tool identity and arguments, checks policy, then calls a registered handler. Injected handlers are `host_trusted` by default and execute with the GabbyAI process's host permissions. Built-in shell and filesystem operations declare `sandboxed` execution and run through the per-run container. Sandbox enforcement is on by default: any declared tool without a sandboxed implementation is rejected before model execution. Hosts can explicitly set `policies.require_sandbox: false` to accept trusted in-process handlers. `sandboxed_python_tool()` runs an importable host-registered Python handler through a fixed worker command inside the run sandbox. Docker and Podman can select an installed runtime such as gVisor `runsc`; a custom `EngineAdapter` can supply a stronger backend such as a Firecracker microVM. GabbyAI defines the adapter contract but does not ship or certify those backends. Python tools run concurrently only when each tool explicitly sets `parallel_safe=True` and the agent opts into `policies.max_parallel_tool_calls` (default 1, maximum 32). This declaration is for independent host handlers without approval; batches containing any other tool stay sequential. Results return to the model in original call order. Tracer-enabled runs stay sequential so trace callbacks retain their ordered contract. A Python handler is never made safe merely by setting a policy.
 
 ### Policy engine
 
-`Agent` accepts an optional `PolicyEngineFactory`. Gabby asynchronously creates a run-scoped policy
+`Agent` accepts an optional `PolicyEngineFactory`. GabbyAI asynchronously creates a run-scoped policy
 engine after skill activation and before exposing the active tools to the model. The factory receives the
 active declared tool names, resolved policy mapping, environment allowlist, and authenticated
 principal. The built-in `PolicyEngine` remains the default through `DefaultPolicyEngineFactory`.
-Custom factories are trusted host code; Gabby sanitizes their failures and continues to enforce tool
+Custom factories are trusted host code; GabbyAI sanitizes their failures and continues to enforce tool
 schemas, approval, sandbox, timeout, and resource boundaries. See
 [ADR 0124](architecture/adr/0124-injectable-policy-engine.md).
 
@@ -233,7 +233,7 @@ Policies are executable controls, not instructions. The runtime checks permissio
 the model prompt; a prompt cannot grant a tool, filesystem, network, or sandbox capability. The
 system message presents requirements in this order:
 
-1. Gabby runtime requirements and the resolved environment capabilities.
+1. GabbyAI runtime requirements and the resolved environment capabilities.
 2. Optional construction-time global instructions supplied to `Agent`.
 3. Agent instructions and the structured core persona.
 4. Instructions and optional scoped style guidance for skills activated for this run.
@@ -270,7 +270,7 @@ Sandboxed runs add a best-effort final `sandbox_resource_usage` trace event when
 
 Provider interface: complete/stream with structured messages, tool calls, usage, cancellation, and timeout. Built-in OpenAI-compatible, Ollama, Hugging Face, Anthropic, and Gemini adapters require HTTPS for remote endpoints and permit HTTP only on loopback; custom providers own their transport security. Anthropic uses the native Messages API, translates system and tool-result messages, and normalizes streamed text and tool-input events. Gemini uses GenerateContent REST, translates function calling, and round-trips provider IDs and thought signatures needed by stateless multi-step calls. Mock transport tests cover provider contracts; live compatibility with Ollama, hosted providers, and individual model/provider combinations remains unverified. Tool interface: validated arguments, structured result/error, cancellation, and execution limits. Host-trusted handlers can opt into request-scoped `ToolContext`, with a construction-validated allowlist of environment resources and a cooperative cancellation token, both excluded from model arguments; see [ADR 0030](architecture/adr/0030-scoped-tool-context.md) and [ADR 0037](architecture/adr/0037-cooperative-tool-cancellation.md). Tools marked `requires_approval=True` pause at an injectable host-owned async approval handler; without a handler they are denied. The consumer owns approval UX and persistence. Approval runs within the execution deadline and emits stream and trace events. Verifiers implement the typed `Verifier` protocol and return `VerificationResult` values, which are validated and recorded in response metadata and traces; see [ADR 0010](architecture/adr/0010-typed-verifier-contract.md). An optional injected `Planner` can return a bounded structured plan that is passed as advisory context; the existing reactive tool loop remains the default and enforces all policies. `Agent` also accepts an optional async `Tracer` that receives ordered event snapshots; the existing run trace remains in the result, and exporter failures are bounded and fail-open. The host owns telemetry credentials, transport, retention, and deletion. See [ADR 0023](architecture/adr/0023-injectable-event-tracer.md). Other replaceable interfaces: environment, skill resolver/selector, tool registry, retriever, reranker, policy engine, sandbox, and storage.
 
-Gabby does not train models, modify model weights, or load model adapters. Character instructions guide the model response; runtime policies enforce tool access and execution boundaries. The former adapter-loading decision is recorded as superseded in the [ADR index](architecture/adr/README.md).
+GabbyAI does not train models, modify model weights, or load model adapters. Character instructions guide the model response; runtime policies enforce tool access and execution boundaries. The former adapter-loading decision is recorded as superseded in the [ADR index](architecture/adr/README.md).
 
 Use explicit capability checks and stable error types. The `/v1` OpenAPI contract has typed greeting, run request, result, trace-event, and execution-error schemas. Authentication errors still use FastAPI's standard HTTP error envelope. Avoid passing arbitrary dictionaries between core modules when a public type can make the contract clear. Public extension compatibility follows the pre-1.0 policy in [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md) and [the extension guide](EXTENSIONS.md).
 
@@ -304,7 +304,7 @@ by model calls and stop subsequent execution when the configured limit is crosse
 report usage after completing a request, one indivisible call can cross the threshold; these are
 circuit breakers rather than provider billing controls.
 
-HTTP and SSE execution failures use stable Gabby error types. `AgentRuntimeError` is preserved;
+HTTP and SSE execution failures use stable GabbyAI error types. `AgentRuntimeError` is preserved;
 unexpected exceptions from injected providers or extensions are reported as
 `AgentExecutionError` without exposing their implementation class names or messages. Capacity and
 response-size rejections retain their dedicated error types.
@@ -337,7 +337,7 @@ execution.
 
 Treat result bodies and trace exports as sensitive. Protect response access, decide whether plans
 and verifier details are suitable for the caller and telemetry destination, and define retention and
-deletion for host-side exports. Gabby does not persist conversations or traces between runs by
+deletion for host-side exports. GabbyAI does not persist conversations or traces between runs by
 default.
 
 ## Open-source quality bar
@@ -351,7 +351,7 @@ default.
 
 ## Current limitations
 
-Gabby is pre-1.0 and is not certified for production use. The [roadmap](ROADMAP.md) and
+GabbyAI is pre-1.0 and is not certified for production use. The [roadmap](ROADMAP.md) and
 [project scorecard](PROJECT_SCORECARD.md) track current evidence and known gaps. Cross-platform live
 sandbox enforcement has been verified only on Linux with Docker and Podman; Windows and macOS
 acceptance remains outstanding. Live model and reranking provider checks are also outstanding.
@@ -360,7 +360,7 @@ The design has concrete limits that hosts must account for: arbitrary injected P
 host-trusted; sync callbacks already running in worker threads cannot be forcibly stopped; the API
 capacity bound is per process and not a distributed rate limit; a mounted workspace must remain
 quiescent for a run; the SQLite vector store uses exact linear scans for small and moderate indexes;
-and Gabby does not provide a hosted multi-tenant control plane. The CLI's shared bearer token does not
+and GabbyAI does not provide a hosted multi-tenant control plane. The CLI's shared bearer token does not
 support per-caller capabilities. OIDC issuer discovery is available through bounded async startup
 configuration. The included Nginx reference has a repeatable smoke check for request-size rejection,
 health forwarding, and burst limiting against the hosted agent; TLS certificates, trusted real-IP
@@ -527,7 +527,7 @@ continuing to omit sensitive payloads by default.
   opt-in and report exactly which combinations they cover.
 
 These additions should extend the existing runtime and adapter boundaries. The host continues to own
-caller identity and application data, while Gabby remains responsible for bounded execution and
+caller identity and application data, while GabbyAI remains responsible for bounded execution and
 enforcement of configured runtime contracts.
 
 ### Runtime and host responsibilities
@@ -535,7 +535,7 @@ enforcement of configured runtime contracts.
 The runtime enforces configured policy, tool authorization, request bounds, and execution lifecycle
 contracts. Hosts provide identity, application data, durable workflow leasing, downstream idempotency,
 and deployment-specific controls. Optional storage adapters provide reference implementations; they do
-not transfer ownership of application state to Gabby. See the relevant sections above for component
+not transfer ownership of application state to GabbyAI. See the relevant sections above for component
 contracts and limitations.
 
 The existing `SessionStore`, `CheckpointStore`, and `CoordinationStore` are distinct contracts and must

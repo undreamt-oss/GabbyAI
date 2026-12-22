@@ -1,5 +1,5 @@
 name: Question
-description: Ask a question about using or contributing to Gabby.
+description: Ask a question about using or contributing to GabbyAI.
 labels: [question]
 body:
   - type: textarea

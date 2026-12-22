@@ -44,7 +44,7 @@ async def _invoke(handler: Callable[..., Any], arguments: dict[str, Any]) -> Any
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Read one Gabby tool payload and return exactly one JSON result."""
+    """Read one GabbyAI tool payload and return exactly one JSON result."""
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         return 2

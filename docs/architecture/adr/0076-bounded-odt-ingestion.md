@@ -43,7 +43,7 @@ surface.
 ## Consequences
 
 ODT documents become searchable through the existing file-ingestion and knowledge-store interfaces
-without an added dependency. Text is indexed in source order, but Gabby does not render or extract
+without an added dependency. Text is indexed in source order, but GabbyAI does not render or extract
 embedded images, charts, or other package resources. Bounds limit input and output size, but they do
 not provide a hard CPU deadline or process isolation.
 

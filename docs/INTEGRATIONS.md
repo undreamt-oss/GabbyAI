@@ -15,11 +15,11 @@ Copyright 2026-present Gabby Contributors.
 
 # Runtime integrations
 
-Gabby can sit behind an orchestration framework through its stateless HTTP and SSE API. The
-orchestrator selects and schedules work; Gabby applies the selected agent's tool policy, approvals,
+GabbyAI can sit behind an orchestration framework through its stateless HTTP and SSE API. The
+orchestrator selects and schedules work; GabbyAI applies the selected agent's tool policy, approvals,
 sandbox rules, payload filters, and configured output/persona checks.
 
-For a host-owned pipeline that coordinates multiple configured Gabby services, see the
+For a host-owned pipeline that coordinates multiple configured GabbyAI services, see the
 [host-orchestrated pipeline guide](HOST_ORCHESTRATED_PIPELINES.md). The host owns workflow state and
 stage decisions in that pattern. A service may also use the optional
 [`create_multi_tenant_app()` router](MULTI_TENANT_ROUTING.md) to dispatch fixed tenant routes and
@@ -43,7 +43,7 @@ policies:
   require_sandbox: false
 ```
 
-Load MCP-enabled definitions through the asynchronous constructor so Gabby can discover each
+Load MCP-enabled definitions through the asynchronous constructor so GabbyAI can discover each
 allowlisted tool before freezing the agent's tool registry:
 
 ```python
@@ -144,7 +144,7 @@ the MCP server and the agent.
 
 Install `gabby-ai[mcp]` and configure AutoRAG's model-free MCP server (called AutoRAG Lite upstream)
 as a read-only Streamable HTTP service. The adapter calls only `autorag.search`; it returns ranked
-chunks to Gabby's existing retrieval context, so the model configured for the Gabby agent remains
+chunks to GabbyAI's existing retrieval context, so the model configured for the GabbyAI agent remains
 responsible for composing the answer. AutoRAG handles indexing, local document parsing, and connected
 datasource access. Build or refresh the index before connecting a read-only server.
 
@@ -178,7 +178,7 @@ restrict searches to configured AutoRAG connections; omit it to search all sourc
 that AutoRAG server. `scope` can further restrict the search path. The adapter requests full chunk
 text, maps AutoRAG's source into `Document.source`, carries method, score, and source metadata into
 `Document.metadata`, and caps each returned document at 100,000 characters and each retrieval at 100
-results. Gabby's knowledge context limits still apply after retrieval.
+results. GabbyAI's knowledge context limits still apply after retrieval.
 
 AutoRAG's HTTP owner token can access the complete configuration of its server. For tenant-bound
 data, run a separately configured AutoRAG instance and index for each tenant, and inject the matching
@@ -227,7 +227,7 @@ deployment claims (`subject`, `model`, `runtime`, `policy`, `data_class`, `build
 observed policy outcomes and delegates signing/schema validation to `agentrust-trace`. Compose it
 with OTel using `CompositeTracer(otel_tracer, trace_exporter)`.
 
-TRACE v0.2 is a draft and its standard record has no persona-compliance claim. The companion Gabby
+TRACE v0.2 is a draft and its standard record has no persona-compliance claim. The companion GabbyAI
 signed audit chain records persona-verifier outcomes and uses the trace ID to correlate with the
 TRACE filename. A signed record proves who made a claim and that it has not changed; it does not
 independently prove the model followed a persona, nor that the runtime is hardware-attested. Never
@@ -235,7 +235,7 @@ invent deployment claims to make schema validation pass.
 
 ## Orchestrator helpers
 
-Install `gabby-ai[crewai]` for CrewAI. LangGraph needs no additional Gabby dependency:
+Install `gabby-ai[crewai]` for CrewAI. LangGraph needs no additional GabbyAI dependency:
 
 ```python
 node = langgraph_node(gabby_client, input_key="task", output_key="review")
@@ -252,4 +252,4 @@ provides typed SSE events for Python orchestrator nodes.
 
 All adapters are thin HTTP clients: they do not pass orchestration state unless the caller maps it
 into the request's explicit context or memory fields. The host remains responsible for
-authentication, tenant selection, caller identity, and deciding which work is delegated to Gabby.
+authentication, tenant selection, caller identity, and deciding which work is delegated to GabbyAI.

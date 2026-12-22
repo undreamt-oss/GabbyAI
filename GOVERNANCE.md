@@ -13,9 +13,9 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby governance
+# GabbyAI governance
 
-Gabby is developed in the open in the `undreamt-oss` GitHub organization and maintains its own
+GabbyAI is developed in the open in the `undreamt-oss` GitHub organization and maintains its own
 project-specific architecture and release practices. Anyone may propose an issue, design,
 documentation change, or pull request. Contributions follow the [Code of Conduct](CODE_OF_CONDUCT.md) and
 [contribution guide](CONTRIBUTING.md); vulnerabilities follow [SECURITY.md](SECURITY.md) and must
@@ -23,7 +23,7 @@ not be disclosed in public issues.
 
 ## Participation and review
 
-Changes are proposed through public pull requests and reviewed against Gabby's documented
+Changes are proposed through public pull requests and reviewed against GabbyAI's documented
 architecture, API contracts, and security boundaries. Maintainers should seek evidence-backed
 consensus in the review. Pull requests should include relevant tests and documentation and identify
 any security, compatibility, or deployment assumptions that remain unverified. Branch protection

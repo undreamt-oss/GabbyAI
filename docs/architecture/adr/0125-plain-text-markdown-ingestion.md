@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby had accumulated built-in parsers for many specialized formats, including PDF/OCR, office
+GabbyAI had accumulated built-in parsers for many specialized formats, including PDF/OCR, office
 documents, email, archives, feeds, and structured data. These parsers expanded dependencies,
 maintenance, and security review beyond the core Agent Runtime and Governance Framework. The
 runtime needs a direct path for indexing text knowledge, while applications can own specialized
@@ -47,10 +47,10 @@ process or service isolation when parsing complex untrusted files.
 
 ## Alternatives considered
 
-- Keep every parser optional: rejected because the large parser surface still makes Gabby responsible
+- Keep every parser optional: rejected because the large parser surface still makes GabbyAI responsible
   for maintaining and securing format-specific extraction behavior.
 - Remove ingestion entirely: rejected because bounded text and Markdown ingestion is a useful direct
-  path into Gabby's knowledge stores.
+  path into GabbyAI's knowledge stores.
 
 ## Compatibility and evidence
 

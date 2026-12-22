@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Authentication contracts for Gabby's HTTP serving boundary."""
+"""Authentication contracts for GabbyAI's HTTP serving boundary."""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def _jwt_scopes(claims: dict[str, Any]) -> frozenset[str] | None:
 def _validate_scope_mapping(
     value: Mapping[str, str | tuple[str, ...]] | None,
 ) -> dict[str, frozenset[str]] | None:
-    """Copy and validate external identity-provider scopes to Gabby capabilities."""
+    """Copy and validate external identity-provider scopes to GabbyAI capabilities."""
     if value is None:
         return None
     if not isinstance(value, Mapping):
@@ -215,7 +215,7 @@ class JWTBearerAuthenticator:
     list-valued ``scp`` claims. Route authorization is opt-in through ``create_app`` scope
     requirements. The async ``from_oidc_issuer`` factory supports fixed-issuer metadata discovery.
     The host remains responsible for deciding whether a route or tool requires a tenant. Optional
-    scope mapping translates issuer scopes into Gabby capabilities and drops unmapped scopes. A
+    scope mapping translates issuer scopes into GabbyAI capabilities and drops unmapped scopes. A
     host-owned revocation checker can reject token IDs on every request. The issuer and JWKS
     endpoint are fixed by the host, never read from a token.
     Install the optional ``auth`` extra for cryptographic checks.

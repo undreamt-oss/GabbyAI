@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby agents are consumed by applications and automation as well as people. Callers need a stable
+GabbyAI agents are consumed by applications and automation as well as people. Callers need a stable
 way to request and validate machine-readable final results without taking control of the runtime
 loop or coupling to a specific model provider.
 
@@ -54,7 +54,7 @@ must fit the configured request limit.
 - Add provider-specific `response_format` parameters to the shared model protocol: rejected because
   provider capabilities and schema dialects differ and would narrow model portability.
 - Validate only tool outputs: rejected because tool schemas do not constrain final agent responses.
-- Stream partial JSON before validating: rejected because consumers could act on a result Gabby
+- Stream partial JSON before validating: rejected because consumers could act on a result GabbyAI
   later rejects.
 - Automatically retry or repair invalid output: deferred because it adds provider calls, cost,
   deadline behavior, and new failure semantics.

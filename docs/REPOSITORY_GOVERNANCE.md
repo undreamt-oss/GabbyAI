@@ -15,16 +15,16 @@ Copyright 2026-present Gabby Contributors.
 
 # Repository governance and branch protection
 
-Gabby uses reviewed pull requests, automated checks, and protected branches to maintain the
-quality and security of its open-source releases. GitHub rulesets live in repository settings;
-this document records the intended policy so maintainers can review and reproduce it.
+GabbyAI uses reviewed pull requests, automated checks, and protected branches to maintain release
+quality and security. GitHub rulesets live in repository settings. This guide records the intended
+policy for maintainers.
 
-Gabby is maintained in the `undreamt-oss` GitHub organization. Its repository-specific safeguards
+GabbyAI is maintained in the `undreamt-oss` GitHub organization. Its repository-specific safeguards
 include Apache-2.0 licensing, public contribution and conduct policies, private vulnerability
 reporting, reviewed pull requests, issue and pull-request templates, `CODEOWNERS`, Dependabot, pinned
 GitHub Actions, CodeQL, OpenSSF Scorecard, a supported-Python CI matrix, lockfile-based development,
 and OIDC-backed PyPI Trusted Publishing. Project-specific workflows can add checks required by
-Gabby's agent, sandbox, and provider boundaries; they should preserve least-privilege permissions,
+GabbyAI's agent, sandbox, and provider boundaries. They should preserve least-privilege permissions,
 review, supply-chain, and release controls.
 
 ## Recommended default-branch rules
@@ -39,7 +39,7 @@ incident or release record.
 | Require status checks | Enabled after CI reports stable check names | Each change must pass the Python/platform matrix and quality gates. |
 | Block force pushes and deletion | Enabled | Reviewed history and release references remain auditable. |
 | Require linear history | Enable if squash or rebase merging is the project norm | Keeps the public history straightforward to review. |
-| Require code-owner review | Require review from the Gabby maintainers named in `.github/CODEOWNERS` | Keeps review ownership with this repository's maintainers. |
+| Require code-owner review | Require review from the GabbyAI maintainers named in `.github/CODEOWNERS` | Keeps review ownership with this repository's maintainers. |
 | Require signed commits | Adopt progressively | Signing adds provenance but needs a documented contributor setup. |
 | Require deployments or merge queue | Disabled until a real environment or queue is maintained | Do not require checks that have no reproducible service behind them. |
 
@@ -70,7 +70,7 @@ branch rules, protected release environments, and PyPI Trusted Publisher configu
 
 ## Contributor expectations
 
-Pull requests should identify the Gabby boundary that owns the change and include focused regression
+Pull requests should identify the GabbyAI boundary that owns the change and include focused regression
 coverage, relevant documentation, and public API docstrings. Architectural changes need an ADR.
 Changes to branch protection or release evidence should update this governance guide. Keep
 credentials, generated environments, coverage output, and unrelated formatting changes out of

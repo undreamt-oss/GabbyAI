@@ -61,7 +61,7 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Cooperative cancellation for host tools](0037-cooperative-tool-cancellation.md)
 - [Sanitized built-in model-provider errors](0038-sanitized-model-provider-errors.md)
 - [Shared file and programmatic skill validation](0039-shared-skill-definition-validation.md)
-- [Reject unknown Gabby-owned configuration fields](0040-reject-unknown-owned-config-fields.md)
+- [Reject unknown GabbyAI-owned configuration fields](0040-reject-unknown-owned-config-fields.md)
 - [Exact-version portable skill packages](0041-exact-versioned-skill-packages.md)
 - [JWT scope-to-capability mapping](0042-jwt-scope-to-capability-mapping.md)
 - [Pluggable JWT revocation check](0043-pluggable-jwt-revocation-check.md)

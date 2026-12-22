@@ -707,7 +707,7 @@ class OpenAICompatibleProvider:
 
 
 def _anthropic_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """Translate Gabby's OpenAI-shaped internal messages to Anthropic Messages input."""
+    """Translate GabbyAI's OpenAI-shaped internal messages to Anthropic Messages input."""
     system_parts: list[str] = []
     converted: list[dict[str, Any]] = []
     pending_results: list[dict[str, Any]] = []
@@ -800,7 +800,7 @@ def _anthropic_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 @dataclass
 class AnthropicProvider:
-    """Native Anthropic Messages API adapter with normalized Gabby tool calls."""
+    """Native Anthropic Messages API adapter with normalized GabbyAI tool calls."""
 
     api_key: str | None = None
     base_url: str = "https://api.anthropic.com/v1"
@@ -1123,7 +1123,7 @@ class AnthropicProvider:
 def _gemini_request_messages(
     messages: list[dict[str, Any]],
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """Convert Gabby's OpenAI-shaped messages into Gemini GenerateContent contents."""
+    """Convert GabbyAI's OpenAI-shaped messages into Gemini GenerateContent contents."""
     system_parts: list[str] = []
     contents: list[dict[str, Any]] = []
     pending_tool_results: list[dict[str, Any]] = []

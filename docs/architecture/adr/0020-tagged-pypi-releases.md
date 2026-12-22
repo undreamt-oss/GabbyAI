@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby is intended to be an open-source Python package. Releases need a repeatable verification and
+GabbyAI is intended to be an open-source Python package. Releases need a repeatable verification and
 publishing path, with narrow credentials and a clear maintainer approval point.
 
 ## Decision

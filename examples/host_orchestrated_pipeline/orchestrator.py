@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Host-owned fan-out/fan-in workflow using separate stateless Gabby services.
+"""Host-owned fan-out/fan-in workflow using separate stateless GabbyAI services.
 
 The host injects identity, token minting, tenant-scoped retrieval, and durable checkpoints. This
 module deliberately does not create a database, authentication service, or general workflow engine.
@@ -69,7 +69,7 @@ class AuthenticatedCaller:
 
 @dataclass(frozen=True)
 class AgentEndpoint:
-    """One deployment-owned Gabby service, which serves one configured agent."""
+    """One deployment-owned GabbyAI service, which serves one configured agent."""
 
     base_url: str
     agent_name: str
@@ -97,7 +97,7 @@ class WorkerOutcome:
 
 @dataclass(frozen=True)
 class PipelineResult:
-    """Final host-owned workflow result; Gabby keeps none of this between calls."""
+    """Final host-owned workflow result; GabbyAI keeps none of this between calls."""
 
     execution_id: str
     status: PipelineStatus
@@ -664,19 +664,19 @@ class HostOrchestratedPipeline:
                         if isinstance(value, Mapping):
                             completed = value
                     elif event.type == "error":
-                        raise RuntimeError("Gabby synthesis stream failed")
+                        raise RuntimeError("GabbyAI synthesis stream failed")
         if completed is None:
-            raise RuntimeError("Gabby synthesis stream ended without a completed event")
+            raise RuntimeError("GabbyAI synthesis stream ended without a completed event")
         output = completed.get("output")
         trace_id = completed.get("trace_id")
         if not isinstance(output, str) or not isinstance(trace_id, str):
-            raise RuntimeError("Gabby synthesis completion did not match the response contract")
+            raise RuntimeError("GabbyAI synthesis completion did not match the response contract")
         streamed_output = await output_limiter.finish()
         output = _bounded_output(output)
         if streamed_output != output:
-            raise RuntimeError("Gabby synthesis stream did not match its completed output")
+            raise RuntimeError("GabbyAI synthesis stream did not match its completed output")
         if not output.strip():
-            raise RuntimeError("Gabby synthesis completed without usable text")
+            raise RuntimeError("GabbyAI synthesis completed without usable text")
         return {"output": output, "trace_id": trace_id}
 
     async def _load_checkpoint(

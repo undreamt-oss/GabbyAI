@@ -49,7 +49,7 @@ not be committed. To serve the built site locally, run `npm run docs:preview`.
 
 The repository's GitHub Actions workflow installs the lockfile with `npm ci`, builds VitePress, and
 deploys `docs/.vitepress/dist/`. The published docs are available at
-`https://docs.undreamt.in/gabby/`; the domain root redirects to Gabby's docs. In the repository's
+`https://docs.undreamt.in/gabby/`; the domain root redirects to GabbyAI's docs. In the repository's
 **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. The workflow runs
 for documentation changes on `main`, or can be started manually from the Actions tab.
 

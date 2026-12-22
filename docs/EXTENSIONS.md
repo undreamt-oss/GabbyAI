@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Extension API policy
 
-Gabby is pre-1.0. Most Python extension APIs remain experimental and may change incompatibly
+GabbyAI is pre-1.0. Most Python extension APIs remain experimental and may change incompatibly
 within v0.1.x, including signatures, lifecycle behavior, and error types. The named
 beta-supported subset follows the [v0.1.x compatibility contract](API_STABILITY.md).
 The project records user-visible changes in the changelog and architecture-level changes in
@@ -51,7 +51,7 @@ A stream journal receives principal-bound, fingerprinted session keys and ordere
 the host owns the lifecycle of injected implementations. A tracer receives ordered `TraceEvent`
 snapshots during a run; events from concurrent runs may interleave, so it must support concurrent
 calls. The regular `ExecutionTrace` remains in the result. Tracer errors are
-best-effort: after a callback times out or raises, Gabby records a sanitized `tracer_error`,
+best-effort: after a callback times out or raises, GabbyAI records a sanitized `tracer_error`,
 disables that tracer for the run, and continues. The host owns the tracer lifecycle and must treat
 event details as potentially sensitive. A planner returns a structured `PlanningResult` with an
 `ExecutionPlan`; the runtime validates and records it, then supplies it to the reasoning model as
@@ -73,7 +73,7 @@ resolved into immutable snapshots; injected service handles remain host-owned re
 at most 100,000 characters and snapshot JSON-normalized `context`, `memory`, and `metadata` before
 runtime awaits. Those values share the configured `max_model_request_bytes` input-data budget; request
 maps require string top-level keys. This is the same task and map-shape boundary used by FastAPI.
-Gabby rejects unknown keys in its owned agent, skill, policy, knowledge, verification, environment,
+GabbyAI rejects unknown keys in its owned agent, skill, policy, knowledge, verification, environment,
 and sandbox mappings, so misspelled controls fail during construction. Provider-specific `model`
 options and named `environment.resources` remain extensible. The complete declarative agent
 configuration, including model options, lists, text, and sandbox settings, must be finite
@@ -82,21 +82,21 @@ immutable plan is built. Extensions must validate their own option names and sem
 handles supplied through an injected `Environment` remain host-owned references and are not
 serialized into this configuration snapshot.
 
-An `Agent` accepts an optional `policy_engine_factory`. Gabby asynchronously creates a policy engine
+An `Agent` accepts an optional `policy_engine_factory`. GabbyAI asynchronously creates a policy engine
 for each run, after skill activation and before any tools are exposed to the model. The factory
 receives the active declared tool names, immutable agent policies, the environment tool allowlist,
 and the authenticated principal. Return an object with async `authorize_tool(name)` and
 `authorize_permissions(name, permissions)` methods; raise `ToolError` with
 `ToolErrorCode.POLICY_DENIED` to deny access. The default `DefaultPolicyEngineFactory` creates the
 built-in `PolicyEngine`, which intersects declared tools, agent grants, and environment grants.
-Custom factories are host-trusted code and must fail closed. Gabby sanitizes their failure details;
+Custom factories are host-trusted code and must fail closed. GabbyAI sanitizes their failure details;
 tool schema checks, approval requirements, sandbox requirements, and execution bounds remain
 runtime-enforced. The factory and its dependencies are host-owned and must tolerate concurrent runs.
 See [ADR 0124](architecture/adr/0124-injectable-policy-engine.md).
 Agent YAML files are limited to 10 MiB, `skill.yaml` manifests to 1 MiB, and each file-backed skill
 text resource to 10 MiB. Agent and skill text fields in programmatic definitions receive the same
 UTF-8 byte limits; programmatic skill metadata arrays are capped at 1 MiB and 10,000 values in
-aggregate. Oversized inputs fail during loading or construction; Gabby never truncates instructions
+aggregate. Oversized inputs fail during loading or construction; GabbyAI never truncates instructions
 or examples. An agent can resolve at most 256 skills, including dependencies, and
 the combined UTF-8 text in agent/global instructions and resolved skill descriptions, instructions,
 and examples is bounded by the smaller of `policies.max_model_request_bytes` and 16 MiB.
@@ -104,12 +104,12 @@ and examples is bounded by the smaller of `policies.max_model_request_bytes` and
 Every `Tool` requires both an input `parameters` schema and an `output_schema`. The output schema is
 validated during tool construction and checked against each handler result before the observation is
 added to model context. Use specific result properties and `additionalProperties: false` for
-host-facing contracts; Gabby rejects a missing output schema. This is a pre-1.0 contract tightening
+host-facing contracts; GabbyAI rejects a missing output schema. This is a pre-1.0 contract tightening
 recorded in [ADR 0053](architecture/adr/0053-required-tool-output-schemas.md).
 
-Tool failures use the public `ToolErrorCode` string enum. Gabby places `error_code` in the model's
+Tool failures use the public `ToolErrorCode` string enum. GabbyAI places `error_code` in the model's
 tool observation, the `tool_error` trace event, and the `tool_failed` SSE event. A custom handler may
-raise `ToolError(message, code=...)` to select a safe category; Gabby preserves the code and replaces
+raise `ToolError(message, code=...)` to select a safe category; GabbyAI preserves the code and replaces
 the handler message with a generic message before exposing the failure to the model. The stable
 codes cover invalid arguments, policy and approval denials, deadlines, unavailable tools or
 sandboxes, oversized or invalid results, and execution failures. Provider and extension authors
@@ -128,14 +128,14 @@ configured scopes to its principal. The optional `JWTBearerAuthenticator` verifi
 against a configured issuer, audience, HTTPS JWKS endpoint, and asymmetric algorithm allowlist;
 install `gabby-ai[auth]` to use it. JWT authentication returns the validated subject and
 reads the standard space-delimited `scope` claim or list-valued `scp` claim. Set its optional
-`scope_mapping` to translate exact issuer scopes to one or more Gabby capabilities; unmapped issuer
+`scope_mapping` to translate exact issuer scopes to one or more GabbyAI capabilities; unmapped issuer
 scopes are dropped when a mapping is configured. With no mapping, scopes pass through unchanged.
 Embedded hosts can pass `run_scopes` and `stream_scopes` to `create_app` for route-level
 authorization. The optional [`create_multi_tenant_app()` router](MULTI_TENANT_ROUTING.md) binds a
 verified tenant claim to fixed route and model aliases. The host still owns role/group claim mapping,
 per-user policy, issuer metadata discovery, revocation storage, and tenant-specific resource and
 data authorization. To enable request-time JWT revocation checks,
-inject a `TokenRevocationChecker`; Gabby then requires a bounded ASCII `jti` claim and checks it on
+inject a `TokenRevocationChecker`; GabbyAI then requires a bounded ASCII `jti` claim and checks it on
 every authenticated request, passing the configured issuer, token ID, and expiry to the checker. A
 revoked token is rejected. Checker failures and timeouts fail closed as authentication-unavailable
 responses; the lookup timeout defaults to one second and no result is cached. The host owns checker
@@ -163,14 +163,14 @@ client queries. See the [shared revocation example](SOURCE_EXAMPLES.md#redis-ski
 Tools that opt into `ToolContext` receive a read-only `CancellationToken`. A synchronous handler can
 call `context.cancellation.wait(timeout)` from its callback worker thread, or poll
 `context.cancellation.is_cancelled`; asynchronous handlers are cancelled at their await points and
-can inspect the same property during cleanup. The token is signaled when Gabby times out or cancels
-the invocation. This is cooperative: handlers that ignore the token may continue after Gabby has
+can inspect the same property during cleanup. The token is signaled when GabbyAI times out or cancels
+the invocation. This is cooperative: handlers that ignore the token may continue after GabbyAI has
 stopped awaiting them. Keep side effects idempotent where possible, and use a sandboxed tool for
 work that must be forcibly terminated. See
 [ADR 0037](architecture/adr/0037-cooperative-tool-cancellation.md).
 
 `ToolContext.agent_instance_id` is an opaque, process-local identity for the current `Agent` object.
-Gabby uses it to detect delegation cycles without assuming configured agent names are unique. It is
+GabbyAI uses it to detect delegation cycles without assuming configured agent names are unique. It is
 not stable across process restarts and must not be persisted or treated as an authorization token.
 It remains host-only and is never added to model context.
 
@@ -195,7 +195,7 @@ class LoggingTracer:
 agent = Agent(definition, tracer=LoggingTracer())
 ```
 
-Gabby defaults to a 4 MiB UTF-8 serialized request cap per provider call, configurable through
+GabbyAI defaults to a 4 MiB UTF-8 serialized request cap per provider call, configurable through
 `policies.max_model_request_bytes`. The runtime and built-in `ModelPlanner` and `ModelSkillSelector`
 check the canonical request before invoking their provider. Custom selectors and planners that
 make provider calls must apply `ensure_model_request_size(messages=..., tools=..., model=...,
@@ -231,7 +231,7 @@ are responsible for securing their own transport. See
 [ADR 0019](architecture/adr/0019-https-for-remote-model-providers.md).
 
 `AnthropicProvider` targets the native Messages API without adding an Anthropic SDK dependency.
-It maps Gabby's system messages, function schemas, assistant tool calls, and tool observations into
+It maps GabbyAI's system messages, function schemas, assistant tool calls, and tool observations into
 Anthropic's request format, then maps text, tool-use, usage, and streaming input deltas back to the
 shared provider contract. Configure `model.max_tokens` from 1 through 200,000 (default 1,024); the
 provider requires this output limit. Credentials come from `ANTHROPIC_API_KEY` or a configured
@@ -265,7 +265,7 @@ Optional `input_schema` validates the JSON object `{"task": ..., "context": ...,
 after selection and dependency expansion, before the main reasoning model or any tool executes.
 Optional `output_schema` validates the final response as JSON while the skill is active. When
 multiple active skills define output schemas, the same response must satisfy every schema as well
-as any agent-level output schema. Gabby buffers streamed text until all active output contracts
+as any agent-level output schema. GabbyAI buffers streamed text until all active output contracts
 pass. `gabby inspect` and `gabby skill inspect` report these contracts; skill package checksums and
 publisher signatures cover them as part of `skill.yaml`. These schemas describe data shape and do
 not grant tools or permissions. See [ADR 0123](architecture/adr/0123-validated-skill-io-schemas.md).
@@ -322,7 +322,7 @@ cannot replace its contents. See
 
 `CohereReranker` is a concrete optional hosted implementation of `Reranker`. It sends candidate
 text, the query, model name, and result limit to Cohere's v2 rerank API, and maps validated response
-indexes back to the original documents; source metadata and IDs stay in Gabby. Set `COHERE_API_KEY`
+indexes back to the original documents; source metadata and IDs stay in GabbyAI. Set `COHERE_API_KEY`
 in the host environment, or select another environment variable through `api_key_env`. Its default
 model is `rerank-v4.0-fast`; `base_url` defaults to `https://api.cohere.com/v2` and remote URLs must
 use HTTPS. Per-call serialized request and streamed response caps default to 4 MiB, candidate count
@@ -345,7 +345,7 @@ finally:
 `JinaReranker` is another hosted `Reranker` implementation. It defaults to Jina's
 `https://api.jina.ai/v1/rerank` endpoint, the `jina-reranker-v3.5` model, and the `JINA_API_KEY`
 host environment variable. Configure a different model or `api_key_env` through `from_config`; inline
-credentials in config are rejected. Gabby sends only query and candidate text and asks for indexes and
+credentials in config are rejected. GabbyAI sends only query and candidate text and asks for indexes and
 scores without duplicate document bodies, then maps validated indexes back to the original local
 documents. HTTPS is required for remote endpoints. Serialized requests and streamed responses are
 bounded to 4 MiB by default, with a 100-candidate maximum. Since candidate text leaves the process,
@@ -368,7 +368,7 @@ finally:
 `rerank-2.5-lite` model and reads `VOYAGE_API_KEY` from the host environment; `from_config` accepts
 non-secret model, endpoint, truncation, and bound settings. Requests set `return_documents` to false
 and `truncation` to false by default, so returned document text is not duplicated and oversized
-inputs are reported by the provider instead of silently truncated. Gabby requests no more than 100
+inputs are reported by the provider instead of silently truncated. GabbyAI requests no more than 100
 candidates, validates response indexes and relevance scores, and maps results to original documents.
 Remote endpoints must use HTTPS, requests and streamed responses are capped at 4 MiB by default,
 and the provider call defaults to a 120-second timeout. Candidate text is sent to Voyage; review its
@@ -393,7 +393,7 @@ and passage text to `https://ai.api.nvidia.com/v1/retrieval/nvidia/reranking`. I
 `truncate: "NONE"`, validates returned passage indexes and finite logits, and maps ranked results
 back to the original documents. At most 100 candidates are sent; request and response bodies are
 bounded to 4 MiB by default and the request timeout defaults to 120 seconds. Candidate text leaves
-Gabby when this hosted adapter is used. See [NVIDIA's API reference](https://docs.api.nvidia.com/nim/reference/nvidia-nim-rerankqa-mistral-4b-v3-infer)
+GabbyAI when this hosted adapter is used. See [NVIDIA's API reference](https://docs.api.nvidia.com/nim/reference/nvidia-nim-rerankqa-mistral-4b-v3-infer)
 and review the applicable model and service terms.
 
 ```python
@@ -484,19 +484,19 @@ An engine adapter may additionally implement the `SandboxResourceMonitor` capabi
 `resource_usage(container_id, timeout=...)` method. It returns a `SandboxResourceUsage` snapshot or
 `None`. The snapshot may report cumulative CPU time in
 nanoseconds, final CPU percentage, current/peak memory bytes, and current process count. Fields
-that an engine cannot report should be omitted. Gabby collects the snapshot near the end of a run
+that an engine cannot report should be omitted. GabbyAI collects the snapshot near the end of a run
 and records it in the trace; collection errors are ignored so resource telemetry cannot fail the
 agent execution. Existing adapters without this method remain usable.
 
 The runtime is async-first. Async extension methods are awaited directly. Supported synchronous
-callbacks run through Gabby's bounded worker bridge, but a timeout cannot forcibly stop synchronous
-code that has already started. Extensions execute as trusted Python in the Gabby process unless the
+callbacks run through GabbyAI's bounded worker bridge, but a timeout cannot forcibly stop synchronous
+code that has already started. Extensions execute as trusted Python in the GabbyAI process unless the
 extension itself delegates work to an isolation boundary. Tool policy does not sandbox arbitrary
 provider, retriever, verifier, authenticator, or selector code.
 
 ## Extension author guidance
 
-- Pin Gabby to a tested version range in applications and extensions.
+- Pin GabbyAI to a tested version range in applications and extensions.
 - Avoid depending on private modules or undocumented object fields.
 - Treat request data, retrieved content, model output, and tool results as untrusted input.
 - Keep credentials in the host's secret manager or environment, not agent or skill YAML.

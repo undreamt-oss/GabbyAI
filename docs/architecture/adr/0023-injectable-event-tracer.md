@@ -29,10 +29,10 @@ without coupling the runtime to a vendor-specific telemetry SDK or storage servi
 - `Agent` accepts an optional async `Tracer` implementation. It receives structured `TraceEvent`
   snapshots in order within each run while the existing `ExecutionTrace` remains the run result.
   Events from concurrent runs may interleave; tracer implementations must support concurrent calls.
-- Gabby does not include or configure a telemetry backend. The host owns tracer setup and lifecycle,
+- GabbyAI does not include or configure a telemetry backend. The host owns tracer setup and lifecycle,
   credentials, transport security, storage, retention, and deletion.
 - Each callback is bounded by the smaller of the run's remaining deadline and 250 ms. On the first
-  timeout or exception, Gabby appends a sanitized `tracer_error` event to the local trace, disables
+  timeout or exception, GabbyAI appends a sanitized `tracer_error` event to the local trace, disables
   that tracer for the rest of that run, and continues execution.
 - Tracers receive a copy of each event so they cannot mutate the result trace. Events that have a
   duration expose it in the typed `duration_ms` field.

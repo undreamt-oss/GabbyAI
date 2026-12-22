@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby supports hosted OpenAI-compatible, Ollama, and Hugging Face Inference Providers chat APIs.
+GabbyAI supports hosted OpenAI-compatible, Ollama, and Hugging Face Inference Providers chat APIs.
 Applications can inject a local provider, but local model execution is a named model-layer path and
 should not require every application to implement its own adapter. Transformers and PyTorch have
 large, hardware-specific dependency distributions, and model chat templates and tool-call parsers
@@ -29,7 +29,7 @@ are not uniform across checkpoints.
 ## Decision
 
 - Add `TransformersProvider` selected by `model.provider: transformers`. Keep Transformers out of
-  Gabby's core dependencies and declare a `transformers` optional extra; users install a PyTorch
+  GabbyAI's core dependencies and declare a `transformers` optional extra; users install a PyTorch
   build that matches their host separately.
 - Load tokenizer and causal language model lazily on the first completion. Read a Hub token from
   `model.api_key_env` (default `HF_TOKEN`) and support optional `revision`, `cache_dir`,
@@ -39,7 +39,7 @@ are not uniform across checkpoints.
 - Bound prompts with `max_input_tokens` (default 32,768, maximum 1,000,000) and generation with
   `max_new_tokens` (default 1,024, maximum 16,384). The runtime's existing serialized request,
   response, and deadline limits remain in force.
-- Run synchronous model loading and generation in Gabby's bounded daemon callback pool, serialize
+- Run synchronous model loading and generation in GabbyAI's bounded daemon callback pool, serialize
   generation per provider instance, and request cancellation through a Transformers stopping
   criterion. A model kernel that does not yield to that criterion cannot be forcibly interrupted.
 - Require a compatible Transformers chat template. When tools are present, require the tokenizer's
@@ -64,12 +64,12 @@ can only be used by agents that expose no tools.
 - Require applications to inject all local model providers: rejected because local Transformers is
   an explicit supported model family and repeating its lifecycle and security controls in each
   application would fragment behavior.
-- Install PyTorch through Gabby's optional extra: rejected because platform, accelerator, and wheel
+- Install PyTorch through GabbyAI's optional extra: rejected because platform, accelerator, and wheel
   indexes are hardware-specific and can add hundreds of megabytes to an otherwise light package.
 - Depend on `trust_remote_code=True` or unsafe pickle checkpoints for broader model compatibility:
   rejected because model repositories would be able to execute repository-supplied Python or
   pickle payloads during loading.
-- Parse tool calls from arbitrary text with a Gabby-owned regex: rejected because model output
+- Parse tool calls from arbitrary text with a GabbyAI-owned regex: rejected because model output
   formats vary and guessed calls could cross the runtime's validated tool boundary.
 - Add token streaming in this change: deferred because generation and parsing APIs vary across
   Transformers versions and templates; the first implementation keeps the shared provider contract

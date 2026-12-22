@@ -431,7 +431,7 @@ def _install_skill_snapshot(
         try:
             skill = load_skill(staging / "skill.yaml")
         except (OSError, ConfigError) as exc:
-            raise SkillPackageError("Packaged skill.yaml failed Gabby validation") from exc
+            raise SkillPackageError("Packaged skill.yaml failed GabbyAI validation") from exc
         expected_skill = manifest["skill"]
         if skill.name != expected_skill["name"] or skill.version != expected_skill["version"]:
             raise SkillPackageError("Package identity does not match skill.yaml")

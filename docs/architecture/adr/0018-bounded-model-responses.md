@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby bounds outbound model requests and tool results, but an inference endpoint can return a much
+GabbyAI bounds outbound model requests and tool results, but an inference endpoint can return a much
 larger response. Non-streaming HTTP clients can buffer that entire body before the runtime sees it;
 streaming can accumulate unbounded text or tool-call arguments. Both paths consume memory and can
 inflate API responses or model context.
@@ -33,9 +33,9 @@ stops before buffering beyond the cap, for both JSON and SSE responses. Runtime 
 stream handling also bound normalized text, tool-call fields, and usage strings. Built-in planner
 and skill-selector calls use the same per-agent limit.
 
-For custom providers, Gabby validates returned `ModelResponse` values and streamed deltas before
+For custom providers, GabbyAI validates returned `ModelResponse` values and streamed deltas before
 adding them to context or forwarding them. A custom provider that buffers a remote response must
-also enforce a transport-level cap before allocating its response object; Gabby cannot reclaim
+also enforce a transport-level cap before allocating its response object; GabbyAI cannot reclaim
 memory already allocated inside an opaque extension.
 
 ## Consequences
@@ -48,7 +48,7 @@ memory already allocated inside an opaque extension.
 
 ## Alternatives considered
 
-- Leave response sizing to each provider: rejected because Gabby itself accumulates normalized
+- Leave response sizing to each provider: rejected because GabbyAI itself accumulates normalized
   responses and streams, and can provide a consistent per-call contract.
 - Use a token budget: deferred because tokenizer choice is model-specific; the UTF-8 byte cap is a
   provider-independent resource boundary.

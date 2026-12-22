@@ -21,7 +21,7 @@ Copyright 2026-present Gabby Contributors.
 ## Context
 
 `Environment` stored host-owned resource handles, but a registered tool could not access them
-through Gabby's runtime contract. Applications had to close over resources when constructing tool
+through GabbyAI's runtime contract. Applications had to close over resources when constructing tool
 handlers. This obscured which resources a tool needed, prevented construction-time checks, and made
 authenticated caller identity unavailable to ordinary host tools. Passing the resources or
 identity in model arguments would expose them as model-controlled input and was not acceptable.
@@ -42,7 +42,7 @@ identity in model arguments would expose them as model-controlled input and was 
   performs itself.
 - Treat the context as valid only during the tool invocation. The host owns resource lifetime and
   must not retain the request context after execution.
-- Invoke callbacks with their argument mapping separate from Gabby's timeout control value, so
+- Invoke callbacks with their argument mapping separate from GabbyAI's timeout control value, so
   ordinary tool parameters such as `timeout` do not collide with runtime bookkeeping.
 
 ## Consequences

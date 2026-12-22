@@ -51,13 +51,13 @@ def test_vitepress_home_requires_a_nonempty_hero_title(
     monkeypatch.setattr(check_documentation, "ROOT", tmp_path)
 
     document.write_text(
-        "---\nlayout: home\nhero:\n  name: Gabby\n  text: Build agents\n---\n\n## Status\n",
+        "---\nlayout: home\nhero:\n  name: GabbyAI\n  text: Build agents\n---\n\n## Status\n",
         encoding="utf-8",
     )
     assert not any("must begin with an H1 heading" in error for error in markdown_errors(document))
 
     document.write_text(
-        "---\nlayout: home\nhero:\n  name: Gabby\n  text:\n---\n\n## Status\n",
+        "---\nlayout: home\nhero:\n  name: GabbyAI\n  text:\n---\n\n## Status\n",
         encoding="utf-8",
     )
     assert any("must begin with an H1 heading" in error for error in markdown_errors(document))

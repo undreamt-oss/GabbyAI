@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # CI and release validation
 
-Gabby's v0.1.0 acceptance gates run on pull requests and repeat the release-critical checks for
+GabbyAI's v0.1.0 acceptance gates run on pull requests and repeat the release-critical checks for
 version tags. Passing these checks is evidence for the listed workloads; it is not a certification
 of every optional provider or host deployment.
 

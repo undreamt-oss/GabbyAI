@@ -45,7 +45,7 @@ contract.
 
 Hosts can opt independent asynchronous tools into lower-latency batches without changing the
 default behavior for existing tools. A `parallel_safe=True` declaration is an explicit host promise:
-Gabby cannot inspect a handler's closure or external service to prove it is free of shared state.
+GabbyAI cannot inspect a handler's closure or external service to prove it is free of shared state.
 Synchronous handlers still use the bounded callback worker mechanism, and their configured tool and
 run deadlines apply. See the tool concurrency contract in
 [the extension reference](../../EXTENSION_CONTRACTS.md).

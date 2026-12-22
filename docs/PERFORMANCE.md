@@ -57,7 +57,7 @@ retained and peak heap deltas for the batch. RSS and native allocations are not 
 | Retrieval | Retrieve five matches from a prebuilt 1,000-document `InMemoryBM25Retriever`, filtering to one tenant (10% of documents). Index construction is outside the timed operation. |
 | Tool dispatch | Run one host handler with two deterministic mock model responses (tool selection and final answer). This includes runtime dispatch and excludes real inference/network time. |
 | SSE time to first event | Invoke the FastAPI ASGI app in-process and measure until its first non-empty response body frame for a mock streamed response. |
-| Sandbox startup | Open and close a sandbox through Gabby's startup orchestration using a no-I/O mock engine adapter. The measurement excludes daemon communication, image availability checks/pulls, container startup, and OS isolation costs. |
+| Sandbox startup | Open and close a sandbox through GabbyAI's startup orchestration using a no-I/O mock engine adapter. The measurement excludes daemon communication, image availability checks/pulls, container startup, and OS isolation costs. |
 | Concurrent memory | Run the configured number of mock-model agent requests concurrently, each with a 2 KiB input, then measure Python heap peak and retained deltas with `tracemalloc`. |
 
 The committed baseline was recorded on CPython 3.14.10, Linux 7.2.15, x86_64, with 12 reported

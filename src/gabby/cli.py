@@ -417,7 +417,7 @@ def _parser() -> argparse.ArgumentParser:
         "--bearer-scope",
         action="append",
         default=[],
-        help="Grant this Gabby capability to the configured bearer token; repeat to add scopes",
+        help="Grant this GabbyAI capability to the configured bearer token; repeat to add scopes",
     )
     serve_command.add_argument(
         "--run-scope",
@@ -436,7 +436,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _add_remote_registry_options(command: argparse.ArgumentParser) -> None:
-    command.add_argument("--registry-url", required=True, help="HTTPS base URL of a Gabby registry")
+    command.add_argument(
+        "--registry-url", required=True, help="HTTPS base URL of a GabbyAI registry"
+    )
     command.add_argument(
         "--token-env", help="Read an optional registry bearer token from this environment variable"
     )
@@ -835,7 +837,7 @@ def interactive() -> None:
             "Choose a workflow to create or validate an agent, run a task, manage local "
             "knowledge, or evaluate an agent. Keep provider credentials in environment "
             "variables; this wizard never asks for or stores secret values.",
-            title="Gabby",
+            title="GabbyAI",
             border_style="cyan",
         )
     )

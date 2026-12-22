@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Validate and print Gabby's fixed, evidence-based project scorecard."""
+"""Validate and print GabbyAI's fixed, evidence-based project scorecard."""
 
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def main() -> int:
         print("\n".join(f"- {error}" for error in errors))
         return 1
     score = weighted_score(data)
-    print(f"Gabby project score: {score:.2f}%")
+    print(f"GabbyAI project score: {score:.2f}%")
     for category in data["categories"]:
         print(f"- {category['label']}: {category['score']}% (weight {category['weight']}%)")
     return 0

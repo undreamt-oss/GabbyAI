@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Hosts need standard ways to connect Gabby's governed runtime to tool servers, monitoring systems,
+Hosts need standard ways to connect GabbyAI's governed runtime to tool servers, monitoring systems,
 and workflow orchestrators. These integrations must not move tenant identity, durable state, or
 workflow ownership into the runtime, and must not imply that model instructions are enforcement.
 

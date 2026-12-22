@@ -14,12 +14,12 @@
 
 """Build and execute specialized, stateless AI agents.
 
-Gabby composes a model with an environment, reusable skills, registered tools, optional
+GabbyAI composes a model with an environment, reusable skills, registered tools, optional
 knowledge retrieval, instructions, runtime-enforced policies, and verification. The same
 resolved definition can be run directly with :class:`Agent` or exposed through the FastAPI
 service factory :func:`create_app`.
 
-Each run receives its task and any caller-owned context explicitly. Gabby keeps transient
+Each run receives its task and any caller-owned context explicitly. GabbyAI keeps transient
 planning and tool observations only for that execution; it does not persist conversations or
 user memory. Applications decide what state to retain and pass it to a later run.
 

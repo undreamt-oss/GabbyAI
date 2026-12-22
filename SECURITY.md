@@ -24,10 +24,10 @@ Include the affected version or commit, component, a minimal technical descripti
 and any mitigation identified. Redact credentials, personal data, customer content, and production
 endpoints from reports.
 
-Gabby is pre-release software. Maintainers will acknowledge reports as soon as practical and
+GabbyAI is pre-release software. Maintainers will acknowledge reports as soon as practical and
 coordinate a fix and disclosure with the reporter. Support for a version is stated in its release
 notes. Security behavior in provider adapters, tool handlers, operating-system sandboxes, and hosting
-environments remains the responsibility of those implementations unless Gabby explicitly documents
+environments remains the responsibility of those implementations unless GabbyAI explicitly documents
 and verifies a guarantee.
 
 The HTTP run endpoint requires an authenticator unless an embedded caller explicitly opts into

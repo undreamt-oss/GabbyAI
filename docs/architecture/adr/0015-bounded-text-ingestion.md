@@ -38,7 +38,7 @@ synchronously from async methods.
   bytes read past the per-file or total-byte limit.
 - Keep source replacement atomic, but do not promise that a directory import is an all-or-nothing
   transaction. File changes or I/O failures during processing can leave earlier sources indexed.
-- Run directory traversal, path checks, and file reads through Gabby's bounded synchronous
+- Run directory traversal, path checks, and file reads through GabbyAI's bounded synchronous
   callback workers.
 
 ## Consequences

@@ -44,7 +44,7 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   orchestration remain host responsibilities.
 - Aligned the hosted Compose and Kubernetes model credential with the example agent's
   `MODEL_API_KEY` setting and added a contract check to prevent the examples drifting apart.
-- Added a single-agent Lambda smoke deployment with IAM-protected HTTPS, a separate Gabby token
+- Added a single-agent Lambda smoke deployment with IAM-protected HTTPS, a separate GabbyAI token
   header, locked-dependency packaging, and bounded authentication checks. This does not certify
   streaming, live model calls, or the container deployment on AWS.
 - Added fixed tenant-bound model routes, model-assisted persona drafts that require approval, and an
@@ -142,7 +142,7 @@ when its final notes explicitly confirm adoption.
 ## 0.1.0b5 — 2026-11-15
 
 - Renamed the Python distribution to `gabby-ai`; the import package and CLI remain `gabby`.
-- Removed Gabby's local Transformers model, embedding, and reranking loaders. Model execution now
+- Removed GabbyAI's local Transformers model, embedding, and reranking loaders. Model execution now
   uses host-injected or hosted providers; RAG remains available through host-selected retrieval,
   embedding, and vector-store contracts.
 - Limited built-in knowledge ingestion to bounded UTF-8 plain text, logs, and Markdown. Hosts can
@@ -150,12 +150,12 @@ when its final notes explicitly confirm adoption.
 - Retained bounded synchronous tool-pool capacity errors and opt-in live completion and streaming
   acceptance for hosted model providers.
 - Removed the built-in PostgreSQL stores and journals. SQLite remains the built-in persistence
-  option; hosts may implement Gabby's storage interfaces for their own infrastructure.
+  option; hosts may implement GabbyAI's storage interfaces for their own infrastructure.
 - Added optional MCP client/server support, OpenTelemetry spans, signed audit records, LF TRACE
   evidence, and lightweight LangGraph, CrewAI, and n8n HTTP integration helpers.
 - Added starter skill bundle sources, an optional prewarmed container pool, and TypeScript, Go, and
   Rust HTTP/SSE client SDK sources. These remain unreleased until reviewed, tested, and published.
-- Added a reference host-orchestrated multi-agent pipeline with separate Gabby service roles,
+- Added a reference host-orchestrated multi-agent pipeline with separate GabbyAI service roles,
   bounded handoffs, scope checks, tenant-scoped retrieval interfaces, and checkpoint recovery.
 - Prevented synthesis without specialist evidence and aligned streamed pipeline output with its
   bounded saved result; added offline coverage for authorization, checkpoint reuse, cancellation,
@@ -165,7 +165,7 @@ when its final notes explicitly confirm adoption.
 
 ## 0.1.0a1 — 2026-10-10
 
-This was Gabby's first public alpha. It was intended for developer evaluation and feedback;
+This was GabbyAI's first public alpha. It was intended for developer evaluation and feedback;
 the public extension API and operational behavior may change before 1.0. The implementation has
 extensive local contract coverage and release automation, but this alpha is not a production
 certification. Review the [threat model](docs/THREAT_MODEL.md), [operations guide](docs/OPERATIONS.md),
@@ -204,7 +204,7 @@ it to network traffic.
 - Added an optional bounded SQLite journal for resumable SSE runs, allowing workers on one host to
   replay committed events across processes and service restarts without rerunning inference.
 - Added the async `StreamJournal` extension contract so hosts can inject shared SSE journal
-  backends; Gabby manages only the optional SQLite backend it constructs itself.
+  backends; GabbyAI manages only the optional SQLite backend it constructs itself.
 - Added a Kubernetes deployment reference for the single-tenant hosted research agent, with a
   digest-pinned image slot, external secrets, TLS ingress, pod hardening, resource bounds, and
   ingress/DNS/HTTPS network policy.
@@ -218,9 +218,9 @@ it to network traffic.
 - Added the public async `ApprovalAuditSink` contract so hosts can connect shared audit backends to
   `AuditedApprovalHandler`; the bundled SQLite sink remains the single-host option.
 - Added `PostgresApprovalAudit`, a bounded parameterized async PostgreSQL sink over a host-owned
-  pool, without adding a PostgreSQL driver dependency to Gabby.
+  pool, without adding a PostgreSQL driver dependency to GabbyAI.
 - Added `RedisSkillRevocationStore` over a host-owned async Redis client for bounded shared signer
-  revocation checks and management, without adding a Redis dependency to Gabby.
+  revocation checks and management, without adding a Redis dependency to GabbyAI.
 - Added opt-in resumable SSE runs keyed by idempotency key, with request/principal binding,
   sequential event IDs, bounded process-local journals, and reconnect support in `GabbyClient`.
 - Added bounded standalone TOML knowledge ingestion with strict parsing, structural and output
@@ -232,7 +232,7 @@ it to network traffic.
 - Added bounded concurrent dispatch for explicitly parallel-safe host tools, with sequential
   defaults, all-safe batch eligibility, deterministic result ordering, and a per-agent concurrency cap.
 - Added a host-injected MCP client bridge that imports bounded remote tool catalogs, retains
-  host-owned connection lifecycle, applies Gabby tool policy and permissions, and rejects unsupported
+  host-owned connection lifecycle, applies GabbyAI tool policy and permissions, and rejects unsupported
   remote result content.
 - Added reusable async SQLite approval auditing with bounded argument hashing, optional principal
   subject retention, bounded reads, and fail-closed handling before an approved tool can proceed.
@@ -417,7 +417,7 @@ it to network traffic.
 - Propagated client disconnect cancellation from both stateless HTTP execution routes and ensured
   canceled work releases its process-local capacity slot.
 - Redacted host-trusted tool handler exception messages and class names from model observations,
-  traces, and stream events while preserving Gabby-generated validation and policy details.
+  traces, and stream events while preserving GabbyAI-generated validation and policy details.
 - Made asynchronous agent shutdown reject new runs, drain active runs and streams, then close owned
   provider resources; async runs and closure now enforce event-loop affinity.
 - Added an injectable async `Tracer` that receives ordered event snapshots during runs, with bounded

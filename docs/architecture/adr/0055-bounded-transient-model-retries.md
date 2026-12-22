@@ -35,7 +35,7 @@ Retries are opt-in through `policies.max_model_retries`, defaulting to zero and 
 Built-in HTTP chat providers classify HTTP 408, 425, 429, 5xx, timeout, and network failures as
 retryable; custom providers opt in by raising `RetryableModelError`. Other failures, including
 response validation and size-limit failures, are not retried. A bounded `Retry-After` delta is
-honored when valid; otherwise Gabby uses short exponential backoff. Every delay and provider call
+honored when valid; otherwise GabbyAI uses short exponential backoff. Every delay and provider call
 uses the remaining run deadline.
 
 Streaming can retry until the first text delta is emitted. Once text has reached the client, a

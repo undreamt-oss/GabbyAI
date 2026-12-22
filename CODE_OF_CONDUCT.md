@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Code of Conduct
 
-Gabby contributors and maintainers are committed to a respectful, constructive community. We welcome
+GabbyAI contributors and maintainers are committed to a respectful, constructive community. We welcome
 participation regardless of experience, identity, background, or viewpoint.
 
 Examples of unacceptable behavior include harassment, discrimination, personal attacks, unwanted

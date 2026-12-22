@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Public API stability and compatibility for v0.1.x
 
-This policy applies when a Gabby release explicitly adopts it in its release notes. It is not
+This policy applies when a GabbyAI release explicitly adopts it in its release notes. It is not
 retroactive to earlier beta builds. **Beta-supported** means the named contract is intended to
 remain compatible through the v0.1.x line. It is not a claim that every provider, operating
 system, or deployment has been verified. The [proposed v1.0 policy](COMPATIBILITY.md) is separate.
@@ -41,7 +41,7 @@ details are internal. Importability alone is not a stability guarantee.
 | Beta-supported | `GabbyClient(base_url, agent_name, bearer_token=...)` and `arun`, `astream`, `run`, `stream`, `aclose`, `close`; `RunResult` fields `output`, `metadata`, `trace_id`, `trace`; `StreamEvent.type` and `.data`; `GabbyAPIError.status_code` and `.error_type`. |
 | Experimental | Other fields and methods on those classes; `Agent.from_file_mcp`, `Runtime`, `ResolvedAgentDefinition`, `ResolvedSkillDefinition`, `HostContext`, `create_multi_tenant_app`, `TenantRoute`, `StreamJournal`, and all other package-root exports not listed above. |
 
-Beta-supported execution is stateless per request. Callers provide context explicitly; Gabby
+Beta-supported execution is stateless per request. Callers provide context explicitly; GabbyAI
 enforces declared tool grants, schema validation, configured limits, cancellation, and sanitized
 remote errors. The host owns injected dependencies and persistent state. Provider-specific models,
 other extension protocols, planning, approval, verification, tracing, knowledge, sandbox, signing,
@@ -50,7 +50,7 @@ requirements are documented in [extension contracts](EXTENSION_CONTRACTS.md).
 
 ## Agent YAML, skills, and runtime configuration
 
-The accepted key inventory comes from the loaders in `gabby.config`. Unknown Gabby-owned keys
+The accepted key inventory comes from the loaders in `gabby.config`. Unknown GabbyAI-owned keys
 fail validation. Accepted keys absent from a beta-supported column are experimental.
 
 | Surface | Beta-supported keys | Experimental accepted keys |

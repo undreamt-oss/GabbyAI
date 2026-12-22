@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby accepts agent definitions from both YAML files and Python `AgentDefinition` objects. YAML
+GabbyAI accepts agent definitions from both YAML files and Python `AgentDefinition` objects. YAML
 loading checked required fields, mapping shapes, policy values, and provider credential boundaries,
 while direct construction could reach runtime with malformed configuration and fail later or
 differently.

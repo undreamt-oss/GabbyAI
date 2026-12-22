@@ -44,7 +44,7 @@ Planning must not replace runtime policy or tool authorization.
 ## Consequences
 
 Applications can enable structured decomposition without changing agent YAML or the default
-runtime behavior. Planner failures fail that opted-in run clearly; Gabby does not silently continue
+runtime behavior. Planner failures fail that opted-in run clearly; GabbyAI does not silently continue
 without the requested planning stage. Planner implementations are trusted Python extensions and
 remain under the pre-1.0 extension stability policy.
 

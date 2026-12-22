@@ -24,7 +24,7 @@ Accepted
 Tools can declare `requires_approval=True`. Before invoking such a tool, the runtime calls an
 injected async `ApprovalHandler` with a typed request containing the agent, run, tool, call ID, and
 validated arguments. Only an explicit `ApprovalDecision(approved=True)` allows execution. If a
-tool requires approval and no handler is configured, Gabby denies the call. Handler failure,
+tool requires approval and no handler is configured, GabbyAI denies the call. Handler failure,
 invalid responses, and deadline expiry also fail closed.
 
 For HTTP executions, the authenticated `Principal` is passed separately from caller-controlled
@@ -41,9 +41,9 @@ the approval interface, identity checks, persistence, and policy for deciding wh
 - Embedded applications can provide synchronous or asynchronous host approval logic; synchronous
   callbacks use the existing bounded callback bridge.
 - Service hosts can build approval UX around the injected callback and progress events without
-  Gabby owning users, sessions, or conversation history.
+  GabbyAI owning users, sessions, or conversation history.
 - An approval is scoped to one tool call and one run. It is not a reusable grant.
-- Gabby does not claim a user-facing approver identity unless the host includes and audits it in its
+- GabbyAI does not claim a user-facing approver identity unless the host includes and audits it in its
   own approval system.
 
 ## Validation
