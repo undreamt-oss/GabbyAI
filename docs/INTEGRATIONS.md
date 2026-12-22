@@ -81,6 +81,58 @@ credentials in the host's environment or secret provider; do not put them in YAM
 requires authentication headers, pass a host-built `mcp_client_factory` to
 `Agent.from_file_mcp()` so the credentials stay in host-owned code and configuration.
 
+For a bearer-authenticated server, the host factory can supply headers to the MCP HTTP transport.
+The factory is used for tool discovery and each tool invocation, so each client and session is
+closed at the end of its operation:
+
+```python
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from typing import Any
+
+import httpx
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from gabby import Agent, RunRequest
+
+
+@asynccontextmanager
+async def authenticated_mcp_client(url: str) -> Any:
+    async with httpx.AsyncClient(
+        headers={"Authorization": f"Bearer {os.environ['TICKETS_MCP_TOKEN']}"},
+        timeout=httpx.Timeout(30.0, read=300.0),
+    ) as http_client:
+        async with streamable_http_client(url, http_client=http_client) as (
+            read_stream,
+            write_stream,
+            _,
+        ):
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                yield session
+
+
+async def main() -> None:
+    agent = await Agent.from_file_mcp(
+        "agent.yaml",
+        mcp_client_factory=authenticated_mcp_client,
+    )
+    try:
+        result = await agent.arun(RunRequest(input="Look up ticket T-1042"))
+        print(result.output)
+    finally:
+        await agent.aclose()
+
+
+asyncio.run(main())
+```
+
+Set `TICKETS_MCP_TOKEN` through the host's secret manager before running the application. The YAML
+still names the server URL and allowlisted tools, and must set `policies.require_sandbox: false`
+after the server's trust boundary has been reviewed. The token is not part of the agent definition.
+
 To expose the agent to MCP clients, set `mcp.expose: true` and provide `auth` or `token_verifier`
 to `create_mcp_server(agent, ...)`. Set `trusted_transport=True` only when an external authenticated
 boundary protects the server. The function returns an MCP Python SDK server exposing one
