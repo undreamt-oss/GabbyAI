@@ -68,9 +68,10 @@ YAML front matter, place the HTML comment immediately after the closing front-ma
 the documentation generator can still parse the metadata.
 
 The checker does not require headers in JSON/JSONL or lockfiles, which do not support portable
-comments; binary and generated build artifacts; the empty `src/gabby/py.typed` marker; the
-`LICENSE` text itself; or file formats without portable comments. The checker evaluates only files
-tracked by Git. Run `uv run --no-sync python scripts/check_license_headers.py` to verify the policy.
+comments; GitHub issue and pull-request templates, which are rendered directly in the contribution
+forms; binary and generated build artifacts; the empty `src/gabby/py.typed` marker; the `LICENSE`
+text itself; or file formats without portable comments. The checker evaluates only files tracked by
+Git. Run `uv run --no-sync python scripts/check_license_headers.py` to verify the policy.
 
 Run the repository quality gates before submitting changes:
 

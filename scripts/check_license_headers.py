@@ -128,7 +128,8 @@ def eligible_paths() -> list[Path]:
         if relative.as_posix() in {
             "LICENSE",
             "src/gabby/py.typed",
-        }:
+            ".github/PULL_REQUEST_TEMPLATE.md",
+        } or relative.as_posix().startswith(".github/ISSUE_TEMPLATE/"):
             continue
         if header_for(path) is not None:
             result.append(path)
