@@ -73,7 +73,7 @@ Statuses mean:
 | 37 | Continuous integration | PASS | Pull-request workflows run test, platform, package, dependency, and documentation gates. Hosted results for the assessed revision were not reviewed. |
 | 38 | Compiler or linter warnings | PASS | Ruff and strict mypy checks are configured as required quality commands and CI gates. |
 | 39 | Strict warning policy | PARTIAL | Lint/type commands are gating, but the repository does not state a general warning-waiver and warning-expiration policy. |
-| 40 | Address warnings | UNVERIFIED | Findings discovered during this audit are being fixed; no repository-wide warning-resolution history or response-time target is available. |
+| 40 | Address warnings | UNVERIFIED | The repository does not document a warning-resolution history or response-time target. |
 | 41 | Quality monitoring | PASS | CI runs coverage, lint, typing, documentation, workflow, package, dependency, and scorecard checks; scheduled CodeQL and OpenSSF Scorecard workflows are configured. |
 | 42 | Style standards | PASS | Ruff format/check, `.editorconfig`, pre-commit guidance, and documented code conventions are provided. |
 | 43 | Assurance rationale | PASS | Architecture docs, a threat model, contributing rules, and numbered ADRs explain design and assurance decisions. |
