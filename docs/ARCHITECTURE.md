@@ -351,11 +351,10 @@ default.
 
 ## Current limitations and next work
 
-Gabby is pre-1.0 and the implementation is not yet a production certification. Current known limits
-and evidence are maintained in [the roadmap](ROADMAP.md) and [the weighted project scorecard](PROJECT_SCORECARD.md)
-so this document does not duplicate a second, quickly-stale checklist. In particular, cross-platform
-live sandbox enforcement has only been verified on Linux with Docker and Podman; native Windows and
-macOS acceptance is outstanding. Live model and reranking provider checks also remain outstanding.
+Gabby is pre-1.0 and is not certified for production use. The [roadmap](ROADMAP.md) and
+[project scorecard](PROJECT_SCORECARD.md) track current evidence and known gaps. Cross-platform live
+sandbox enforcement has been verified only on Linux with Docker and Podman; Windows and macOS
+acceptance remains outstanding. Live model and reranking provider checks are also outstanding.
 
 The design has concrete limits that hosts must account for: arbitrary injected Python handlers are
 host-trusted; sync callbacks already running in worker threads cannot be forcibly stopped; the API
