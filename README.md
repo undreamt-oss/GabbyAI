@@ -36,9 +36,14 @@ Gabby turns model-driven agent workflows into controlled, inspectable executions
 
 ## About
 
-Gabby gives developers a clear runtime boundary for agent execution. A host application supplies a request and the context or memory it chooses to use. Gabby resolves the agent definition, enforces configured policies, runs model and tool calls within defined limits, and returns a result with an optional execution trace. This lets teams build agent workflows around explicit capabilities and observable controls while keeping application state in the host.
+The host application supplies a request and selected context. Gabby resolves the agent definition,
+enforces configured policies, runs model and tool calls within defined limits, and returns a result
+with an optional execution trace. The host retains caller identity, conversation history, and durable
+application state.
 
-Shape an agent’s role and response style through its instructions, skills, and host-provided preferences or reference material. Gabby carries that context into each run and applies configured controls to tool access and execution. The model generates the response; Gabby supplies the governed runtime around it. It works with existing models and does not train them or modify their weights.
+Define an agent's role and response style through instructions, skills, and host-provided preferences
+or reference material. Gabby applies configured controls to tool access and execution while using
+existing models; it does not train models or modify their weights.
 
 The custom persona builder uses the configured model provider to draft and review a role, behavior profile, and requested capabilities. Drafts require human approval, and tool and skill selections stay within the template's configured allowlists. See the [persona builder guide](docs/PERSONA_BUILDER.md).
 
@@ -51,7 +56,9 @@ host-configured model aliases selected per request. The router requires a verifi
 does not provision tenants or isolate host-owned tools and data stores. See the
 [multi-tenant routing guide](docs/MULTI_TENANT_ROUTING.md) for setup and security boundaries.
 
-Gabby governs agent execution inside the runtime. It is not a hosted multi-tenant control plane, an identity-management system, or the owner of application conversations and durable memory. Host applications remain responsible for caller identity, long-term state, and deployment-level isolation. See the [architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md) for these boundaries.
+Gabby does not provide a hosted tenant control plane. Host applications configure tenant isolation
+and deployment controls. See the [architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md)
+for these boundaries.
 
 ## Architecture
 
