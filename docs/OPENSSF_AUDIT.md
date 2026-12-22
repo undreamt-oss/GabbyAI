@@ -16,7 +16,7 @@ Copyright 2026-present Gabby Contributors.
 # OpenSSF Best Practices audit
 
 **Assessment date:** 2026-11-12  
-**Scope:** repository evidence and checks run on the current Linux worktree. This is a maintainer
+**Scope:** repository evidence and checks run in a local Linux environment. This is a maintainer
 checklist, not a claim that the OpenSSF Best Practices badge is at 100%. GitHub settings, hosted CI
 results, release publication, and maintainer response history are marked unverified unless their
 evidence is included below.
@@ -70,7 +70,7 @@ Statuses mean:
 | 34 | Automated test suite | PASS | The repository maintains pytest unit, contract, and opt-in integration tests. See `tests/`. |
 | 35 | Standard test invocation | PASS | CONTRIBUTING documents `uv run --no-sync pytest --cov=gabby`. |
 | 36 | Code coverage | PASS | The current full Linux/Python 3.14.8 suite passed 1,624 tests and reached 90.06% branch-aware coverage, meeting the configured 90% gate. |
-| 37 | Continuous integration | PASS | Pull-request workflows run test, platform, package, dependency, and documentation gates. Hosted results for this worktree are not available here. |
+| 37 | Continuous integration | PASS | Pull-request workflows run test, platform, package, dependency, and documentation gates. Hosted results for the assessed revision were not reviewed. |
 | 38 | Compiler or linter warnings | PASS | Ruff and strict mypy checks are configured as required quality commands and CI gates. |
 | 39 | Strict warning policy | PARTIAL | Lint/type commands are gating, but the repository does not state a general warning-waiver and warning-expiration policy. |
 | 40 | Address warnings | UNVERIFIED | Findings discovered during this audit are being fixed; no repository-wide warning-resolution history or response-time target is available. |
