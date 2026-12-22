@@ -20,6 +20,10 @@ on:
     paths:
       - .github/workflows/pages.yml
       - CHANGELOG.md
+      - CONTRIBUTING.md
+      - HANDOFF.md
+      - LICENSE
+      - SECURITY.md
       - docs/**
   workflow_dispatch:
 

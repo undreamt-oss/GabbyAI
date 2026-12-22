@@ -28,7 +28,7 @@ export function registerMarkdownIncludePlugin(md, repositoryRoot) {
     }
 
     const source = readFileSync(sourcePath, 'utf8')
-      .replace(/^(<!--[\s\S]*?-->\s*)?#[^\n]+\n/, '$1')
+      .replace(/^\uFEFF?\s*(<!--[\s\S]*?-->\s*)?# [^\n]+\n/, '$1')
       .replace(/(\]\()docs\/([^)#]+?)(?:\.md)?(#[^)]*)?(\))/g, '$1/$2$3$4')
     const includes = state.env.includes ??= []
     includes.push(sourcePath.split(sep).join('/'))
