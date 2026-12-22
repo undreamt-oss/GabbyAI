@@ -146,9 +146,9 @@ sandbox-pool lifecycle and worker error paths passed.
 
 This host has no Rust toolchain, so cargo check --locked was not run. pip-audit could not reach
 PyPI because DNS/network access was unavailable. The configured CI matrix covers Linux, macOS, and
-Windows, but this session ran only on Linux; live Docker/Podman and hosted-provider tests were
-skipped, and hosted checks for the assessed revision were unavailable. The local run therefore does not
-establish macOS/Windows or live-container acceptance.
+Windows, but the recorded verification covered Linux only. Live Docker/Podman and hosted-provider
+tests were skipped, and hosted checks for the assessed revision were unavailable. These results do
+not establish macOS/Windows or live-container acceptance.
 
 The weighted score and category table above remain the dated **2026-10-03 historical snapshot**;
 they are not recalculated by this verification run. The current criterion-level status and

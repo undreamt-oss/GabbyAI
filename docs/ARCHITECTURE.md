@@ -349,7 +349,7 @@ default.
 - Clear license, contribution guide, code of conduct, changelog, release process, and deprecation policy.
 - Examples that run using mock providers by default, with no API key or network needed for core workflows.
 
-## Current limitations and next work
+## Current limitations
 
 Gabby is pre-1.0 and is not certified for production use. The [roadmap](ROADMAP.md) and
 [project scorecard](PROJECT_SCORECARD.md) track current evidence and known gaps. Cross-platform live
