@@ -15,26 +15,4 @@ Copyright 2026-present Gabby Contributors.
 
 # Security policy
 
-Please report suspected vulnerabilities privately through
-[GitHub Security Advisories](https://github.com/undreamt-oss/gabby/security/advisories/new) rather
-than opening a public issue. If private vulnerability reporting is unavailable, contact the project
-maintainers privately before sharing exploit details.
-
-Include the affected version or commit, component, a minimal technical description, security impact,
-and any mitigation identified. Redact credentials, personal data, customer content, and production
-endpoints from reports.
-
-GabbyAI is pre-release software. Maintainers will acknowledge reports as soon as practical and
-coordinate a fix and disclosure with the reporter. Support for a version is stated in its release
-notes. Security behavior in provider adapters, tool handlers, operating-system sandboxes, and hosting
-environments remains the responsibility of those implementations unless GabbyAI explicitly documents
-and verifies a guarantee.
-
-The HTTP run endpoint requires an authenticator unless an embedded caller explicitly opts into
-unauthenticated use. The built-in bearer-token authenticator is single-tenant and is not a substitute
-for tenant authorization or TLS. Do not expose an unauthenticated app publicly; provide a trusted
-authenticator and terminate TLS at the service boundary.
-
-The optional multi-tenant router requires an authenticator that supplies a verified tenant claim.
-It authorizes fixed route bindings but does not isolate host-provided tool handlers, retrievers,
-credentials, or storage; review those components before sharing a service process across tenants.
+@include-markdown SECURITY.md

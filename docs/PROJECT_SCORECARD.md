@@ -40,7 +40,7 @@ not a current v0.1.0 readiness rating.
 | Host-owned | GabbyAI exposes hooks and reference deployments for authentication, tenant routing, storage, retrieval, approvals, and telemetry. | The application must supply identity, tenant-safe resources, credentials, durable state, fleet-wide quotas, TLS, monitoring, and operational response. |
 
 See the [feature classification](FEATURES.md#capability-classification),
-[v0.1.x contract](API_STABILITY.md), and [roadmap](ROADMAP.md). No current weighted readiness score
+[v0.1.x contract](API_STABILITY.md), and [roadmap](ROADMAP_DETAILS.md). No current weighted readiness score
 has been assigned; the percentages below remain a dated assessment.
 
 ### Release evidence reviewed on 2026-12-07

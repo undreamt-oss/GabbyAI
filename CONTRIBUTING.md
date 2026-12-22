@@ -49,11 +49,29 @@ Choose a Python version from the supported 3.11–3.14 range; the repository doe
 interpreter version. On Windows, add `--extra windows-sandbox` to install the optional Docker
 transport dependency. To work on an optional integration, install its matching `mcp`,
 `opentelemetry`, `trace`, or `crewai` extra. CI installs only the common test and runtime extras.
-The SDKs use separate toolchains: Node.js 18+, Go 1.22+, and stable Rust. Their validation
-commands are documented in [CI and release validation](docs/CI.md).
+The SDKs have separate toolchains: Node.js 18+, Go 1.22+, and stable Rust. Install those only when
+changing the corresponding SDK. Their build, test, and dependency-audit commands are in the
+[CI and release validation guide](docs/CI.md). Python is tested on Linux, macOS, and Windows. Live
+container-engine evidence currently covers Linux Docker and Podman. See the
+[live integration guide](docs/INTEGRATION_TESTS.md) for host-specific procedures.
 To install the shared local hooks, install `pre-commit` in your
 developer environment and run `pre-commit install`; run `pre-commit run --all-files` before opening
 a pull request.
+
+## License headers
+
+Every maintained source file, test, and Markdown document must include the Apache-2.0 notice and
+Gabby contributor copyright at the top of the file. Use the comment syntax native to the file:
+`#` for Python, YAML, TOML, shell, and configuration files; `//` for Go, Rust, JavaScript, and
+TypeScript; `--` for SQL; `/* ... */` for CSS; and `<!-- ... -->` for Markdown. For Markdown with
+YAML front matter, place the HTML comment immediately after the closing front-matter delimiter so
+the documentation generator can still parse the metadata.
+
+The checker does not require headers in JSON/JSONL or lockfiles, which do not support portable
+comments; GitHub issue and pull-request templates, which are rendered directly in the contribution
+forms; binary and generated build artifacts; the empty `src/gabby/py.typed` marker; the `LICENSE`
+text itself; or file formats without portable comments. The checker evaluates only files tracked by
+Git. Run `uv run --no-sync python scripts/check_license_headers.py` to verify the policy.
 
 Run the repository quality gates before submitting changes:
 

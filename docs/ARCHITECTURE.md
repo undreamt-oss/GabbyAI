@@ -351,7 +351,7 @@ default.
 
 ## Current limitations
 
-GabbyAI is pre-1.0 and is not certified for production use. The [roadmap](ROADMAP.md) and
+GabbyAI is pre-1.0 and is not certified for production use. The [roadmap](ROADMAP_DETAILS.md) and
 [project scorecard](PROJECT_SCORECARD.md) track current evidence and known gaps. Cross-platform live
 sandbox enforcement has been verified only on Linux with Docker and Podman; Windows and macOS
 acceptance remains outstanding. Live model and reranking provider checks are also outstanding.
