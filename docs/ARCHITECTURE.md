@@ -643,7 +643,8 @@ they are not a shared private-reasoning store.
 1. Add labeled evaluation fixtures for verifier operational failures and fallback decisions. Current
    coverage reports observed fallback rates and labeled Tier 1/Tier 2 detection, but does not yet
    provide ground truth for verifier failure and fallback quality.
-2. Extend acceptance evidence for host-supplied adapters and end-to-end deployments. Checked-in
-   tests cover session continuity, checkpoint recovery after manager/store restart, lifecycle trace
-   correlation, recipient isolation, and concurrent updates. These tests establish core contracts;
-   they do not establish behavior for every host adapter or deployment target.
+2. Extend acceptance evidence for context ownership, host-supplied adapters, and end-to-end
+   deployments. Checked-in tests cover session continuity, checkpoint recovery after manager/store
+   restart, lifecycle trace correlation, recipient isolation, and concurrent updates. These tests
+   establish core contracts; they do not establish behavior for every host adapter or deployment
+   target.
