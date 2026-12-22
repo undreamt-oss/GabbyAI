@@ -555,7 +555,7 @@ current component boundaries and implementations.
 | Sessions and context | Optional versioned session storage and bounded context assembly with provenance, conflict handling, and token/byte budgets are implemented. | Validate end-to-end host examples and adapter lifecycle behavior. Identity, application knowledge, and retention remain host-owned. |
 | Execution recovery | Checkpoint persistence, pause/resume records, CAS updates, side-effect claims, and a worker-independent SQLite recovery path are covered by tests, including reconciliation after a side effect succeeds before its result is checkpointed. | Hosts must supply exclusive workflow leasing, task/config reconstruction, and downstream idempotency where replay is needed. Do not promise exactly-once effects without downstream support. |
 | Multi-agent state | Scoped context, validated shared state, write allowlists, dependencies, and a SQLite adapter are implemented. | Continue validating isolation, recipient authorization, and concurrent updates. |
-| Evaluation | JSONL repeats, pass/consistency and runtime error rates, observed persona/repair/fallback/escalation rates, labeled Tier 1/Tier 2 detection and false-positive/negative metrics, labeled escalation precision, host-reported recovery success rates, run/stage latency, token totals, and baseline regression gates are implemented. Integration coverage correlates checkpoint lifecycle events and host recovery outcomes under one trace ID across in-memory and SQLite stores, including rejected approval recovery and manager/store restart. | Expand fixtures across host integrations and additional recovery failure modes. |
+| Evaluation | JSONL repeats, pass/consistency and runtime error rates, observed persona/repair/fallback/escalation rates, labeled Tier 1/Tier 2 detection and false-positive/negative metrics, labeled fallback outcomes and false-positive/negative metrics, labeled escalation precision, host-reported recovery success rates, run/stage latency, token totals, and baseline regression gates are implemented. Integration coverage correlates checkpoint lifecycle events and host recovery outcomes under one trace ID across in-memory and SQLite stores, including rejected approval recovery and manager/store restart. | Expand fixtures across host integrations and additional recovery failure modes. |
 | Observability | Optional structured tracing records runtime events and sanitized manager lifecycle events. Manager events join active agent traces or use an explicit host trace scope; injected tracers can export both. Nested agent runs record their parent trace ID. | Expand host integration coverage while keeping sensitive payloads out of default telemetry. |
 | Compatibility | Existing YAML/Python calls and storage adapters remain optional; SQLite implementations are references. | Keep new fields additive and document migrations and public adapter contracts. |
 
@@ -640,11 +640,9 @@ they are not a shared private-reasoning store.
 
 #### Remaining work
 
-1. Add labeled evaluation fixtures for verifier operational failures and fallback decisions. Current
-   coverage reports observed fallback rates and labeled Tier 1/Tier 2 detection, but does not yet
-   provide ground truth for verifier failure and fallback quality.
-2. Extend acceptance evidence for context ownership, host-supplied adapters, and end-to-end
+1. Extend acceptance evidence for context ownership, host-supplied adapters, and end-to-end
    deployments. Checked-in tests cover session continuity, checkpoint recovery after manager/store
    restart, lifecycle trace correlation, recipient isolation, and concurrent updates. These tests
    establish core contracts; they do not establish behavior for every host adapter or deployment
-   target.
+   target. Host-specific deployment acceptance remains the responsibility of the consuming
+   application.

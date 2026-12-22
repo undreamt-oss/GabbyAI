@@ -27,6 +27,7 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 
 **Changes since the `v0.1.0b5` tag**
 
+- Added labeled evaluation expectations and confusion metrics for configured verifier fallback behavior.
 - Expanded the client SDK guide with resumable stream examples for TypeScript, Go, and Rust.
 - Added an extension path table linking tool, skill, policy, MCP, and starter-pack authors to the
   relevant contracts and validation guidance, and clarified the MCP client lifecycle.
