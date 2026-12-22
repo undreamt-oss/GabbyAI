@@ -27,6 +27,9 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 
 **Changes since the `v0.1.0b5` tag**
 
+- Expanded the client SDK guide with resumable stream examples for TypeScript, Go, and Rust.
+- Added an extension path table linking tool, skill, policy, MCP, and starter-pack authors to the
+  relevant contracts and validation guidance, and clarified the MCP client lifecycle.
 - Added an optional AutoRAG retriever that uses its read-only MCP search, preserves source metadata,
   and binds each retriever instance to one tenant's AutoRAG endpoint and index.
 - Added Typer and Rich based interactive CLI workflows for agent setup, validation, execution,
