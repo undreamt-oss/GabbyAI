@@ -616,12 +616,3 @@ they are not a shared private-reasoning store.
   acceptance is opt-in and names the combinations actually tested.
 - Public configuration changes require YAML and Python validation coverage. Run Ruff, strict mypy,
   focused pytest coverage, and the documentation build where applicable.
-
-#### Remaining work
-
-1. Extend acceptance evidence for context ownership, host-supplied adapters, and end-to-end
-   deployments. Checked-in tests cover session continuity, checkpoint recovery after manager/store
-   restart, lifecycle trace correlation, recipient isolation, and concurrent updates. These tests
-   establish core contracts; they do not establish behavior for every host adapter or deployment
-   target. Host-specific deployment acceptance remains the responsibility of the consuming
-   application.
