@@ -102,22 +102,6 @@ Statuses mean:
 | 66 | Address DAST findings | UNVERIFIED | There is no DAST result set to review or close. |
 | 67 | Regular DAST execution | FAIL | No recurring DAST or fuzzing workflow is configured. |
 
-## Pull-request review follow-up
-
-Greptile review timelines were checked for every PR number supplied in the task. Findings fixed in
-this worktree are below; the current full local suite, static gates, package checks, and targeted
-regression tests provide the verification evidence. A merged PR review is historical input, not
-evidence that its finding remains unfixed in the current tree.
-
-| PR | Greptile finding(s) | Current disposition |
-|---:|---|---|
-| [#48](https://github.com/undreamt-oss/gabby/pull/48) | MCP client API mismatch; model-overridable MCP target; missing resolved MCP config; CrewAI class closure; false-positive audit permission; event-loop-blocking writes; leaked CrewAI clients; concurrent audit chain writers; unbounded LF TRACE pending entries. | Fixed in runtime and tests. The audit exporter now has explicit close/lifetime ownership, and the docs describe exclusive path ownership. |
-| [#47](https://github.com/undreamt-oss/gabby/pull/47) | Caller scope blocked all tools; permission-only scope error; incomplete/mixed token usage bypassed budgets; credential lookup exceeded tool timeout. | Fixed with regression coverage for scope filtering, normalized per-call usage, and shared tool deadlines. |
-| [#46](https://github.com/undreamt-oss/gabby/pull/46) | CLI could not trust signed installed skills; JSON redaction broke structure; custom filter subclass skipped checks; buffered chunks inflated limits; stream usage was dropped; worker import polluted stdout. | Fixed with CLI trusted-key options, structured redaction, exact built-in fast-path selection, bounded payload accounting, usage merging, and worker stdout isolation. |
-| [#44](https://github.com/undreamt-oss/gabby/pull/44) | Missing host-context/persona imports and forwarding; persona style limit; missing invalid-result trace; streaming rejection test only covered non-streaming. | Runtime contracts and streaming regression test are present in the current tree. |
-| [#42](https://github.com/undreamt-oss/gabby/pull/42) | Public API test import; missing license header; unbounded ingestion discovery before caps; lost safety regressions; stale Ruff imports. | The discovery loop now checks caps as it finds files; tests cover bounded discovery, byte/count limits, symlinks, deterministic chunks, and SQLite source replacement. The license checker also covers supported dotfiles. |
-| [#41](https://github.com/undreamt-oss/gabby/pull/41) | Context/memory was ambiguously described as an alternative to a caller-scoped retriever. | Guide now separates personalization context from access-controlled document retrieval. |
-| [#39](https://github.com/undreamt-oss/gabby/pull/39) | Removed model adapter fields could be silently ignored; docs overclaimed an AI enforcer and removed model capabilities; package checker required removed training code. | Legacy `adapter_id` and `adapter_revision` now fail validation; docs distinguish model guidance from runtime-enforced controls. Package/lint checks are included in the local gates. |
 | [#37](https://github.com/undreamt-oss/gabby/pull/37) | Contributor guide claimed a removed `.python-version` default. | CONTRIBUTING now says contributors select a supported Python version. |
 | [#36](https://github.com/undreamt-oss/gabby/pull/36) | Branch-label mapping discussed a `bug/` prefix. | The maintainer explicitly chose `fix/` and removed `bug/`; the labeler follows that instruction. |
 | [#34](https://github.com/undreamt-oss/gabby/pull/34) | `pdf-ocr` omitted a Pillow minimum. | PDF/OCR ingestion was subsequently removed from the supported product scope; no PDF extra remains. |
