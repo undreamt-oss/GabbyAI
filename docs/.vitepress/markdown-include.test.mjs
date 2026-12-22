@@ -54,13 +54,13 @@ function createState(line) {
   }
 }
 
-test('renders included Markdown, rewrites site links, and tracks the source dependency', () => {
+test('renders included Markdown without a duplicate page title and rewrites site links', () => {
   const repositoryRoot = mkdtempSync(join(tmpdir(), 'gabby-docs-'))
   try {
     const sourcePath = join(repositoryRoot, 'CHANGELOG.md')
     writeFileSync(
       sourcePath,
-      '# Changelog\n\nSee the [operations guide](docs/OPERATIONS.md#upgrade).\n',
+      '<!-- license -->\n\n# Contributor guide\n\nSee the [operations guide](docs/OPERATIONS.md#upgrade).\n',
     )
     const state = createState('@include-markdown CHANGELOG.md')
 
@@ -71,7 +71,7 @@ test('renders included Markdown, rewrites site links, and tracks the source depe
     assert.equal(state.env.includes[0], sourcePath.split(sep).join('/'))
     assert.equal(state.tokens[0].type, 'html_block')
     assert.match(state.tokens[0].content, /See the \[operations guide\]\(\/OPERATIONS#upgrade\)/)
-    assert.doesNotMatch(state.tokens[0].content, /^# Changelog/m)
+    assert.doesNotMatch(state.tokens[0].content, /^# Contributor guide/m)
   } finally {
     rmSync(repositoryRoot, { recursive: true, force: true })
   }

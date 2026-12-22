@@ -84,7 +84,7 @@ const sections = [
     items: [
       ['Readiness scorecard', 'PROJECT_SCORECARD'], ['OpenSSF audit', 'OPENSSF_AUDIT'],
       ['Repository governance', 'REPOSITORY_GOVERNANCE'], ['AI usage', 'AI_USAGE'],
-      ['Releasing', 'RELEASING'], ['Contributing', 'CONTRIBUTING'], ['Roadmap', 'ROADMAP'],
+      ['Releasing', 'RELEASING'], ['Contributing', 'CONTRIBUTING'], ['Roadmap', 'ROADMAP_DETAILS'],
       ['Maintainer handoff', 'HANDOFF'], ['Security policy', 'SECURITY'],
       ['Changelog', 'CHANGELOG'], ['License', 'LICENSE'],
     ],
