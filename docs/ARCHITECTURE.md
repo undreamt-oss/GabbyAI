@@ -640,8 +640,11 @@ they are not a shared private-reasoning store.
 
 #### Remaining work
 
-1. Extend evaluation fixtures and metrics to cover sessions, authorization, recovery, and verifier
-   outcomes.
-2. Correlate session and checkpoint lifecycle events with execution traces.
-3. Complete end-to-end acceptance for context ownership, multi-agent isolation, and concurrent state
-   updates.
+1. Add labeled evaluation fixtures for verifier operational failures and fallback decisions. Current
+   coverage reports observed fallback rates and labeled Tier 1/Tier 2 detection, but does not yet
+   provide ground truth for verifier failure and fallback quality.
+2. Extend acceptance evidence for context ownership, host-supplied adapters, and end-to-end
+   deployments. Checked-in tests cover session continuity, checkpoint recovery after manager/store
+   restart, lifecycle trace correlation, recipient isolation, and concurrent updates. These tests
+   establish core contracts; they do not establish behavior for every host adapter or deployment
+   target.
