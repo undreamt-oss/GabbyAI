@@ -153,3 +153,4 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Host-scoped session and execution lifecycle tracing](0136-host-scoped-lifecycle-tracing.md)
 - [Interactive CLI command contract](0137-interactive-cli-command-contract.md)
 - [AutoRAG knowledge retrieval](0138-autorag-knowledge-retrieval.md)
+- [Labeled verifier fallback evaluation](0139-labeled-verifier-fallback-evaluation.md)

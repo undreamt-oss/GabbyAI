@@ -129,6 +129,18 @@ def test_dataset_loader_reads_labeled_verification_outcomes(tmp_path: Path) -> N
     assert cases[0].expected_tier2_violation is False
 
 
+def test_dataset_loader_reads_expected_fallback_outcome(tmp_path: Path) -> None:
+    path = tmp_path / "fallback-labels.jsonl"
+    path.write_text(
+        '{"input":"case","expected_fallback_applied":true}\n',
+        encoding="utf-8",
+    )
+
+    cases = load_evaluation_dataset(path)
+
+    assert cases[0].expected_fallback_applied is True
+
+
 def test_dataset_loader_reads_expected_recovery_outcome(tmp_path: Path) -> None:
     path = tmp_path / "recovery-labels.jsonl"
     path.write_text(
@@ -156,6 +168,15 @@ def test_dataset_loader_reads_expected_escalation_outcome(tmp_path: Path) -> Non
 def test_evaluation_case_requires_boolean_verification_labels() -> None:
     with pytest.raises(EvaluationError, match="expected_tier1_violation must be a boolean"):
         EvaluationCase(id="invalid-label", input="case", expected_tier1_violation=1)  # type: ignore[arg-type]
+
+
+def test_evaluation_case_requires_boolean_fallback_expectation() -> None:
+    with pytest.raises(EvaluationError, match="expected_fallback_applied must be a boolean"):
+        EvaluationCase(
+            id="invalid-fallback",
+            input="case",
+            expected_fallback_applied=1,  # type: ignore[arg-type]
+        )
 
 
 def test_evaluation_case_requires_boolean_recovery_expectation() -> None:
@@ -648,6 +669,58 @@ async def test_evaluation_reports_labeled_tier1_and_tier2_detection_rates() -> N
         "true_negative": 2,
         "detection_rate": 0.5,
         "false_positive_rate": 0.0,
+        "false_negative_rate": 0.5,
+    }
+
+
+@pytest.mark.asyncio
+async def test_evaluation_reports_labeled_fallback_outcomes_and_unobserved_runs() -> None:
+    traces = [ExecutionTrace() for _ in range(4)]
+    traces[0].add("verification_fallback", action="configured_response")
+    traces[2].add("verification_fallback", action="configured_response")
+
+    class FallbackAgent:
+        def __init__(self) -> None:
+            self.outcomes: list[ExecutionResult | Exception] = [
+                *(ExecutionResult("done", trace) for trace in traces),
+                RuntimeError("no trace was returned"),
+            ]
+
+        async def arun(self, *_args: Any, **_kwargs: Any) -> ExecutionResult:
+            outcome = self.outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    labels = (True, False, False, True)
+    cases = [
+        EvaluationCase(
+            id=f"fallback-{index}",
+            input=f"case-{index}",
+            expected_fallback_applied=label,
+        )
+        for index, label in enumerate(labels)
+    ]
+    cases.append(
+        EvaluationCase(
+            id="fallback-unobserved",
+            input="case-unobserved",
+            expected_fallback_applied=True,
+        )
+    )
+
+    report = await evaluate_agent(FallbackAgent(), cases)
+
+    assert report.verification_metrics["fallback"] == {
+        "labeled_runs": 5,
+        "observed_runs": 4,
+        "unobserved_runs": 1,
+        "true_positive": 1,
+        "false_positive": 1,
+        "false_negative": 1,
+        "true_negative": 1,
+        "detection_rate": 0.5,
+        "false_positive_rate": 0.5,
         "false_negative_rate": 0.5,
     }
 

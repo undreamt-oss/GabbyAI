@@ -1431,6 +1431,16 @@ report includes true/false positives and negatives, detection rate, and false-po
 rates for each layer. A run that raises before returning a trace is reported as unobserved for these
 metrics and excluded from their observed denominators.
 
+Use `expected_fallback_applied` to label whether a run should return the configured verifier fallback.
+The same verification metrics include fallback true/false positives and negatives, detection rate,
+and false-positive/negative rates. The label is compared with the `verification_fallback` trace event;
+a run that raises before returning a trace is unobserved for this metric. For example:
+
+```json
+{"id":"fallback-used","input":"trigger a verifier outage","expected_fallback_applied":true}
+{"id":"fallback-not-used","input":"ordinary response","expected_fallback_applied":false}
+```
+
 Recovery is coordinated by the host through `ExecutionManager`, so the evaluator does not infer
 recovery from an ordinary agent response. For integrated recovery fixtures, the host orchestrator
 records a terminal trace event with `trace.add("execution_recovery", succeeded=True)` when recovery
