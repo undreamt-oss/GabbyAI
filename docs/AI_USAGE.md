@@ -15,9 +15,10 @@ Copyright 2026-present Gabby Contributors.
 
 # AI usage guide
 
-This guide explains how contributors may use AI tools while working on Gabby. AI tools can help
-explore the codebase, draft changes, explain failures, and improve documentation. The contributor
-remains responsible for the correctness, safety, and licensing of every submitted change.
+Contributors may use AI tools when working on Gabby. They remain responsible for the accuracy,
+quality, safety, and licensing of everything they submit, including code, tests, documentation, and
+review comments. Submissions must be useful, original work that the contributor has reviewed and can
+explain.
 
 ## Use AI as an assistant
 
@@ -56,14 +57,13 @@ Before submitting AI-assisted work:
 5. Update the closest documentation and changelog when the behavior is visible to callers or
    operators.
 
-AI-generated reviews and summaries can miss defects. They are useful input to human review, not a
-replacement for it. Contributors should be able to explain the submitted change and respond to review
-feedback.
+Automated reviews and summaries can miss defects. Contributors must review their changes themselves,
+respond to feedback, and correct problems they identify. Repeated spam, deceptive attribution, or
+submissions that appear designed to burden maintainers may result in contribution restrictions or
+other action under the project's governance and code of conduct.
 
 ## Disclose AI assistance
 
-AI assistance does not need a special label in every commit or pull request. Describe the actual
-change, its rationale, and its validation using the normal [contribution requirements](CONTRIBUTING.md).
-If an AI tool materially shaped a design or implementation and that context helps reviewers evaluate
-it, mention the tool's role briefly in the pull request. Never imply that generated output was tested
-or independently verified when it was not.
+There is no requirement to label routine AI assistance in every commit or pull request. Describe the
+actual change and validation using the normal [contribution requirements](CONTRIBUTING.md). Do not
+claim that generated work was tested or independently verified unless those checks were performed.
