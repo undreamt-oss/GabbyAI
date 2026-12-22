@@ -102,23 +102,12 @@ Statuses mean:
 | 66 | Address DAST findings | UNVERIFIED | There is no DAST result set to review or close. |
 | 67 | Regular DAST execution | FAIL | No recurring DAST or fuzzing workflow is configured. |
 
-| [#37](https://github.com/undreamt-oss/gabby/pull/37) | Contributor guide claimed a removed `.python-version` default. | CONTRIBUTING now says contributors select a supported Python version. |
-| [#36](https://github.com/undreamt-oss/gabby/pull/36) | Branch-label mapping discussed a `bug/` prefix. | The maintainer explicitly chose `fix/` and removed `bug/`; the labeler follows that instruction. |
-| [#34](https://github.com/undreamt-oss/gabby/pull/34) | `pdf-ocr` omitted a Pillow minimum. | PDF/OCR ingestion was subsequently removed from the supported product scope; no PDF extra remains. |
-| [#31](https://github.com/undreamt-oss/gabby/pull/31) | Handoff and governance docs assumed CODEOWNERS used a team. | Instructions now allow either a user or team and require checking the configured owner's access. |
-| [#28](https://github.com/undreamt-oss/gabby/pull/28) | PostgreSQL vector migration could persist an incorrect first-worker dimension. | PostgreSQL stores and migrations were removed from the supported product scope. |
-| [#19](https://github.com/undreamt-oss/gabby/pull/19) | OpenSSF badge image lacked alt text. | README uses a named Markdown image link. |
-
-No substantive Greptile finding was present in the fetched discussion timeline for PRs #45, #43,
-#40, #38, #35, #33, #32, #30, #29, #27, #26, #25, #24, #23, #22, #21, #20, #17, #15, #14,
-#13, #12, #11, #10, #9, #8, #7, #6, #5, #4, #3, #2, and #1.
-
 ## Cross-platform verification
 
 The CI workflow defines unit/contract test jobs for Ubuntu, macOS, and Windows on Python 3.11–3.14.
 This audit executed the local Linux/Python 3.14.8 suite only. Live Docker/Podman and hosted-provider
 tests are opt-in and were skipped in that run; Windows live Docker acceptance is opt-in, and hosted
-macOS live-engine acceptance is not configured. GitHub checks for this worktree were unavailable.
+macOS live-engine acceptance is not configured. Hosted check results were not part of this audit run.
 Therefore this audit does not claim that the current tree passed on macOS or Windows, or that live
 container acceptance passed on any OS. Before claiming cross-OS verification, run and record the
 documented Linux, Windows, and macOS container tests on their respective runners.
