@@ -2,12 +2,12 @@
 layout: home
 
 hero:
-  name: Gabby
+  name: GabbyAI
   text: Build agents with clear boundaries.
   tagline: Define agent capabilities, govern tool access and run tasks within explicit limits.
   image:
     src: /assets/logo/svg/Background=No%20Fill.svg
-    alt: Gabby
+    alt: GabbyAI
   actions:
     - theme: brand
       text: Start with the user guide
@@ -21,7 +21,7 @@ hero:
 
 features:
   - title: Get started
-    details: Install Gabby, configure an agent and run it through the Python or HTTP interface.
+    details: Install GabbyAI, configure an agent and run it through the Python or HTTP interface.
     link: /FEATURES
     linkText: Feature catalog
   - title: Understand the runtime
@@ -58,7 +58,7 @@ Copyright 2026-present Gabby Contributors.
 This tree declares `0.1.0b7` as a beta candidate; the stable version has not been tagged or published.
 Public extension APIs may change before 1.0. Tests and static checks cover only the behaviors they
 exercise. Review the [API stability policy](/API_STABILITY), [threat model](/THREAT_MODEL) and
-[readiness scorecard](/PROJECT_SCORECARD) when evaluating Gabby for a deployment.
+[readiness scorecard](/PROJECT_SCORECARD) when evaluating GabbyAI for a deployment.
 :::
 
 ## More to explore

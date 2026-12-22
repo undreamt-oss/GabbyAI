@@ -17,11 +17,11 @@ Copyright 2026-present Gabby Contributors.
 
 <img width="180" height="180" alt="Background=No Fill" src="https://github.com/user-attachments/assets/6cc20793-6a6a-406e-adee-2e0855a90b44" />
 
-# Gabby
+# GabbyAI
 
 **A governed execution runtime for AI agents**
 
-Gabby turns model-driven agent workflows into controlled, inspectable executions. Define an agent’s capabilities, connect it to approved tools and skills, and apply runtime policies, approvals, execution limits, and optional verification around every run. Use the same runtime from Python or through an HTTP API, with the host application retaining ownership of identity, conversation history, and durable state.
+GabbyAI turns model-driven agent workflows into controlled, inspectable executions. Define an agent’s capabilities, connect it to approved tools and skills, and apply runtime policies, approvals, execution limits, and optional verification around every run. Use the same runtime from Python or through an HTTP API, with the host application retaining ownership of identity, conversation history, and durable state.
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -36,13 +36,13 @@ Gabby turns model-driven agent workflows into controlled, inspectable executions
 
 ## About
 
-Gabby gives developers a clear runtime boundary for agent execution. A host application supplies a request and the context or memory it chooses to use. Gabby resolves the agent definition, enforces configured policies, runs model and tool calls within defined limits, and returns a result with an optional execution trace. This lets teams build agent workflows around explicit capabilities and observable controls while keeping application state in the host.
+GabbyAI gives developers a clear runtime boundary for agent execution. A host application supplies a request and the context or memory it chooses to use. GabbyAI resolves the agent definition, enforces configured policies, runs model and tool calls within defined limits, and returns a result with an optional execution trace. This lets teams build agent workflows around explicit capabilities and observable controls while keeping application state in the host.
 
-Shape an agent’s role and response style through its instructions, skills, and host-provided preferences or reference material. Gabby carries that context into each run and applies configured controls to tool access and execution. The model generates the response; Gabby supplies the governed runtime around it. It works with existing models and does not train them or modify their weights.
+Shape an agent’s role and response style through its instructions, skills, and host-provided preferences or reference material. GabbyAI carries that context into each run and applies configured controls to tool access and execution. The model generates the response; GabbyAI supplies the governed runtime around it. It works with existing models and does not train them or modify their weights.
 
 The custom persona builder uses the configured model provider to draft and review a role, behavior profile, and requested capabilities. Drafts require human approval, and tool and skill selections stay within the template's configured allowlists. See the [persona builder guide](docs/PERSONA_BUILDER.md).
 
-Gabby is complementary to agent orchestration frameworks such as LangChain, CrewAI, and IBM BeeAI. Those frameworks help developers compose agents and workflows; Gabby focuses on the runtime boundary for a configured agent: enforcing tool permissions and policies, applying approvals and verification, bounding execution, and returning traceable results. Gabby does not aim to replace an application's orchestration layer. It can serve as the governed execution runtime for an agent or workflow selected and coordinated by the host application.
+GabbyAI is complementary to agent orchestration frameworks such as LangChain, CrewAI, and IBM BeeAI. Those frameworks help developers compose agents and workflows; GabbyAI focuses on the runtime boundary for a configured agent: enforcing tool permissions and policies, applying approvals and verification, bounding execution, and returning traceable results. GabbyAI does not aim to replace an application's orchestration layer. It can serve as the governed execution runtime for an agent or workflow selected and coordinated by the host application.
 
 The runtime is asynchronous first, with synchronous convenience methods and a FastAPI service. The same agent definition can be used from Python or through the versioned HTTP API. Model providers, tools, retrieval, policy engines, verification, and tracing are replaceable through Python interfaces.
 
@@ -51,7 +51,7 @@ host-configured model aliases selected per request. The router requires a verifi
 does not provision tenants or isolate host-owned tools and data stores. See the
 [multi-tenant routing guide](docs/MULTI_TENANT_ROUTING.md) for setup and security boundaries.
 
-Gabby governs agent execution inside the runtime. It is not a hosted multi-tenant control plane, an identity-management system, or the owner of application conversations and durable memory. Host applications remain responsible for caller identity, long-term state, and deployment-level isolation. See the [architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md) for these boundaries.
+GabbyAI governs agent execution inside the runtime. It is not a hosted multi-tenant control plane, an identity-management system, or the owner of application conversations and durable memory. Host applications remain responsible for caller identity, long-term state, and deployment-level isolation. See the [architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md) for these boundaries.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ Host application
   ├── owns conversation history and durable state
   └── sends request + selected context
         ↓
-Gabby governance and execution runtime
+GabbyAI governance and execution runtime
   ├── resolved agent definition and skills
   ├── model provider and knowledge retrieval
   ├── policy checks and bounded tool execution
@@ -70,7 +70,7 @@ Gabby governance and execution runtime
 Host application
 ```
 
-An agent definition composes a model, environment, skills, tools, knowledge sources, instructions, policies, and verification. At construction, Gabby validates and resolves configuration into an immutable execution plan. Each run receives its own transient state and ends with a result; it does not implicitly create a chat session or persistent memory. Stateless execution is the runtime's state-ownership model; governance and controlled tool execution are the product's central purpose.
+An agent definition composes a model, environment, skills, tools, knowledge sources, instructions, policies, and verification. At construction, GabbyAI validates and resolves configuration into an immutable execution plan. Each run receives its own transient state and ends with a result; it does not implicitly create a chat session or persistent memory. Stateless execution is the runtime's state-ownership model; governance and controlled tool execution are the product's central purpose.
 
 ## Runtime capabilities
 
@@ -104,7 +104,7 @@ The PyPI distribution is named `gabby-ai`; the Python import and command-line to
 `gabby`. Add an extra when you need optional functionality, for example
 `pip install "gabby-ai[server,auth]"` to run the HTTP server with JWT authentication.
 
-To work on Gabby's source code, clone the repository and install the checkout in editable mode.
+To work on GabbyAI's source code, clone the repository and install the checkout in editable mode.
 Changes made in the checkout will then be used immediately:
 
 ```sh
@@ -140,7 +140,7 @@ export MODEL_API_KEY="..."
 gabby run ./agent.yaml "Summarize this request"
 ```
 
-In Windows PowerShell, set the variable with `$env:MODEL_API_KEY = "..."` before running Gabby.
+In Windows PowerShell, set the variable with `$env:MODEL_API_KEY = "..."` before running GabbyAI.
 
 The generated starter uses a placeholder model and grants no tools by default. Add the correct provider credential variable and explicitly register tools in the consuming application before granting them to an agent. See the [complete user guide](docs/README_GUIDE.md) for provider-specific setup, configuration, tools, skills, knowledge, Python embedding, API serving, and deployment.
 
@@ -159,7 +159,7 @@ every provider/model pairing, or every container host and engine combination. Re
 See the [runtime integrations guide](docs/INTEGRATIONS.md) for MCP, OpenTelemetry, signed audit,
 and orchestration adapters.
 
-Gabby is maintained in the [undreamt-oss](https://github.com/undreamt-oss) organization. Contributions are welcome across runtime behavior, providers, documentation, examples, accessibility, security, and developer experience.
+GabbyAI is maintained in the [undreamt-oss](https://github.com/undreamt-oss) organization. Contributions are welcome across runtime behavior, providers, documentation, examples, accessibility, security, and developer experience.
 
 Before contributing, read the [contributing guide](CONTRIBUTING.md), [governance](GOVERNANCE.md), and [security policy](SECURITY.md). See the [documentation index](docs/index.md) for architecture, extension contracts, operations, and release guidance.
 

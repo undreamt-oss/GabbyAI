@@ -35,7 +35,7 @@ publisher authentication and remote discovery require a separate trust and regis
 - Bound packages to 1000 files, 10 MiB per file, 100 MiB total uncompressed content, 10000 tree
   entries, and a 100 MiB archive. Reject symlinks, special files, duplicate paths, unsafe or
   non-portable paths, unsupported compression, malformed metadata, and checksum mismatches.
-- Extract into a staging directory, validate the skill with Gabby's normal loader, then rename the
+- Extract into a staging directory, validate the skill with GabbyAI's normal loader, then rename the
   completed tree into the registry. Never overwrite an existing exact version.
 - Treat checksums as corruption detection, not publisher authentication. Skill instructions and
   resources remain untrusted. Users should review package content and separately verify its source.

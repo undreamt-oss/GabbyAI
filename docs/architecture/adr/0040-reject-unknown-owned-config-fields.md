@@ -13,7 +13,7 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# ADR 0040: Reject unknown Gabby-owned configuration fields
+# ADR 0040: Reject unknown GabbyAI-owned configuration fields
 
 - Status: accepted
 - Date: 2026-10-01
@@ -29,7 +29,7 @@ unknown policy keys affected both construction paths.
 ## Decision
 
 - Reject unknown top-level agent and skill keys.
-- Reject unknown fields in Gabby-owned environment, knowledge, policy, verification, and sandbox
+- Reject unknown fields in GabbyAI-owned environment, knowledge, policy, verification, and sandbox
   mappings, including sandbox workspace, resource, and API submappings.
 - Keep `model` provider-specific options open so injected providers can define their own fields.
 - Keep names inside `environment.resources` open because they identify host-owned resources.
@@ -38,7 +38,7 @@ unknown policy keys affected both construction paths.
 ## Consequences
 
 Configuration typos fail during loading or construction instead of silently falling back to defaults.
-Adding a Gabby-owned field now requires updating the allowed-key set and its validation. This is a
+Adding a GabbyAI-owned field now requires updating the allowed-key set and its validation. This is a
 pre-1.0 compatibility change; previously ignored fields now produce `ConfigError`.
 
 ## Alternatives considered
@@ -52,5 +52,5 @@ pre-1.0 compatibility change; previously ignored fields now produce `ConfigError
 ## Compatibility and evidence
 
 Ruff, mypy, and documentation checks pass for the implementation. The full runtime test suite has
-not been run against this change. Strict unknown-field validation is limited to Gabby-owned
+not been run against this change. Strict unknown-field validation is limited to GabbyAI-owned
 mappings; provider-specific model configuration and host resource names remain open by design.

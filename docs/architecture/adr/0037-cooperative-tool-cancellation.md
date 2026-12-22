@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Synchronous host tools run in Gabby's bounded callback worker pool so they do not block the async
+Synchronous host tools run in GabbyAI's bounded callback worker pool so they do not block the async
 runtime. A run deadline can stop awaiting a callback and mark queued callbacks as cancelled, but
 Python cannot safely terminate an arbitrary callback that has already started. Such a callback had
 no request-scoped signal with which to stop its own I/O or side effects.
@@ -28,7 +28,7 @@ no request-scoped signal with which to stop its own I/O or side effects.
 ## Decision
 
 - Add a read-only `CancellationToken` to the opt-in, request-scoped `ToolContext`.
-- Signal the token when Gabby times out the callback or cancels its invocation, including request
+- Signal the token when GabbyAI times out the callback or cancels its invocation, including request
   cancellation.
 - Let synchronous handlers call `wait(timeout)` from the worker thread or poll `is_cancelled`.
 - Continue to cancel async handlers through normal coroutine cancellation; expose the same
@@ -57,5 +57,5 @@ callback worker capacity and may continue after the run has returned.
 ## Compatibility and evidence
 
 This pre-1.0 addition extends the public `ToolContext` type. Runtime tests verify that a timed-out
-synchronous handler waiting on the token observes cancellation while Gabby continues the run with
+synchronous handler waiting on the token observes cancellation while GabbyAI continues the run with
 the configured timeout behavior.

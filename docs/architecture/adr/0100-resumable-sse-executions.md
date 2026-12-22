@@ -23,7 +23,7 @@ Accepted
 
 The streaming API cancels an execution when its client disconnects. Retrying the request then
 starts another stateless execution, which may repeat tool side effects. Some consumers need to
-recover from a transient network interruption without asking Gabby to retain conversations or
+recover from a transient network interruption without asking GabbyAI to retain conversations or
 making every execution durable.
 
 ## Decision

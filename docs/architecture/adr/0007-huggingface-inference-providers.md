@@ -20,8 +20,8 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby must keep model providers replaceable while offering useful hosted and local integrations.
-Hugging Face Inference Providers exposes an OpenAI-compatible chat-completions router, so Gabby can
+GabbyAI must keep model providers replaceable while offering useful hosted and local integrations.
+Hugging Face Inference Providers exposes an OpenAI-compatible chat-completions router, so GabbyAI can
 add a named provider without introducing a second request, streaming, and tool-call implementation.
 The project architect selected the hosted Inference Providers chat API as the first built-in Hugging
 Face path. Local Transformers inference has a different dependency and model lifecycle and should
@@ -35,14 +35,14 @@ remain separately composable.
 - Pass the model ID through to the router, including supported provider-selection suffixes.
 - Reuse the existing async OpenAI-compatible adapter for completion, tool calls, streaming,
   cancellation, timeouts, and client cleanup. Do not add the `huggingface_hub` or OpenAI SDK as a
-  Gabby dependency for this integration.
+  GabbyAI dependency for this integration.
 - Local model loading was later removed from the built-in runtime; hosts can still inject a custom
   `ModelProvider`.
 - Do not describe inference routing, prompting, retrieval, or skill composition as model training.
 
 ## Consequences
 
-The named integration shares Gabby's existing provider contract and lifecycle. It requires outbound
+The named integration shares GabbyAI's existing provider contract and lifecycle. It requires outbound
 HTTPS access and a Hugging Face token with permission to call Inference Providers. Prompts, caller
 context, selected skill instructions, retrieved content, tool schemas, and prior tool observations
 sent to the model leave the consuming process and are handled by Hugging Face and the selected
@@ -50,7 +50,7 @@ inference provider. Deployments must assess provider availability, privacy, rete
 terms for their data and workload.
 
 The router and individual model/provider combinations may support different tool-call behavior.
-Mock transport tests verify Gabby's HTTP contract; they do not establish live availability, response
+Mock transport tests verify GabbyAI's HTTP contract; they do not establish live availability, response
 quality, model compatibility, or service-level guarantees. Those require separately maintained live
 acceptance evidence.
 

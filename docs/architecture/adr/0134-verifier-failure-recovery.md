@@ -17,7 +17,7 @@ Copyright 2026-present Gabby Contributors.
 
 - **Status:** Proposed
 - **Date:** 2026-12-20
-- **Decision owners:** Gabby maintainers
+- **Decision owners:** GabbyAI maintainers
 
 ## Context
 

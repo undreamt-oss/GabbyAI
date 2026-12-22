@@ -40,7 +40,7 @@ the application. The parser does not execute dataset-defined code or materialize
 
 - Data agents can index tabular Parquet records without requiring pandas.
 - Core installs do not acquire PyArrow or its native runtime dependency.
-- Each file uses explicit limits, but an optional native parser remains part of the trusted Gabby
+- Each file uses explicit limits, but an optional native parser remains part of the trusted GabbyAI
   process and should be updated with its host environment.
 - Nested and binary schema support can be added only with a bounded, searchable representation.
 

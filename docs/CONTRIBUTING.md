@@ -13,9 +13,9 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Contributing to Gabby
+# Contributing to GabbyAI
 
-Gabby is an agent construction and runtime framework. Contributions should preserve the boundary
+GabbyAI is an agent construction and runtime framework. Contributions should preserve the boundary
 between reusable agent definitions and transient executions, and must not imply that prompting or
 retrieval modifies model weights.
 
@@ -37,7 +37,7 @@ enforced at runtime and must not depend on prompt instructions.
 
 ## Development environment
 
-Gabby supports Python 3.11 through 3.14. Use the committed lockfile for development:
+GabbyAI supports Python 3.11 through 3.14. Use the committed lockfile for development:
 
 ```bash
 python -m pip install uv==0.13.5
@@ -61,7 +61,7 @@ a pull request.
 ## License headers
 
 Every maintained source file, test, and Markdown document must include the Apache-2.0 notice and
-Gabby contributor copyright at the top of the file. Use the comment syntax native to the file:
+GabbyAI contributor copyright at the top of the file. Use the comment syntax native to the file:
 `#` for Python, YAML, TOML, shell, and configuration files; `//` for Go, Rust, JavaScript, and
 TypeScript; `--` for SQL; `/* ... */` for CSS; and `<!-- ... -->` for Markdown. For Markdown with
 YAML front matter, place the HTML comment immediately after the closing front-matter delimiter so
@@ -103,7 +103,7 @@ lowercase, use a concise imperative summary, and omit the final period. Common t
 Examples:
 
 ```text
-docs: clarify Gabby's project positioning
+docs: clarify GabbyAI's project positioning
 feat: add bounded tool result handling
 fix: preserve cancellation during stream cleanup
 refactor: isolate provider response parsing

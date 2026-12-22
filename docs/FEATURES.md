@@ -13,10 +13,10 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby feature catalog
+# GabbyAI feature catalog
 
-This catalog maps the capabilities implemented in the current Gabby release to the guides that
-explain how to configure and operate them. Gabby is a pre-1.0, stateless agent runtime: it validates
+This catalog maps the capabilities implemented in the current GabbyAI release to the guides that
+explain how to configure and operate them. GabbyAI is a pre-1.0, stateless agent runtime: it validates
 an agent definition, applies configured runtime controls, executes a task, and returns a result.
 The host application owns identity, conversation history, persistent memory, application data, and
 deployment boundaries.
@@ -27,7 +27,7 @@ the [architecture](ARCHITECTURE.md), [extension contracts](EXTENSION_CONTRACTS.m
 
 ## Capability classification
 
-This is an ownership and maturity map for the v0.1.0 target. **Core** means implemented in Gabby;
+This is an ownership and maturity map for the v0.1.0 target. **Core** means implemented in GabbyAI;
 it does not mean every public interface is covered by the [v0.1.x compatibility policy](API_STABILITY.md).
 **Optional** means an implemented capability that needs explicit configuration, an extra, or a host
 service. **Experimental** means implemented but outside that named compatibility promise or without
@@ -46,7 +46,7 @@ the evidence and remaining deployment checks.
 
 ## Agents, personas, and host context
 
-- **Declarative and programmatic agents.** Define an agent in YAML or with Python objects. Gabby
+- **Declarative and programmatic agents.** Define an agent in YAML or with Python objects. GabbyAI
   validates the configuration and resolves it into an immutable plan at construction. Agent
   definitions combine a model, instructions, persona, environment, tools, skills, knowledge,
   policies, and output contracts.
@@ -60,11 +60,11 @@ the evidence and remaining deployment checks.
   built-in model verifier or a host-injected verifier to check generated output. This is an
   additional model-based check and can reject output; it is not a hard guarantee of behavior.
 - **Optional greeting.** Set `greeting_message` for text the host can display when opening a chat.
-  The greeting is returned by the greeting API and Python/SDK clients; Gabby does not add it to the
+  The greeting is returned by the greeting API and Python/SDK clients; GabbyAI does not add it to the
   model prompt or to run results.
 - **Explicit per-run context.** Pass `context`, `memory`, `metadata`, a verified principal, and typed
   `HostContext` when a run needs them. Host context can carry preferences, session summaries, and
-  reference snippets. These values are transient inputs; Gabby does not persist them between runs.
+  reference snippets. These values are transient inputs; GabbyAI does not persist them between runs.
 - **Optional multi-agent state coordination.** Assign participants, record execution IDs and
   dependencies, distribute explicitly addressed session/task context, and validate shared task
   state updates against a host-supplied JSON Schema and per-agent writable fields.
@@ -117,7 +117,7 @@ See the [user guide](README_GUIDE.md),
 ## Tools, policies, and output contracts
 
 - **Host-registered tools** declare JSON Schema input and output contracts, named permissions,
-  execution bounds, and optional host resources. Gabby validates arguments and results, checks the
+  execution bounds, and optional host resources. GabbyAI validates arguments and results, checks the
   configured policy, and can pass a cooperative cancellation token to context-aware handlers.
 - **Policy enforcement** includes declared tool allowlists, permission grants, injectable policy
   engines, and JWT-scope-to-capability mapping. A model response or skill cannot grant its own
@@ -216,7 +216,7 @@ and [examples](EXAMPLES.md).
   Go, and Rust clients support greeting, run, and SSE operations with bearer auth and stream resume.
   The language clients are source archives and repository packages, not separately published
   package-registry releases.
-- **MCP:** Gabby can discover allowlisted tools from configured Streamable HTTP MCP servers and can
+- **MCP:** GabbyAI can discover allowlisted tools from configured Streamable HTTP MCP servers and can
   expose an agent as one `run_agent(task)` MCP tool.
 - **Telemetry and signed evidence:** injectable event tracing, OpenTelemetry/OTLP spans, a
   SHA-256-linked Ed25519 signed audit exporter, and an LF TRACE v0.2 Trust Record exporter are
@@ -224,7 +224,7 @@ and [examples](EXAMPLES.md).
   trusted deployment evidence. LF TRACE v0.2 is a draft; signing proves the origin and integrity of
   claims, not that the claims are independently true or hardware-attested.
 - **Orchestration adapters:** thin CrewAI and LangGraph helpers and an n8n HTTP-node example call a
-  Gabby service. Host applications continue to own workflow state and orchestration decisions.
+  GabbyAI service. Host applications continue to own workflow state and orchestration decisions.
 
 See the [HTTP client](CLIENT.md), [language SDKs](https://github.com/undreamt-oss/gabby/tree/main/sdks),
 [multi-tenant routing](MULTI_TENANT_ROUTING.md),
@@ -291,7 +291,7 @@ Run `gabby --help` or see the [CLI section of the user guide](README_GUIDE.md#cl
 
 ## Scope and limitations
 
-Gabby does not host user accounts, retain chats or memory, provision tenant resources, or replace an
+GabbyAI does not host user accounts, retain chats or memory, provision tenant resources, or replace an
 application's workflow orchestrator. The host selects the agent and its scoped resources, supplies
 credentials, retains durable state, and configures deployment-level isolation. Host-registered
 Python handlers are trusted application code unless the tool is explicitly configured to execute in

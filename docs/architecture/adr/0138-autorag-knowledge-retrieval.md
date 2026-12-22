@@ -20,9 +20,9 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby defines a provider-neutral `Retriever` protocol and an optional MCP client. AutoRAG provides
+GabbyAI defines a provider-neutral `Retriever` protocol and an optional MCP client. AutoRAG provides
 document indexing and connected datasource search through its model-free MCP server. An integration
-should preserve Gabby's configured model path, expose source-attributed results through the existing
+should preserve GabbyAI's configured model path, expose source-attributed results through the existing
 knowledge contract, and keep tenant data authorization with the consuming host.
 
 ## Decision
@@ -34,7 +34,7 @@ knowledge contract, and keep tenant data authorization with the consuming host.
 - Bind the endpoint, owner token, optional datasource IDs, and optional search scope at construction.
   Do not accept tenant selection or other source-routing values from model-controlled retrieval
   arguments.
-- Map each ranked result to Gabby's `Document`, preserving its source and metadata. Bound retrieval
+- Map each ranked result to GabbyAI's `Document`, preserving its source and metadata. Bound retrieval
   to 100 documents and each document to 100,000 characters.
 - Require HTTPS outside loopback and an AutoRAG owner token of at least 32 printable non-space
   ASCII characters.
@@ -46,7 +46,7 @@ knowledge contract, and keep tenant data authorization with the consuming host.
 
 ## Consequences
 
-Gabby can use AutoRAG's format parsers and connected sources without importing AutoRAG's indexing
+GabbyAI can use AutoRAG's format parsers and connected sources without importing AutoRAG's indexing
 runtime or selecting a model provider inside the adapter. Each tenant's host configuration must
 bind the correct AutoRAG endpoint and credentials. Operators must follow AutoRAG's platform and
 datasource requirements and refresh its index before serving read-only retrieval.

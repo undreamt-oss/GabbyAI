@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby's knowledge pipeline already ingests common text, office, tabular, and email documents, but
+GabbyAI's knowledge pipeline already ingests common text, office, tabular, and email documents, but
 cannot index calendar schedules. Calendar files commonly contain many events, folded content lines,
 escaped text, and nested alarm components. Indexing the source syntax as plain text would make event
 retrieval noisy and would not provide stable metadata filters.
@@ -32,7 +32,7 @@ source-ordered page with a one-based citation. The parser unfolds continuation l
 RFC 5545 text escapes it indexes, and renders selected event fields. Start/end values remain in the
 source's RFC 5545 representation to avoid timezone interpretation errors. UID, start/end, location,
 organizer, attendees, and event ordinal are exposed as page metadata; file-level metadata retains its
-existing precedence and Gabby's reserved page/chunk metadata remains authoritative.
+existing precedence and GabbyAI's reserved page/chunk metadata remains authoritative.
 
 The parser excludes nested `VALARM` and other subcomponent fields. It retains only indexed event
 properties and limits attendees per event. It requires a single balanced `VCALENDAR` root and

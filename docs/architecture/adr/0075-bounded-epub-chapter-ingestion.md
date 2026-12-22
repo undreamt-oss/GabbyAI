@@ -34,7 +34,7 @@ would add avoidable risk and resource use.
 - Read only the package metadata and spine chapters, in spine order, without writing archive members
   to disk. Use the existing visible-HTML tokenizer to omit executable and non-visible subtrees.
 - Return one `ParsedPage` per spine item and use its one-based reading-order chapter ordinal as
-  `page_number` metadata. The field is a chapter citation for EPUB sources; Gabby does not interpret
+  `page_number` metadata. The field is a chapter citation for EPUB sources; GabbyAI does not interpret
   it as a printed page number.
 - Reject encrypted archives, unsafe or duplicate member paths, remote or escaping package
   references, unsupported spine items, invalid encodings, DTD/entity declarations, and malformed

@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Python HTTP client
 
-`GabbyClient` lets another Python application call a local or hosted Gabby service using the
+`GabbyClient` lets another Python application call a local or hosted GabbyAI service using the
 versioned stateless API. The client does not store conversation history. Each call supplies its own
 task and optional caller-owned `context`, `memory`, and `metadata`.
 

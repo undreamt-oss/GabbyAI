@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Roadmap
 
-Gabby is an **Agent Runtime and Governance Framework**. It governs a configured agent's model and
+GabbyAI is an **Agent Runtime and Governance Framework**. It governs a configured agent's model and
 tool execution through instructions, skills, policies, approvals, verification, and bounded runtime
 contracts. It is designed to complement orchestration frameworks; it does not provide a competing
 multi-agent workflow builder. See the [project overview](README.md) and [architecture](docs/ARCHITECTURE.md)
@@ -26,7 +26,7 @@ for the current product boundary.
 - Async-first Python runtime with synchronous wrappers, a versioned FastAPI service, and a stateless
   HTTP client. The host owns conversation history, user identity, and durable application state.
 - Hosted model integrations for OpenAI-compatible endpoints, Ollama, Hugging Face Inference
-  Providers, Anthropic Messages, and Gemini GenerateContent. Gabby does not train models, change
+  Providers, Anthropic Messages, and Gemini GenerateContent. GabbyAI does not train models, change
   model weights, or load model adapters.
 - Agent definitions and reusable skill packages, with deterministic or optional model-based skill
   selection, optional bounded planning, typed tool contracts, structured output validation, and
@@ -51,7 +51,7 @@ v0.1.x compatibility promise and from deployment acceptance.
 
 ## Current boundaries
 
-- Gabby does not provide model training, fine-tuning, PEFT adapters, or other model-weight
+- GabbyAI does not provide model training, fine-tuning, PEFT adapters, or other model-weight
   manipulation.
 - Built-in file ingestion accepts `.txt`, `.log`, `.md`, and `.markdown`. It does not include PDF,
   OCR, office-document, email, archive, or structured-data parsers. See
@@ -62,10 +62,10 @@ v0.1.x compatibility promise and from deployment acceptance.
   `create_multi_tenant_app()` binds fixed tenant routes and model aliases to preconstructed agents;
   it does not create tenants or isolate host-owned data and tools. The host must authenticate callers
   and authorize tenant-specific configuration, retrieval scope, and storage.
-- Built-in persistence is SQLite and is intended for local or single-service use. Gabby does not
+- Built-in persistence is SQLite and is intended for local or single-service use. GabbyAI does not
   ship PostgreSQL storage adapters.
 - MCP, OpenTelemetry, signed audit, and orchestrator adapters are optional integrations. They do not
-  make Gabby a multi-agent workflow orchestrator or replace host ownership of identity, state,
+  make GabbyAI a multi-agent workflow orchestrator or replace host ownership of identity, state,
   credentials, deployment, and telemetry retention.
 - Source starter packs are reviewed examples; signed release assets exist only when the protected
   signing job runs with a publisher key. The warm pool and generated client APIs remain experimental.

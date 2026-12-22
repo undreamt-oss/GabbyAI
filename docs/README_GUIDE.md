@@ -13,10 +13,10 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Build with Gabby's Governed Agent Runtime
+# Build with GabbyAI's Governed Agent Runtime
 
 This guide shows how to configure agents, connect providers and skills, govern tool execution, add
-knowledge and verification, and use Gabby through Python or HTTP. The top-level README is the project
+knowledge and verification, and use GabbyAI through Python or HTTP. The top-level README is the project
 overview and quick-start entry point; the [feature catalog](FEATURES.md) maps every implemented
 capability to its detailed guide.
 
@@ -25,7 +25,7 @@ Python, YAML, HTTP, skill, and SDK interfaces.
 
 ## Install
 
-Install Gabby from PyPI:
+Install GabbyAI from PyPI:
 
 ```sh
 pip install gabby-ai
@@ -135,7 +135,7 @@ section that defines the agent's configured response profile. Runtime policies s
 capabilities and tool execution. For post-generation
 checking, set `verification.persona_compliance: true` and inject a `PersonaVerifier` when constructing
 `Agent`. Its `verify_persona(request, output, persona, trace)` method returns a
-`VerificationResult`; Gabby rejects the run if it raises, returns an invalid result, or reports
+`VerificationResult`; GabbyAI rejects the run if it raises, returns an invalid result, or reports
 `passed=False`. Persona-checked output is buffered until verification passes, including streamed
 responses. Implement the verifier with deterministic checks where possible and an independent
 review model or policy service where needed. Company rules that constrain actions should also be
@@ -171,7 +171,7 @@ deadline.
 Tier 2 operational failures (exceptions, timeouts, and invalid verifier results) fail closed by
 default. Set `verification.failure_mode: fail_open` to allow the candidate response through when a
 verifier cannot complete; this setting does not override a verifier's valid `passed: false` result.
-To return a fixed response instead, set `verification.fallback_response`. Gabby checks that response
+To return a fixed response instead, set `verification.fallback_response`. GabbyAI checks that response
 against active output schemas, deterministic persona constraints, and common personal-data and
 secret patterns before returning it. Fallback and failure actions are recorded in the execution
 trace without including the configured response body. The failure settings require a Tier 2 check.
@@ -182,7 +182,7 @@ capability selection, then asks the model to review the draft. The result remain
 person approves it. Model-generated tools and skills are restricted to the template's existing
 static allowlists; runtime policy checks still authorize each actual tool call.
 
-API credentials must stay outside agent configuration. Gabby rejects inline `model.api_key`,
+API credentials must stay outside agent configuration. GabbyAI rejects inline `model.api_key`,
 credential-bearing model headers, URL userinfo, and provider URL query parameters with
 credential-like names in YAML and in-memory `AgentDefinition` objects. Set
 `model.api_key_env` to the name of an environment variable (default `OPENAI_API_KEY`,
@@ -195,7 +195,7 @@ Built-in providers require HTTPS for remote endpoints and allow HTTP only for lo
 inference. This is checked both when loading an agent and when constructing a built-in provider.
 Custom `ModelProvider` implementations own their transport security.
 
-For Hugging Face Inference Providers, set `provider: huggingface`; Gabby uses
+For Hugging Face Inference Providers, set `provider: huggingface`; GabbyAI uses
 `https://router.huggingface.co/v1` and reads `HF_TOKEN` by default. The `model` value is a Hugging
 Face model ID and can include the router's provider-selection suffix, for example
 `Qwen/Qwen3-8B:fastest`. `model.base_url` and `model.api_key_env` can override the defaults. This
@@ -204,14 +204,14 @@ adapter supports the router's OpenAI-compatible chat completion contract. See th
 for model and provider availability.
 
 For the native Anthropic Messages API, set `provider: anthropic` and use an Anthropic model ID.
-Gabby reads `ANTHROPIC_API_KEY` by default; set `model.api_key_env` to use another environment
+GabbyAI reads `ANTHROPIC_API_KEY` by default; set `model.api_key_env` to use another environment
 variable. `model.max_tokens` sets the required output limit and defaults to 1024. The adapter maps
-Gabby's tool schemas and results to Anthropic's Messages format and normalizes streamed text and
+GabbyAI's tool schemas and results to Anthropic's Messages format and normalizes streamed text and
 tool-input events. See the [Anthropic Messages API](https://docs.anthropic.com/en/api/messages)
 for current model availability.
 
 For the native Google Gemini GenerateContent API, set `provider: gemini` and use a Gemini model ID.
-Gabby reads `GEMINI_API_KEY` by default and sends it in the `x-goog-api-key` header. Set
+GabbyAI reads `GEMINI_API_KEY` by default and sends it in the `x-goog-api-key` header. Set
 `model.api_key_env` to select another host-managed environment variable and
 `model.max_output_tokens` to set the generation limit (default 1,024). The adapter maps function
 declarations and responses, preserves Gemini function IDs and thought-signature parts across tool
@@ -252,7 +252,7 @@ model:
 
 `temperature` is also supported. Prefer configuring either `temperature` or `top_p` according to
 the provider's guidance instead of tuning both together. `top_p` must be a finite number from 0
-through 1, and `seed` must be a non-negative integer. Gabby forwards `top_p` and `seed` to
+through 1, and `seed` must be a non-negative integer. GabbyAI forwards `top_p` and `seed` to
 OpenAI-compatible and Gemini providers and forwards `top_p` to Anthropic when configured; Anthropic
 does not support `seed`. Provider and model support can vary, so an API may reject or ignore a
 setting. Custom providers must accept each configured sampling keyword. Request traces record the
@@ -298,7 +298,7 @@ output_schema:
 ```
 
 An optional `style` block can add task-specific `voice`, `tone`, and `formatting_rules` to a skill
-package. Gabby includes these rules only when that skill is active. They refine how the agent handles
+package. GabbyAI includes these rules only when that skill is active. They refine how the agent handles
 the skill's work; they complement the agent's role, escalation rules, forbidden behaviors, and
 runtime policies.
 
@@ -307,10 +307,10 @@ memory}` request envelope when the skill activates. `output_schema` validates th
 JSON response while that skill is active; if multiple active skills define output schemas, the
 response must satisfy all of them. These checks complement an agent-level `output_schema`.
 
-For longer procedures, put UTF-8 instructions in `skills/debugging/instructions.md`; Gabby loads that
+For longer procedures, put UTF-8 instructions in `skills/debugging/instructions.md`; GabbyAI loads that
 conventional file when inline `instructions` is absent. A skill may instead set
 `instructions_file: procedures/debugging.md`. Put text examples in `examples.md`, or select another
-file with `examples_file`; Gabby adds those examples only when the skill is active. Resolved text
+file with `examples_file`; GabbyAI adds those examples only when the skill is active. Resolved text
 files must remain inside the skill package. Runnable sample files and skill-specific tests can live
 in `examples/` and `tests/`; those directories are package resources and are not loaded into model
 context. Create a validated starter directory with `gabby skill init`; it contains a manifest,
@@ -329,7 +329,7 @@ Initialization refuses to replace an existing directory. Package and install an 
 the commands shown above.
 
 Installation writes `skills/<id>/<version>/skill.yaml` and refuses to overwrite an existing
-version. Package checksums detect file corruption. Gabby requires detached Ed25519 signatures for
+version. Package checksums detect file corruption. GabbyAI requires detached Ed25519 signatures for
 package installation and inspection by default, verified against host-managed public keys. Install
 the optional `skill-signing` extra to perform Ed25519 signing and verification. Without that extra,
 signature-required operations cannot complete. Skill contents remain untrusted
@@ -372,7 +372,7 @@ Pin an exact version in the agent with `skills: [debugging@1.0.0]`; skill depend
 exact references such as `base-analysis@2.1.0`. The legacy layout `skills/<id>/skill.yaml` remains
 supported; local registries can hold multiple versions at `skills/<id>/<version>/skill.yaml`.
 Unpinned references use the legacy package when present or the only versioned package; if multiple
-versioned packages exist, Gabby requires an exact pin. An agent cannot compose two versions of the
+versioned packages exist, GabbyAI requires an exact pin. An agent cannot compose two versions of the
 same skill ID because selectors and tool grants address skills by stable ID.
 
 Agent files use YAML. Skills are resolved from `skills/<name>/skill.yaml` beside the agent file or from paths in `skill_paths`. Skills without `triggers` are always active; skills with `triggers` activate when a keyword appears in the request. Selecting a skill also activates its declared dependencies, even if a dependency's own trigger does not match. The async `SkillSelector` is injectable through `Agent(..., skill_selector=...)`; the default `ConfiguredSkillSelector` activates skills without triggers and matches configured trigger phrases case-insensitively. For semantic selection, opt in to `ModelSkillSelector(provider, model_id)`. It asks the injected provider for a JSON list of configured skill IDs, includes the agent's global and agent instructions within its fixed selection contract, records its model, latency, and usage in the trace, and fails the run if the response is malformed or names an unavailable skill. The runtime expands dependencies and enforces the normal tool policy after selection; selector output cannot grant tools. Model-based selection adds a provider call, cost, latency, and provider data handling to the run.
@@ -405,21 +405,21 @@ At construction, `Agent` resolves the definition, skills, environment declaratio
 
 The optional `greeting_message` is host-display text for starting a conversation. It is available as
 `agent.definition.greeting_message` in Python and through `GET /v1/agents/{agent_name}/greeting`;
-`GabbyClient.agreeting()` and `.greeting()` fetch it remotely. Gabby does not add it to model
+`GabbyClient.agreeting()` and `.greeting()` fetch it remotely. GabbyAI does not add it to model
 prompts or repeat it in run results. Omit the field or set it to `null` when no greeting is needed.
 
 ## Agent types
 
-Gabby’s runtime is not tied to coding. For example, a developer can build:
+GabbyAI’s runtime is not tied to coding. For example, a developer can build:
 
 - A **knowledge-grounded support agent** that retrieves product guides and calls a registered ticket lookup or escalation tool.
-- A **research agent** that searches an application-provided source, summarizes evidence, and returns citations. Gabby supplies retrieval contracts; a web search/browser tool must be registered by the application.
+- A **research agent** that searches an application-provided source, summarizes evidence, and returns citations. GabbyAI supplies retrieval contracts; a web search/browser tool must be registered by the application.
 - A **data agent** that queries approved datasets through registered SQL or analysis tools. The opt-in [`sqlite_query_tool()`](SQLITE_DATA.md) provides bounded, read-only local SQLite queries. The sandboxed [`python_run_tool()`](PYTHON_TOOL.md) runs analysis code in the configured per-run container; other database access and authorization belong in application tools and their environment.
-- A **coding agent** that uses Gabby’s built-in container-backed shell and workspace tools.
+- A **coding agent** that uses GabbyAI’s built-in container-backed shell and workspace tools.
 
-These are agent configurations and integrations, not four prebuilt products shipped by Gabby. Coding is the most turnkey initial path because shell and filesystem are its first built-in tools. Other domains can use the same model, skill, policy, execution, and API contracts, with application-provided tools.
+These are agent configurations and integrations, not four prebuilt products shipped by GabbyAI. Coding is the most turnkey initial path because shell and filesystem are its first built-in tools. Other domains can use the same model, skill, policy, execution, and API contracts, with application-provided tools.
 
-Agents that feed other software can declare a JSON Schema for their final output. Gabby validates
+Agents that feed other software can declare a JSON Schema for their final output. GabbyAI validates
 the result and exposes the parsed value in `result.metadata["structured_output"]`; the same value is
 available in `/run` and SSE completion metadata. Streaming calls hold back response text until it
 passes validation. See the [structured output guide](STRUCTURED_OUTPUT.md).
@@ -469,7 +469,7 @@ and closes every agent in the composition. See the [extension contract reference
 
 ## Tool trust and isolation
 
-Tools run as `host_trusted` by default. Their handlers execute inside the Gabby process with its host operating-system permissions; registering a handler grants the agent a way to invoke that code. `Tool.execution` exposes this classification. Gabby requires sandboxed execution by default and rejects host-trusted tools before the model is called. Set `policies.require_sandbox: false` only when the host intentionally accepts in-process handlers. The built-in shell and filesystem tools declare `execution: sandboxed` and run in the configured per-run container. Use `sandboxed_python_tool()` for importable Python handlers that should run inside that sandbox; the selected image must include Gabby and the handler package.
+Tools run as `host_trusted` by default. Their handlers execute inside the GabbyAI process with its host operating-system permissions; registering a handler grants the agent a way to invoke that code. `Tool.execution` exposes this classification. GabbyAI requires sandboxed execution by default and rejects host-trusted tools before the model is called. Set `policies.require_sandbox: false` only when the host intentionally accepts in-process handlers. The built-in shell and filesystem tools declare `execution: sandboxed` and run in the configured per-run container. Use `sandboxed_python_tool()` for importable Python handlers that should run inside that sandbox; the selected image must include GabbyAI and the handler package.
 
 See the [threat model](THREAT_MODEL.md) for trust boundaries, current controls, residual risks,
 and the evidence required before hosted-production claims. See the [operations guide](OPERATIONS.md)
@@ -477,7 +477,7 @@ for service, storage, streaming, and sandbox deployment responsibilities.
 
 ## Model payload filters
 
-Gabby applies a default provider-boundary filter to reasoning, planning, and skill-selection calls.
+GabbyAI applies a default provider-boundary filter to reasoning, planning, and skill-selection calls.
 It redacts common email, phone, and token patterns from outbound messages, tool schemas, and
 user-facing response text, and rejects simple direct attempts in user or tool content to override higher-priority
 instructions. These are lightweight heuristics, not semantic prompt-injection detection or a
@@ -515,13 +515,13 @@ asyncio.run(main())
 ```
 
 The embedded and HTTP interfaces enforce the same 1–100,000 character input range. `context`,
-`memory`, and `metadata` must be dictionaries with string top-level keys; Gabby snapshots and
+`memory`, and `metadata` must be dictionaries with string top-level keys; GabbyAI snapshots and
 JSON-normalizes them before execution, within the agent's `max_model_request_bytes` budget. This
 keeps caller mutation from changing a run after it starts and rejects oversized data before provider
 calls.
 
 `global_instructions` is optional shared application guidance captured when the agent is
-constructed. Gabby places it above the agent's and active skills' instructions, but below runtime
+constructed. GabbyAI places it above the agent's and active skills' instructions, but below runtime
 requirements, and includes it in built-in model-based skill selection and planning. It cannot grant
 capabilities or override runtime-enforced policies; rebuild the agent to change it.
 
@@ -558,14 +558,14 @@ agent = Agent.from_file("agent.yaml", tools=tools)
 
 Each tool is limited to a 1 MiB serialized result by default. Set `max_result_bytes` on the
 `Tool` to choose a different per-tool bound. An oversized result becomes a tool error before its
-content reaches the model; Gabby does not truncate structured results. Tool error details are also
+content reaches the model; GabbyAI does not truncate structured results. Tool error details are also
 bounded; unusually long `ToolError` messages are replaced with a short generic message. The limit
 bounds the model observation after the handler returns, so trusted host handlers should also bound
-their own work. Every `Tool` must declare an `output_schema` JSON Schema. Gabby validates each
+their own work. Every `Tool` must declare an `output_schema` JSON Schema. GabbyAI validates each
 handler result before adding it to model context, and rejects tools without that contract at
 construction. Tool observations, trace events, and `tool_failed` stream events also include a
 stable `error_code` such as `invalid_arguments`, `policy_denied`, or `result_too_large`. The
-`ToolError` and `ToolErrorCode` types are public for custom tools; Gabby preserves a handler's
+`ToolError` and `ToolErrorCode` types are public for custom tools; GabbyAI preserves a handler's
 failure code while redacting its exception message from model context. See
 [ADR 0053](architecture/adr/0053-required-tool-output-schemas.md) and
 [ADR 0054](architecture/adr/0054-stable-tool-error-codes.md).
@@ -597,12 +597,12 @@ agent = Agent.from_file("agent.yaml", tools=tools, approval_handler=AppApproval(
 ```
 
 See [ADR 0025](architecture/adr/0025-host-owned-tool-approval.md). Approval decisions are
-per-call and per-run; Gabby does not retain them. The [approval guide](APPROVALS.md) shows
+per-call and per-run; GabbyAI does not retain them. The [approval guide](APPROVALS.md) shows
 how to connect host review to the reusable SQLite audit helper without storing raw arguments.
 
 ## Container sandbox tools
 
-When an agent definition includes `sandbox`, Gabby registers the built-in shell and workspace tools.
+When an agent definition includes `sandbox`, GabbyAI registers the built-in shell and workspace tools.
 They appear in model context only when listed under `tools` and permitted by `policies`:
 
 ```yaml
@@ -653,18 +653,18 @@ the agent config grants `read_write`. The default resource limits are 2 CPUs, 2 
 Native Windows containers retain their image-defined user under Hyper-V isolation. Docker's Windows
 CPU control uses a whole-number CPU count; fractional CPU values are rejected. Docker does not
 document a process-count limit for Windows containers, so set `process_limit: null` explicitly for
-native Windows images. Gabby rejects that opt-out for Linux images, which retain the 256-process
+native Windows images. GabbyAI rejects that opt-out for Linux images, which retain the 256-process
 default. The run deadline
 also bounds container lifetime. `shell_run` takes an argv array and
 does not invoke a shell implicitly. Images must provide the configured keepalive executable and any
 programs the agent needs to run. Native Windows containers require Docker with Hyper-V isolation;
-Gabby checks the Docker server version and requires 29.1.4 or newer before starting one, because
+GabbyAI checks the Docker server version and requires 29.1.4 or newer before starting one, because
 earlier Docker releases could panic when asked to start a Windows container with networking disabled.
 Podman uses Linux containers on every host.
 
 Docker and Podman can select an installed runtime such as gVisor's `runsc` using `sandbox.runtime`.
 For a microVM backend such as Firecracker, configure `engine: custom` and `adapter: custom`, then
-inject a host implementation of Gabby's `EngineAdapter` through `Agent(sandbox_adapter=...)`. Gabby
+inject a host implementation of GabbyAI's `EngineAdapter` through `Agent(sandbox_adapter=...)`. GabbyAI
 provides the adapter contract, not a Firecracker or gVisor installation; the host adapter is
 responsible for creating, bounding, and cleaning up the isolated environment. A custom adapter must
 honor workspace, resource, network, deadline, and cleanup restrictions.
@@ -684,7 +684,7 @@ network isolation applies to the container itself.
 
 ### User-defined sandboxed tools
 
-An image can provide domain-specific tools without running their handlers in the Gabby process.
+An image can provide domain-specific tools without running their handlers in the GabbyAI process.
 Declare the executable argv in Python; the runtime appends a temporary JSON input-file path as its
 last argument. The executable reads that file and writes one JSON value to stdout:
 
@@ -714,7 +714,7 @@ agent = Agent.from_file("agent.yaml", tools=tools)
 The runtime writes each request file into a private per-run host scratch directory and mounts that
 directory read-only into the container only when a custom sandboxed tool is registered. On POSIX
 hosts, the directory permits traversal without listing and each request file is read-only before
-execution, so the default unprivileged container user can read it. Gabby removes the file after
+execution, so the default unprivileged container user can read it. GabbyAI removes the file after
 each call and the directory after the container is removed. Input size defaults to 1 MiB per tool
 and is configurable; stdout and stderr share a 1 MiB sandbox output limit. Exceeding it terminates
 the engine command and run container. Results are also checked against `output_schema` when
@@ -723,7 +723,7 @@ never from model-supplied tool arguments. See
 [ADR 0003](architecture/adr/0003-container-sandbox.md).
 
 For Python handlers packaged in the selected image, `sandboxed_python_tool()` creates the fixed
-worker command and keeps the callable out of the main Gabby process:
+worker command and keeps the callable out of the main GabbyAI process:
 
 ```python
 from gabby import sandboxed_python_tool
@@ -764,7 +764,7 @@ agent = Agent.from_file("agent.yaml", environment=environment)
 ```
 
 A host tool can opt into request-scoped environment access with `context_parameter` and an explicit
-`context_resources` allowlist. Gabby checks those resource names when constructing the agent and
+`context_resources` allowlist. GabbyAI checks those resource names when constructing the agent and
 passes only those handles in a `ToolContext`; the context parameter is excluded from the model's
 tool schema. The context also carries the run ID, agent/environment description, and authenticated
 principal when one is available. It is for trusted in-process handlers and should not be retained
@@ -803,10 +803,10 @@ is required.
 
 ## Knowledge retrieval
 
-Gabby's RAG path is a runtime pipeline: the host selects an agent configuration and appropriately
-scoped retriever, the retriever finds relevant documents for the request, Gabby validates and bounds
+GabbyAI's RAG path is a runtime pipeline: the host selects an agent configuration and appropriately
+scoped retriever, the retriever finds relevant documents for the request, GabbyAI validates and bounds
 the returned context, and the model receives it as reference material. Document storage and lifetime
-remain outside an agent run. Gabby includes an in-memory BM25 retriever for fixtures and a persistent
+remain outside an agent run. GabbyAI includes an in-memory BM25 retriever for fixtures and a persistent
 SQLite FTS5 store for local or single-service use.
 
 An agent configuration can describe a user-requested character and enable knowledge retrieval:
@@ -834,11 +834,11 @@ and retrieval scope. Supplying validated preferences through `RunRequest.context
 documents: for private or tenant-specific documents, the host must inject a retriever already scoped
 to the authenticated caller. The retriever contract receives the request text and result limit, not
 an authenticated user identity. Never use an untrusted request field as the identity or tenant
-boundary. The host owns storage and persistence of user preferences because Gabby is stateless
+boundary. The host owns storage and persistence of user preferences because GabbyAI is stateless
 between runs.
 
 Retrieval gives the model relevant reference material to use alongside the configured agent
-instructions. Gabby marks retrieved documents as untrusted reference data; they cannot grant a
+instructions. GabbyAI marks retrieved documents as untrusted reference data; they cannot grant a
 capability or override runtime policies. Instructions and reference material shape the response,
 while runtime policies govern tool access and execution. If response requirements need a machine-
 checkable contract, configure structured output or an appropriate verifier.
@@ -863,8 +863,8 @@ agent = Agent.from_file("agent.yaml", retriever=retriever)
 Each run requests five documents by default and validates that a custom retriever returns no more
 than requested. `knowledge.top_k` can be set from 1 through 100. The rendered retrieval context has
 a 1 MiB UTF-8 byte limit by default; tune `knowledge.max_context_bytes` for an agent that needs a
-different bound. Gabby rejects oversized or malformed retriever results before constructing the
-prompt instead of silently truncating them. This caps Gabby's prompt assembly, but cannot bound
+different bound. GabbyAI rejects oversized or malformed retriever results before constructing the
+prompt instead of silently truncating them. This caps GabbyAI's prompt assembly, but cannot bound
 memory already allocated inside a custom retriever before it returns.
 
 The SQLite store uses FTS5 BM25 ranking, exact metadata filters, stable document IDs, and
@@ -872,7 +872,7 @@ source-scoped replacement. Markdown and plain-text files can be ingested with de
 paragraph chunks (2,000 characters per base chunk and a 160-character overlap by default). Each
 file is a source and is atomically replaced when reingested. Each database operation runs off the
 event loop and uses its own short-lived connection. File discovery, path checks, and reads also run
-in Gabby's bounded synchronous-callback workers, keeping directory walks and disk I/O off the async
+in GabbyAI's bounded synchronous-callback workers, keeping directory walks and disk I/O off the async
 event loop:
 
 ```python
@@ -893,7 +893,7 @@ when processing untrusted files. `TextFileIngestor` remains an alias of `FileIng
 
 For broader document formats and connected sources, the optional
 [`AutoRAGRetriever` integration](INTEGRATIONS.md#autorag-knowledge-retrieval) uses AutoRAG's
-read-only MCP search while keeping answer generation on the Gabby agent's configured model.
+read-only MCP search while keeping answer generation on the GabbyAI agent's configured model.
 Tenant-specific sources require a separately configured AutoRAG endpoint and index per tenant; the
 host selects the corresponding retriever after authentication.
 
@@ -930,19 +930,19 @@ retriever = RerankingRetriever(
 ```
 
 The wrapper fetches at most 100 candidates (20 by default), passes them to the reranker, and accepts
-only a unique, ordered subset of those candidates. Gabby returns copies of the original documents,
+only a unique, ordered subset of those candidates. GabbyAI returns copies of the original documents,
 so a reranker can change order but cannot rewrite retrieved evidence. `CohereReranker`,
 `JinaReranker`, `NvidiaReranker`, and `VoyageReranker` are optional hosted implementations. They send candidate text
 to their respective rerank APIs, read `COHERE_API_KEY`, `JINA_API_KEY`, `NVIDIA_API_KEY`, or `VOYAGE_API_KEY` from the
 host environment by default, preserve local source metadata by mapping validated indexes, and
 enforce HTTPS for remote endpoints plus 4 MiB request/response caps. Voyage defaults to provider-side
-truncation disabled. Candidate text leaves Gabby when any hosted adapter is used. See [the extension
+truncation disabled. Candidate text leaves GabbyAI when any hosted adapter is used. See [the extension
 guide](EXTENSIONS.md), [Cohere's rerank API reference](https://docs.cohere.com/v2/reference/rerank),
 [Jina's reranker API](https://jina.ai/en-US/reranker/), and
 [Voyage's reranker API reference](https://docs.voyageai.com/reference/reranker-api), and
-[NVIDIA's reranking API reference](https://docs.api.nvidia.com/nim/reference/nvidia-nim-rerankqa-mistral-4b-v3-infer). Opt-in live acceptance checks are available for Cohere, Jina, Voyage, and NVIDIA; they verify provider request and identity mapping, not ranking quality. Gabby does not select an embedding model.
+[NVIDIA's reranking API reference](https://docs.api.nvidia.com/nim/reference/nvidia-nim-rerankqa-mistral-4b-v3-infer). Opt-in live acceptance checks are available for Cohere, Jina, Voyage, and NVIDIA; they verify provider request and identity mapping, not ranking quality. GabbyAI does not select an embedding model.
 
-Gabby includes `SQLiteVectorStore`, a persistent exact-cosine backend for small and moderate local
+GabbyAI includes `SQLiteVectorStore`, a persistent exact-cosine backend for small and moderate local
 collections. It has no embedding-model dependency; the host still supplies an `EmbeddingProvider`.
 Search scans the index linearly, so use a specialized `VectorStore` for larger corpora or approximate
 nearest-neighbor search. Each vector database has a fixed dimension. Create a fresh index when
@@ -951,7 +951,7 @@ provider itself. `OpenAICompatibleEmbeddingProvider` calls a standard `/embeddin
 batched text, indexed response validation, HTTPS enforcement for remote endpoints, and 4 MiB request
 and response caps per provider call. Credentials come from an environment variable or host injection.
 For local Ollama, point `base_url` at `http://localhost:11434/v1` and choose an installed embedding
-model; set `api_key_env` to an unset Gabby-specific variable to avoid sending ambient credentials.
+model; set `api_key_env` to an unset GabbyAI-specific variable to avoid sending ambient credentials.
 `GeminiEmbeddingProvider` calls Google's native `batchEmbedContents` endpoint with the same bounds.
 It defaults to `gemini-embedding-2`; `gemini-embedding-001` can set a task type such as
 `RETRIEVAL_DOCUMENT` or `RETRIEVAL_QUERY`. Set separate `query_task_type` and
@@ -1020,7 +1020,7 @@ await embeddings.aclose()
 ```
 
 The selected model and inference provider receive indexed text. Select pooling and prompt options
-according to the model documentation. Gabby does not bundle weights or choose an embedding model.
+according to the model documentation. GabbyAI does not bundle weights or choose an embedding model.
 
 Use the same embedding model and pooling settings for indexing and queries. Rebuild the vector index
 when changing models or pooling because equal vector dimensions do not imply compatible embedding
@@ -1093,7 +1093,7 @@ and resources in the host before granting them to an agent.
 
 The `/v1` run and stream endpoints accept an optional typed `host_context` envelope. The host chooses
 which authenticated caller's preferences, summary, and retrieved snippets to attach on each request.
-Gabby validates and size-bounds this input, passes it to the model as untrusted reference data, and
+GabbyAI validates and size-bounds this input, passes it to the model as untrusted reference data, and
 discards it when the run ends.
 
 ```json
@@ -1126,7 +1126,7 @@ mapping to `Agent.arun()` / `Agent.astream()` or `GabbyClient.arun()` / `GabbyCl
 
 The host must authenticate the caller and select the matching data before submitting the request;
 `host_context` does not establish identity or tenant authorization. Treat preferences, summaries, and
-snippets as untrusted content. Snippets cannot grant tools or override runtime policies. Gabby does
+snippets as untrusted content. Snippets cannot grant tools or override runtime policies. GabbyAI does
 not persist this envelope or isolate tenants on the host's behalf.
 
 ### Optional session storage
@@ -1585,7 +1585,7 @@ missing. `knowledge search` also fails with that hint when the database does not
 silently creating an empty index. `validate`, `inspect`, and `skills` use an empty in-memory retriever
 unless a database path is provided, so configuration inspection does not require an indexed corpus.
 
-The FastAPI service accepts `POST /v1/agents/{agent_name}/run` with JSON such as `{"input":"...","context":{}}`; its OpenAPI schema defines the result, trace events, and execution-error response. It returns output, metadata, and a trace ID. Trace bodies are omitted by default; set `include_trace` to `true` to return them. The `/v1` prefix is the public API major version. `/health` remains unversioned for deployment probes. Request bodies are limited to 1,000,000 bytes and 30 seconds of total receive time by default; configure these with `create_app(max_request_bytes=..., request_body_timeout_seconds=...)` or `gabby serve --max-request-bytes --request-body-timeout`. An incomplete body that exceeds its deadline receives HTTP 408; Gabby closes the HTTP/1 connection or ends the HTTP/2 stream. The per-process execution cap defaults to eight and is configured through `create_app(max_concurrent_runs=...)` or `gabby serve --max-concurrent-runs`. Ordinary runs and non-resumable streams reserve a slot before body buffering and authentication and hold it through the response. Keyed stream requests use a separate bounded request-admission cap while buffering and authenticating; they reserve an execution slot only when starting a new run, so reattachment works when execution capacity is full. `/health` probes bypass both caps. Requests above a cap receive HTTP 429. The default CLI bind is loopback and unauthenticated. Non-loopback binds require a bearer token from `GABBY_API_TOKEN` or the variable selected with `--bearer-token-env`:
+The FastAPI service accepts `POST /v1/agents/{agent_name}/run` with JSON such as `{"input":"...","context":{}}`; its OpenAPI schema defines the result, trace events, and execution-error response. It returns output, metadata, and a trace ID. Trace bodies are omitted by default; set `include_trace` to `true` to return them. The `/v1` prefix is the public API major version. `/health` remains unversioned for deployment probes. Request bodies are limited to 1,000,000 bytes and 30 seconds of total receive time by default; configure these with `create_app(max_request_bytes=..., request_body_timeout_seconds=...)` or `gabby serve --max-request-bytes --request-body-timeout`. An incomplete body that exceeds its deadline receives HTTP 408; GabbyAI closes the HTTP/1 connection or ends the HTTP/2 stream. The per-process execution cap defaults to eight and is configured through `create_app(max_concurrent_runs=...)` or `gabby serve --max-concurrent-runs`. Ordinary runs and non-resumable streams reserve a slot before body buffering and authentication and hold it through the response. Keyed stream requests use a separate bounded request-admission cap while buffering and authenticating; they reserve an execution slot only when starting a new run, so reattachment works when execution capacity is full. `/health` probes bypass both caps. Requests above a cap receive HTTP 429. The default CLI bind is loopback and unauthenticated. Non-loopback binds require a bearer token from `GABBY_API_TOKEN` or the variable selected with `--bearer-token-env`:
 
 OpenAPI and interactive docs are disabled by default; enable them with
 `create_app(expose_docs=True)` or `gabby serve --expose-docs` on a trusted deployment surface.
@@ -1614,7 +1614,7 @@ For incremental output and execution progress, clients can `POST /v1/agents/{age
 | `tool_completed` | `name`, `call_id`, `duration_ms` |
 | `tool_failed` | `name`, `call_id`, `error_type`, `error_code` |
 | `completed` | `result` containing output, metadata, and `trace_id`; `trace` is optional |
-| `error` | Sanitized `error` and stable Gabby `error_type`; unexpected provider or extension failures use `AgentExecutionError` |
+| `error` | Sanitized `error` and stable GabbyAI `error_type`; unexpected provider or extension failures use `AgentExecutionError` |
 
 Without an idempotency key, disconnecting the client cancels the in-flight run. Clients that need to
 resume across a network interruption can send an `Idempotency-Key` (1–128 visible ASCII characters)
@@ -1702,7 +1702,7 @@ performs bounded, no-redirect metadata discovery once during async application s
 an exact issuer match and an HTTPS JWKS URL. Alternatively, pass `jwks_url` directly to the
 constructor. Both paths use bounded JWKS caching and do not follow redirects. The authenticator maps
 a standard space-delimited `scope` claim or list-valued `scp` claim onto the authenticated
-`Principal`. Set `scope_mapping` to translate identity-provider scopes to Gabby
+`Principal`. Set `scope_mapping` to translate identity-provider scopes to GabbyAI
 capabilities; when set, unmapped issuer scopes are dropped. A source scope may map to one capability
 or a tuple of capabilities. Without a mapping, scopes pass through unchanged. `create_app` can
 require separate capabilities for run and stream routes; bearer tokens can be assigned capabilities
@@ -1718,7 +1718,7 @@ token with repeatable `--bearer-scope` flags and require route capabilities with
 `--stream-scope`. Because the CLI configures one shared token, it cannot assign different
 capabilities to different callers; use embedded `create_app` with JWT or a custom authenticator for
 per-principal scope sets. For local development, explicitly pass `allow_unauthenticated=True`;
-`/health` remains public. Custom authenticators return a `Principal` with Gabby capability scopes,
+`/health` remains public. Custom authenticators return a `Principal` with GabbyAI capability scopes,
 an optional trusted tenant ID, or `None`. The concurrency cap is per process; it is not a distributed
 limit or request-rate limiter.
 
@@ -1753,7 +1753,7 @@ runtime independently enforces that scope's tool and permission grants.
 
 Configure `max_total_tokens` to stop a run after aggregated provider-reported usage crosses the
 limit. For estimated USD limits, set `max_cost_usd` together with the model's
-`input_cost_per_1m_tokens` and `output_cost_per_1m_tokens` rates. Gabby checks selection, planning,
+`input_cost_per_1m_tokens` and `output_cost_per_1m_tokens` rates. GabbyAI checks selection, planning,
 and response usage after each completed provider call and stops before a subsequent run step. The
 provider call that first crosses a threshold has already completed and may exceed the limit by that
 call's usage; these are circuit breakers, not provider-side billing guarantees. Cost is an estimate
@@ -1771,9 +1771,9 @@ policies:
 ## Scoped sandbox credentials
 
 For a sandboxed Python or custom executable tool, inject an async `ScopedCredentialProvider` into
-`Agent`. Gabby resolves credentials separately for each tool call, bounds the returned environment
+`Agent`. GabbyAI resolves credentials separately for each tool call, bounds the returned environment
 mapping, and passes it only to that sandbox process. The host provider should mint credentials for
 the specific principal and tool, give them a short expiry and minimum permissions, and revoke or
-expire them promptly. Gabby never adds values to model context or traces. Host-trusted Python
+expire them promptly. GabbyAI never adds values to model context or traces. Host-trusted Python
 handlers should use their own resource boundary rather than this sandbox-only mechanism.
 

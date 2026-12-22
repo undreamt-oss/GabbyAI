@@ -22,7 +22,7 @@ Copyright 2026-present Gabby Contributors.
 
 The existing ingestor accepted only Markdown and plain text. Research and knowledge workflows also
 need searchable text from PDFs, and PDF chunks need page citations. Requiring a parser dependency
-for every Gabby installation would unnecessarily enlarge the core runtime.
+for every GabbyAI installation would unnecessarily enlarge the core runtime.
 
 ## Decision
 
@@ -43,7 +43,7 @@ for every Gabby installation would unnecessarily enlarge the core runtime.
 Text-only users retain the lightweight default dependency set. PDF users install the optional
 extra. The interface supports additional parsers without changing source replacement or chunking.
 OCR remains separately optional and is loaded only when the host configures an OCR backend.
-The pypdf parser runs trusted Python in the Gabby process. It limits decoded output for supported
+The pypdf parser runs trusted Python in the GabbyAI process. It limits decoded output for supported
 content stream filters to 4 MiB per stream and 32 MiB of aggregate page content per PDF by default, in addition to
 input-byte, page-count, and extracted-character limits. These controls bound common content-stream
 decompression attacks, but do not guarantee a total memory or CPU ceiling for every PDF structure

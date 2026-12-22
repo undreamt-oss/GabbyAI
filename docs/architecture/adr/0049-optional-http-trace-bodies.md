@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby returns an execution trace in every `/run` response and SSE completion, even for clients that
+GabbyAI returns an execution trace in every `/run` response and SSE completion, even for clients that
 only need the agent output. Traces can include structured plans and verifier-supplied details. A
 caller may need the stable trace ID for support or correlation without receiving the full trace body.
 

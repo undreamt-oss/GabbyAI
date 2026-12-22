@@ -22,7 +22,7 @@ an agent production-ready.
 
 ## Prepare a source pack
 
-From a repository checkout, install Gabby and copy the chosen pack into a disposable directory:
+From a repository checkout, install GabbyAI and copy the chosen pack into a disposable directory:
 
 ```sh
 uv sync --frozen --extra skill-signing
@@ -31,7 +31,7 @@ cp -R bundles/starter-packs/customer-support-triage ./customer-support-demo
 
 The same procedure applies to `read-only-sql-analyst`, `sandboxed-git-assistant`, and
 `sandboxed-coding-agent`. Edit the copied `agent.yaml` and choose a model configuration supported by
-the service. Gabby offers the same bundle with GPT, Claude, or Gemini by changing the `model` block:
+the service. GabbyAI offers the same bundle with GPT, Claude, or Gemini by changing the `model` block:
 
 ```yaml
 # GPT
@@ -117,7 +117,7 @@ gabby run ./customer-support-triage.agent.yaml "Summarize this support request" 
 | --- | --- |
 | Customer support triage | Approved model, credentials, support policy and category context. No tools or external service are configured. Authenticate callers if served. |
 | Read-only SQL analyst | Approved, tenant-scoped SQLite file and host-registered `sqlite_query_tool(name="sql_read_only_query")`. The agent grants only `database:read`, caps tool calls, and explicitly sets `require_sandbox: false` for this trusted host handler. The host must authorize database access per tenant and authenticate served callers. The generic `gabby run` CLI cannot inject this tool. |
-| Sandboxed Git assistant | Docker daemon and a reviewed Git image pinned by a real SHA-256 digest. Replace the all-zero digest placeholder; `require_image_digest: true` rejects mutable tags. Place a disposable, credential-free checkout directly in `workspace/`, with no engine sockets or secrets. The mount is read-only and Gabby registers `shell_run`. Authenticate served callers and run live sandbox acceptance on the deployment host. |
+| Sandboxed Git assistant | Docker daemon and a reviewed Git image pinned by a real SHA-256 digest. Replace the all-zero digest placeholder; `require_image_digest: true` rejects mutable tags. Place a disposable, credential-free checkout directly in `workspace/`, with no engine sockets or secrets. The mount is read-only and GabbyAI registers `shell_run`. Authenticate served callers and run live sandbox acceptance on the deployment host. |
 
 For the Git pack, create `workspace/` beside the agent YAML and populate its root with the
 disposable checkout. After replacing the image and model placeholders, validate and run it on a

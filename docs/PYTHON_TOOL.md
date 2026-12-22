@@ -16,7 +16,7 @@ Copyright 2026-present Gabby Contributors.
 # Sandboxed Python tool
 
 `python_run_tool()` gives data-oriented agents a Python execution capability inside their configured
-per-run Docker or Podman sandbox. It does not execute model-supplied code in the Gabby host process.
+per-run Docker or Podman sandbox. It does not execute model-supplied code in the GabbyAI host process.
 Register it explicitly and require sandboxed tool execution:
 
 ```python
@@ -52,7 +52,7 @@ For a complete offline run with a deterministic mock model and a real Docker con
 [`examples/python_sandboxed_agent.py`](SOURCE_EXAMPLES.md#sandboxed-python-agent). It pulls the example
 image when needed and removes the per-run container after completion.
 
-Gabby writes each bounded UTF-8 source file to the private read-only tool-input mount, runs the
+GabbyAI writes each bounded UTF-8 source file to the private read-only tool-input mount, runs the
 configured interpreter with Python isolated mode, and removes the file after the call. The tool
 returns `exit_code`, `stdout`, and `stderr`. Defaults cap source at 256 KiB, serialized tool output
 at 1 MiB, and execution at 30 seconds; the agent run deadline and container resource limits also

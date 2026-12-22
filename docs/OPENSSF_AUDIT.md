@@ -83,9 +83,9 @@ Statuses mean:
 | 47 | Standard cryptography | PASS | Skill signatures and audit evidence use Ed25519; content integrity uses SHA-256. |
 | 48 | FLOSS cryptography | PASS | Cryptographic operations use the open-source `cryptography` package rather than a project-written cipher/signature implementation. |
 | 49 | Sufficient key lengths | PASS | Ed25519 raw private and public keys are validated at 32 bytes. |
-| 50 | Correct crypto implementation | PASS | Gabby delegates Ed25519 operations to `cryptography`; SHA-256 uses Python's standard `hashlib`. |
-| 51 | Perfect Forward Secrecy | PARTIAL | Remote model/client transports require HTTPS and the Nginx reference allows TLS 1.2/1.3, but Gabby cannot enforce the deployment's cipher suite or prove PFS for every host/provider. |
-| 52 | Secure password storage | N/A | Gabby does not store user passwords; authentication and identity storage belong to the host application. |
+| 50 | Correct crypto implementation | PASS | GabbyAI delegates Ed25519 operations to `cryptography`; SHA-256 uses Python's standard `hashlib`. |
+| 51 | Perfect Forward Secrecy | PARTIAL | Remote model/client transports require HTTPS and the Nginx reference allows TLS 1.2/1.3, but GabbyAI cannot enforce the deployment's cipher suite or prove PFS for every host/provider. |
+| 52 | Secure password storage | N/A | GabbyAI does not store user passwords; authentication and identity storage belong to the host application. |
 | 53 | Secure randomness | PASS | Runtime identifiers use Python `uuid4`, which obtains randomness from the operating system; signing keys are supplied by the host and handled by the vetted crypto library. |
 | 54 | Verified deliverables | PARTIAL | Skill packages support detached Ed25519 verification and release workflows configure provenance attestations. No release artifact or published attestation was verified in this audit. |
 | 55 | MITM protection | PASS | Repository distribution and built-in remote model endpoints use HTTPS/TLS; deployment TLS remains host-owned. |

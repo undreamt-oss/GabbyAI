@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Compatibility and deprecation policy
 
-This document records the compatibility contract Gabby proposes for v1.0. It takes effect
+This document records the compatibility contract GabbyAI proposes for v1.0. It takes effect
 only when maintainers publish v1.0 and identify it in that release's notes. The current
 [v0.1.x compatibility contract](API_STABILITY.md) classifies beta-supported, experimental,
 and internal interfaces separately; it does not pre-approve this proposed v1.0 set.
@@ -100,7 +100,7 @@ beyond the documented schema, and features explicitly marked experimental are ou
   support for a new Python version is a compatible addition, while dropping a previously supported
   version requires a major release.
 
-The rules apply to maintained 1.x releases. Gabby will maintain the latest 1.x minor release for
+The rules apply to maintained 1.x releases. GabbyAI will maintain the latest 1.x minor release for
 bug fixes and security fixes. The immediately preceding minor release receives security and severe
 data-integrity fixes for six months after its successor is released. Only the latest patch release
 of each supported minor receives updates. Older minor releases are end-of-life and receive no

@@ -27,7 +27,7 @@ intermediaries.
 ## Decision
 
 Built-in OpenAI-compatible, Ollama, and Hugging Face providers require HTTPS for non-loopback
-`base_url` values. Plain HTTP is accepted only for loopback endpoints such as local Ollama. Gabby
+`base_url` values. Plain HTTP is accepted only for loopback endpoints such as local Ollama. GabbyAI
 validates agent configuration and also validates direct construction of the built-in adapters.
 Applications that need another transport can inject their own `ModelProvider` implementation.
 

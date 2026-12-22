@@ -21,7 +21,7 @@ Superseded by ADR 0125.
 
 ## Context
 
-Developers often keep framework documentation and runbooks in AsciiDoc or reStructuredText. Gabby's
+Developers often keep framework documentation and runbooks in AsciiDoc or reStructuredText. GabbyAI's
 default `FileIngestor` accepted Markdown and plain text, but rejected these common UTF-8 source
 formats despite using a replaceable parser contract.
 

@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # AI usage guide
 
-Contributors may use AI tools when working on Gabby. They remain responsible for the accuracy,
+Contributors may use AI tools when working on GabbyAI. They remain responsible for the accuracy,
 quality, safety, and licensing of everything they submit, including code, tests, documentation, and
 review comments. Submissions must be useful, original work that the contributor has reviewed and can
 explain.
@@ -49,8 +49,8 @@ explain.
 Before submitting AI-assisted work:
 
 1. Read the complete diff and remove changes you cannot explain or justify.
-2. Check that the change respects Gabby's ownership boundaries: the host owns durable conversation
-   state and caller identity; Gabby enforces runtime contracts and tool permissions.
+2. Check that the change respects GabbyAI's ownership boundaries: the host owns durable conversation
+   state and caller identity; GabbyAI enforces runtime contracts and tool permissions.
 3. Add or update focused regression tests for behavior changes, including relevant failure paths.
 4. Run the applicable checks from the [contribution guide](CONTRIBUTING.md) and report what was
    run, what failed, and what could not be verified.

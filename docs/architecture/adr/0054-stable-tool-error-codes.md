@@ -32,7 +32,7 @@ failure category while custom tool implementations retain a way to signal useful
 
 ## Decision
 
-Gabby exposes `ToolErrorCode`, a string enum, and a `ToolError` that carries one of those codes.
+GabbyAI exposes `ToolErrorCode`, a string enum, and a `ToolError` that carries one of those codes.
 The runtime reports the code in the model's tool observation, the `tool_error` trace event, and
 the `tool_failed` SSE event. Built-in runtime failures map to stable categories. A `ToolError`
 raised by a host handler keeps its code, while its message is redacted before it reaches model
@@ -49,7 +49,7 @@ Synchronous tool callback pool saturation is reported as `capacity_exhausted` ra
   messages that may contain secrets.
 - Consumers should treat enum string values as the public contract and handle unrecognized future
   values safely.
-- Gabby does not promise that every provider-specific failure has a finer category than
+- GabbyAI does not promise that every provider-specific failure has a finer category than
   `execution_failed`.
 
 ## Alternatives considered

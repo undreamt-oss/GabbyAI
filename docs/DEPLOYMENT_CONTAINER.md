@@ -75,7 +75,7 @@ This Compose setup runs the single-agent CLI. Serving several tenant routes or m
 an embedded ASGI host built with [`create_multi_tenant_app()`](MULTI_TENANT_ROUTING.md); it is not a
 `gabby serve` setting. The host must still scope tools, retrieval, credentials, and storage by tenant.
 
-This image is intentionally for the hosted research example. Coding agents that use Gabby's
+This image is intentionally for the hosted research example. Coding agents that use GabbyAI's
 container-backed shell and filesystem tools need a separately designed engine-control boundary.
 Do not add a host Docker or Podman socket mount to this Compose file: access to that socket grants
 the service broad control over the host container engine. Validate the chosen engine service,

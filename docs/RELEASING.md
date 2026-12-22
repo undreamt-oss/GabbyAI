@@ -13,9 +13,9 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Releasing Gabby
+# Releasing GabbyAI
 
-Gabby publishes the `gabby-ai` distribution to PyPI through GitHub Actions Trusted
+GabbyAI publishes the `gabby-ai` distribution to PyPI through GitHub Actions Trusted
 Publishing. Release builds run the platform and quality checks before building the wheel and source
 distribution. The isolated build job creates a signed SLSA provenance attestation for both files and
 generates a CycloneDX SBOM from the locked runtime dependency graph. GitHub's OIDC-backed Sigstore
@@ -138,7 +138,7 @@ described below. Do not tag `v0.1.0` for a beta.
    generated notes and assets against the finalized changelog.
 
 The SBOM describes the resolved core, `server`, and `auth` extra dependency graph selected by the
-lockfile and includes Gabby's package as the root component. It does not describe optional
+lockfile and includes GabbyAI's package as the root component. It does not describe optional
 development tools or prove that dependencies are safe. `uv export` emits CycloneDX 1.5 through its
 SBOM export feature; CI checks that this export remains part of the release workflow.
 

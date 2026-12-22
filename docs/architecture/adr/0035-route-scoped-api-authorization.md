@@ -20,10 +20,10 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby's HTTP service already authenticates bearer tokens and optional issuer-bound JWTs, but the
+GabbyAI's HTTP service already authenticates bearer tokens and optional issuer-bound JWTs, but the
 built-in boundary establishes identity only. A deployment that serves one agent per service still
 needs a way to give different callers access to execution and streaming without implementing a
-custom authenticator. Identity-provider claims vary, so Gabby should enforce host-selected scopes
+custom authenticator. Identity-provider claims vary, so GabbyAI should enforce host-selected scopes
 without trying to interpret roles or infer product permissions.
 
 ## Decision
@@ -55,7 +55,7 @@ its single bearer-token boundary.
 
 - **Keep all caller authorization host supplied:** rejected for route-level scope checks because the
   HTTP boundary already owns authentication and can enforce a small, explicit scope contract.
-- **Interpret provider-specific roles or groups in Gabby:** rejected because claim names and
+- **Interpret provider-specific roles or groups in GabbyAI:** rejected because claim names and
   semantics vary by identity provider and deployment.
 - **Use one shared scope for run and stream:** rejected because streaming can expose progress and
   tool activity to a different caller set than ordinary execution.

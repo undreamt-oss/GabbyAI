@@ -13,11 +13,11 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby maintainer handoff
+# GabbyAI maintainer handoff
 
 ## Current state
 
-Gabby is a pre-1.0, async-first Python framework in the `undreamt-oss` organization. Gabby's agent
+GabbyAI is a pre-1.0, async-first Python framework in the `undreamt-oss` organization. GabbyAI's agent
 runtime, provider, and sandbox gates are project-specific. The development environment is
 Python 3.11–3.14, managed with `uv` and the committed `uv.lock`. Readiness evidence and known gaps live in the
 [project scorecard](PROJECT_SCORECARD.md); this file tracks maintainer-owned setup outside the

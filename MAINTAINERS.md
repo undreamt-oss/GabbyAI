@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Maintainers
 
-Gabby is an open-source project in the [`undreamt-oss`](https://github.com/undreamt-oss)
+GabbyAI is an open-source project in the [`undreamt-oss`](https://github.com/undreamt-oss)
 organization, owned by [Undreamt](https://github.com/undreamt-hq). This page identifies the people
 responsible for the project's direction and ongoing care. GitHub permissions are managed separately
 in the repository and organization settings.
@@ -45,9 +45,9 @@ repository's branch protection settings.
 
 ## Becoming a maintainer
 
-Gabby welcomes contributors who want to take on a sustained role in the project. Maintainer
+GabbyAI welcomes contributors who want to take on a sustained role in the project. Maintainer
 appointments are based on a contributor's ongoing contributions, review and collaboration history,
-understanding of Gabby's architecture and responsibilities, and interest in helping care for the
+understanding of GabbyAI's architecture and responsibilities, and interest in helping care for the
 project. The current maintainer discusses the scope and expectations with the contributor before
 proposing the appointment.
 
