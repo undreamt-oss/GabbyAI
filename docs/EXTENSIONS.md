@@ -519,5 +519,20 @@ provider-neutral: select any supported provider through configuration and keep p
 in the host environment. Examples that show coding agents should give GPT, Claude, and Gemini equal
 consideration without adding provider SDK dependencies to the extension.
 
+Before sharing a source agent, run the local definition checks from the repository root:
+
+```sh
+uv run --no-sync gabby validate ./agent.yaml
+uv run --no-sync gabby inspect ./agent.yaml
+uv run --no-sync gabby skills ./agent.yaml
+```
+
+For a packaged skill, inspect the source before packing, then verify the resulting package against
+the intended trust policy before installing it. For a starter bundle, follow its `AUDIT.md` and the
+pack-specific prerequisites in the [starter bundle guide](STARTER_BUNDLES.md); validation does not
+install host tools or make a deployment production-ready. For MCP tools, use a disposable test
+definition first and verify the exact prefixed tool name is present in both the agent declaration
+and runtime policy.
+
 See [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md) for the accepted stability
 policy and [CONTRIBUTING.md](CONTRIBUTING.md) for repository practices.
