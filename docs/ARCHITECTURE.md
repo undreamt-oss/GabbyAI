@@ -370,16 +370,6 @@ lifecycle remain host/deployment work.
 See the roadmap for the remaining release
 gates and evidence status.
 
-## Delivery focus
-
-Continue with the roadmap's highest-risk evidence gaps: live sandbox acceptance on each claimed
-platform, live provider compatibility, recovery behavior against a non-SQLite vector backend, and
-deployment-level streaming and admission controls. Before v1.0, publish compatibility guarantees for
-named extension contracts and run the full CI matrix. The weighted scorecard records the current
-implementation coverage separately from those remaining release gates.
-
-Each stage should land as small reviewable changes with acceptance criteria and tests. No hosted-production readiness claim should precede tenant isolation, authentication, resource limits, secrets handling, and operational documentation.
-
 ## Architecture extensions
 
 The current runtime provides a useful base for improving behavioural consistency and interaction
