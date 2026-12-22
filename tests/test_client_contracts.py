@@ -179,7 +179,7 @@ async def test_run_rejects_malformed_public_response_schema(body: bytes) -> None
 @pytest.mark.parametrize(
     ("body", "expected_type", "expected_message"),
     [
-        (b"not-json", "HTTPError", "Gabby request failed"),
+        (b"not-json", "HTTPError", "GabbyAI request failed"),
         (b'{"detail":"denied"}', "HTTPError", "denied"),
         (
             b'{"detail":{"error_type":"BusyError","error":"try later"}}',
@@ -189,9 +189,9 @@ async def test_run_rejects_malformed_public_response_schema(body: bytes) -> None
         (
             b'{"detail":{"error_type":1,"error":false}}',
             "HTTPError",
-            "Gabby request failed",
+            "GabbyAI request failed",
         ),
-        (b'{"detail":"\xff"}', "HTTPError", "Gabby request failed"),
+        (b'{"detail":"\xff"}', "HTTPError", "GabbyAI request failed"),
     ],
 )
 @pytest.mark.asyncio
@@ -297,7 +297,7 @@ async def test_successful_json_endpoints_reject_non_json_content_types(
             b"<html>unexpected response</html>", headers={"content-type": "text/html"}
         ),
     ) as client:
-        message = f"Gabby {endpoint} endpoint did not return application/json"
+        message = f"GabbyAI {endpoint} endpoint did not return application/json"
         with pytest.raises(ValueError, match=message):
             method = getattr(client, method_name)
             if method_name == "arun":

@@ -29,7 +29,7 @@ def langgraph_node(
     output_key: str = "gabby_output",
     context_key: str | None = None,
 ) -> Any:
-    """Create an async LangGraph node that adds Gabby's result to graph state."""
+    """Create an async LangGraph node that adds GabbyAI's result to graph state."""
 
     async def node(state: Mapping[str, Any]) -> dict[str, Any]:
         task = state.get(input_key)
@@ -48,9 +48,9 @@ def crewai_tool(
     client: GabbyClient,
     *,
     name: str = "gabby_governed_task",
-    description: str = "Run a task through Gabby's governed agent runtime",
+    description: str = "Run a task through GabbyAI's governed agent runtime",
 ) -> Any:
-    """Build an optional CrewAI ``BaseTool`` around the Gabby HTTP client."""
+    """Build an optional CrewAI ``BaseTool`` around the GabbyAI HTTP client."""
     try:
         from crewai.tools import BaseTool
         from pydantic import BaseModel, Field
@@ -58,7 +58,7 @@ def crewai_tool(
         raise RuntimeError("CrewAI adapter requires the optional 'crewai' package") from exc
 
     class TaskInput(BaseModel):
-        task: str = Field(description="Task to execute through Gabby")
+        task: str = Field(description="Task to execute through GabbyAI")
 
     sync_client = client.clone()
     async_client = client.clone()
@@ -94,7 +94,7 @@ def n8n_request(
     *,
     stream: bool = False,
 ) -> Any:
-    """Invoke Gabby from an n8n Python Code node or workflow integration.
+    """Invoke GabbyAI from an n8n Python Code node or workflow integration.
 
     For JavaScript n8n workflows, use an HTTP Request node targeting the same ``/run`` or
     ``/stream`` endpoint. The helper is intended for Python-based n8n task runners.

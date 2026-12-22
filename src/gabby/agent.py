@@ -172,7 +172,8 @@ class Agent:
 
     Each call to :meth:`arun`, :meth:`astream`, or :meth:`run` is an independent execution. Pass
     conversation history or application memory explicitly through ``context`` or ``memory`` when
-    needed. Gabby discards request-local observations after the call and does not save those values.
+    needed. GabbyAI discards request-local observations after the call and does not save those
+    values.
 
     A model provider created from the definition is owned and closed by the agent. Providers,
     tools, retrievers, verifiers, tracers, approval handlers, and sandbox adapters supplied by the
@@ -641,7 +642,7 @@ class Agent:
         """Load an agent YAML file and connect its allowlisted MCP tools.
 
         The optional MCP dependency is loaded only when the definition declares MCP servers.
-        Remote tools are registered as regular Gabby tools and remain subject to the agent's
+        Remote tools are registered as regular GabbyAI tools and remain subject to the agent's
         ``tools`` and ``policies.allowed_tools`` declarations.
         """
         definition = load_agent(path)
@@ -1023,7 +1024,7 @@ class Agent:
         Args:
             input: Non-empty task text for this execution.
             context: Optional caller-owned facts or conversation context to include in the request.
-            memory: Optional caller-owned memory supplied for this run; Gabby does not persist it.
+            memory: Optional caller-owned memory supplied for this run; GabbyAI does not persist it.
             metadata: Optional caller metadata for extensions and trace correlation.
             host_context: Optional typed personalization context scoped by the host to this run.
             principal: Optional authenticated caller identity for policy and approval extensions.

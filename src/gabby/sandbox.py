@@ -45,7 +45,7 @@ class SandboxTimeout(SandboxError):
 
 
 class SandboxOutputLimit(SandboxError):
-    """A sandbox command produced more output than Gabby will retain."""
+    """A sandbox command produced more output than GabbyAI will retain."""
 
 
 def _validate_ephemeral_environment(environment: dict[str, str] | None) -> dict[str, str]:
@@ -332,7 +332,7 @@ class SandboxSession:
         max_input_bytes: int = MAX_FILE_BYTES,
         environment: dict[str, str] | None = None,
     ) -> object:
-        """Execute one of Gabby's built-in sandbox operations."""
+        """Execute one of GabbyAI's built-in sandbox operations."""
         operation_deadline = self._operation_deadline(timeout)
         if action == "python.run":
             code = arguments.get("code")

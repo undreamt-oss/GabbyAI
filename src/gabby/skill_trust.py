@@ -56,7 +56,7 @@ class SkillRevocationChecker(Protocol):
 class SkillRevocationStore(SkillRevocationChecker, Protocol):
     """Host-owned management contract for durable skill signer revocations.
 
-    A shared implementation may back multiple Gabby processes. It must define its own write
+    A shared implementation may back multiple GabbyAI processes. It must define its own write
     durability and read-after-write consistency; `Agent` uses only
     :class:`SkillRevocationChecker` and never assumes a particular storage topology.
     """

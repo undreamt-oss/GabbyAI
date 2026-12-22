@@ -15,16 +15,16 @@ Copyright 2026-present Gabby Contributors.
 
 # Repository governance and branch protection
 
-GabbyAI uses reviewed pull requests, automated checks, and protected branches to maintain the
-quality and security of its open-source releases. GitHub rulesets live in repository settings;
-this document records the intended policy so maintainers can review and reproduce it.
+GabbyAI uses reviewed pull requests, automated checks, and protected branches to maintain release
+quality and security. GitHub rulesets live in repository settings. This guide records the intended
+policy for maintainers.
 
 GabbyAI is maintained in the `undreamt-oss` GitHub organization. Its repository-specific safeguards
 include Apache-2.0 licensing, public contribution and conduct policies, private vulnerability
 reporting, reviewed pull requests, issue and pull-request templates, `CODEOWNERS`, Dependabot, pinned
 GitHub Actions, CodeQL, OpenSSF Scorecard, a supported-Python CI matrix, lockfile-based development,
 and OIDC-backed PyPI Trusted Publishing. Project-specific workflows can add checks required by
-GabbyAI's agent, sandbox, and provider boundaries; they should preserve least-privilege permissions,
+GabbyAI's agent, sandbox, and provider boundaries. They should preserve least-privilege permissions,
 review, supply-chain, and release controls.
 
 ## Recommended default-branch rules

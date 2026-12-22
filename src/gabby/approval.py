@@ -37,7 +37,7 @@ class ApprovalRequest:
 
 @dataclass(frozen=True)
 class ApprovalDecision:
-    """Host decision; Gabby consumes only the approval bit and ignores free-form detail."""
+    """Host decision; GabbyAI consumes only the approval bit and ignores free-form detail."""
 
     approved: bool
 
@@ -53,9 +53,9 @@ class ApprovalHandler(Protocol):
 class ApprovalAuditSink(Protocol):
     """Host-owned durable sink for approval decisions.
 
-    Implementations should return only after the decision is durably recorded. Gabby supplies the
+    Implementations should return only after the decision is durably recorded. GabbyAI supplies the
     validated invocation and decision, but the host chooses storage, retention, access controls,
-    and any data minimization beyond the request bounds enforced by Gabby.
+    and any data minimization beyond the request bounds enforced by GabbyAI.
     """
 
     async def record(self, request: ApprovalRequest, *, approved: bool) -> None:

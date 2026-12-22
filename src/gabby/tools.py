@@ -67,8 +67,8 @@ class ToolError(RuntimeError):
 class CancellationToken:
     """Read-only cooperative cancellation signal for a tool invocation.
 
-    Synchronous handlers can wait on this token while running in Gabby's callback worker thread.
-    Async handlers are also cancelled by Gabby and can inspect ``is_cancelled`` during cleanup.
+    Synchronous handlers can wait on this token while running in GabbyAI's callback worker thread.
+    Async handlers are also cancelled by GabbyAI and can inspect ``is_cancelled`` during cleanup.
     """
 
     _event: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
@@ -466,7 +466,7 @@ class PolicyEngineFactory(Protocol):
 
 @dataclass(frozen=True)
 class DefaultPolicyEngineFactory:
-    """Construct Gabby's built-in fail-closed tool authorization engine."""
+    """Construct GabbyAI's built-in fail-closed tool authorization engine."""
 
     async def create(
         self,

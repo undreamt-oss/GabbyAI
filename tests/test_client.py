@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Contract tests for the public Gabby HTTP client."""
+"""Contract tests for the public GabbyAI HTTP client."""
 
 from __future__ import annotations
 

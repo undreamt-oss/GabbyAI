@@ -174,7 +174,7 @@ def validate_model_credentials(model: Mapping[str, Any], *, provider: str | None
     removed_adapter_fields = sorted({"adapter_id", "adapter_revision"}.intersection(model))
     if removed_adapter_fields:
         names = ", ".join(f"model.{name}" for name in removed_adapter_fields)
-        raise ConfigError(f"{names} are unsupported; Gabby does not load or apply model adapters")
+        raise ConfigError(f"{names} are unsupported; GabbyAI does not load or apply model adapters")
     if selected_provider == "anthropic" and "max_tokens" in model:
         max_tokens = model["max_tokens"]
         if (
@@ -939,7 +939,7 @@ def _strings(value: Any, field_name: str, *, allow_none: bool = True) -> list[st
 def _reject_unknown_fields(
     value: Mapping[str, Any], field_name: str, allowed: frozenset[str]
 ) -> None:
-    """Fail closed when a Gabby-owned configuration mapping has unknown keys."""
+    """Fail closed when a GabbyAI-owned configuration mapping has unknown keys."""
     unknown = [key for key in value if key not in allowed]
     if unknown:
         names = ", ".join(sorted(repr(key) for key in unknown))

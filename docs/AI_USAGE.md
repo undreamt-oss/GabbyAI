@@ -49,8 +49,8 @@ explain.
 Before submitting AI-assisted work:
 
 1. Read the complete diff and remove changes you cannot explain or justify.
-2. Check that the change respects GabbyAI's ownership boundaries: the host owns durable conversation
-   state and caller identity; GabbyAI enforces runtime contracts and tool permissions.
+2. Check that the change respects GabbyAI's ownership boundaries. The host owns durable conversation
+   state and caller identity. GabbyAI enforces runtime contracts and tool permissions.
 3. Add or update focused regression tests for behavior changes, including relevant failure paths.
 4. Run the applicable checks from the [contribution guide](CONTRIBUTING.md) and report what was
    run, what failed, and what could not be verified.
