@@ -47,7 +47,21 @@ Load MCP-enabled definitions through the asynchronous constructor so Gabby can d
 allowlisted tool before freezing the agent's tool registry:
 
 ```python
-agent = await Agent.from_file_mcp("agent.yaml")
+import asyncio
+
+from gabby import Agent, RunRequest
+
+
+async def main() -> None:
+    agent = await Agent.from_file_mcp("agent.yaml")
+    try:
+        result = await agent.arun(RunRequest(input="Look up ticket T-1042"))
+        print(result.output)
+    finally:
+        await agent.aclose()
+
+
+asyncio.run(main())
 ```
 
 MCP tools are host-trusted network handlers, so the default `require_sandbox: true` policy rejects
@@ -58,6 +72,14 @@ MCP tool names are prefixed by the configured server name. Remote tools remain s
 agent's declared `tools`, `policies.allowed_tools`, schema checks, result bounds, approval settings,
 and runtime deadlines. MCP transport errors fail the tool call. Server-provided descriptions and
 schemas are untrusted input and should be reviewed before an agent is deployed.
+
+The configured MCP server name prefixes discovered tools. In the YAML above, `get_ticket` becomes
+`tickets_get_ticket`; both the top-level `tools` list and `policies.allowed_tools` must include the
+prefixed name. Start with one read-only tool, validate the definition, and test the handler against
+denied, malformed, oversized, and timed-out responses before granting additional tools. Keep bearer
+credentials in the host's environment or secret provider; do not put them in YAML. When a server
+requires authentication headers, pass a host-built `mcp_client_factory` to
+`Agent.from_file_mcp()` so the credentials stay in host-owned code and configuration.
 
 To expose the agent to MCP clients, set `mcp.expose: true` and provide `auth` or `token_verifier`
 to `create_mcp_server(agent, ...)`. Set `trusted_transport=True` only when an external authenticated

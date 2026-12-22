@@ -111,6 +111,14 @@ console.log(tenantResult.output);
 for await (const event of client.stream({ input: "Summarize this report" })) {
   if (event.type === "text_delta") process.stdout.write(String(event.data.text ?? ""));
 }
+
+// After a disconnect, reconnect with the same request and key, and the last event ID received.
+for await (const event of client.stream(
+  { input: "Summarize this report" },
+  { idempotencyKey: "request-42", lastEventId: "17" },
+)) {
+  if (event.type === "text_delta") process.stdout.write(String(event.data.text ?? ""));
+}
 ```
 
 ## Go
@@ -129,6 +137,29 @@ if greeting != nil { fmt.Println(*greeting) }
 result, err := client.Run(ctx, gabby.Request{Input: "Triage this ticket"})
 if err != nil { return err }
 fmt.Println(result.Output)
+
+events, streamErrors, err := client.Stream(ctx,
+	gabby.Request{Input: "Summarize this report"}, "request-42", "")
+if err != nil { return err }
+var lastEventID string
+for events != nil || streamErrors != nil {
+	select {
+	case event, ok := <-events:
+		if !ok { events = nil; continue }
+		lastEventID = event.ID
+	case streamErr, ok := <-streamErrors:
+		if !ok { streamErrors = nil; continue }
+		if streamErr != nil {
+			// Reconnect with the same request and key, and lastEventID.
+			return streamErr
+		}
+	}
+}
+resumedEvents, resumedErrors, err := client.Stream(ctx,
+	gabby.Request{Input: "Summarize this report"}, "request-42", lastEventID)
+if err != nil { return err }
+_ = resumedEvents
+_ = resumedErrors
 
 tenantClient, err := gabby.NewForRoute("https://agents.example.com", "team-7", "support")
 if err != nil { return err }
@@ -160,6 +191,28 @@ let result = client.run(&gabby_client::RunRequest {
     ..Default::default()
 }).await?;
 println!("{}", result.output);
+
+let mut last_event_id: Option<String> = None;
+use futures_util::StreamExt;
+let mut stream = client
+    .stream(&gabby_client::RunRequest {
+        input: "Summarize this report".into(),
+        ..Default::default()
+    }, Some("request-42"), None)
+    .await?;
+while let Some(event) = stream.next().await {
+    let event = event?;
+    last_event_id = event.event_id.clone();
+}
+let mut resumed = client
+    .stream(&gabby_client::RunRequest {
+        input: "Summarize this report".into(),
+        ..Default::default()
+    }, Some("request-42"), last_event_id.as_deref())
+    .await?;
+while let Some(event) = resumed.next().await {
+    let _event = event?;
+}
 
 let tenant_client = gabby_client::Client::for_route(
     "https://agents.example.com", "team-7", "support"

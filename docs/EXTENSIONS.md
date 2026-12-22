@@ -503,5 +503,21 @@ provider, retriever, verifier, authenticator, or selector code.
 - Test timeout, cancellation, error, and cleanup behavior for external resources you own.
 - Review the changelog and ADRs when upgrading between pre-1.0 versions.
 
+## Choose an extension path
+
+| Need | Use | Start here |
+| --- | --- | --- |
+| Add an operation for one application | Register a `Tool` with a JSON input schema and a bounded handler | [Tool trust and isolation](README_GUIDE.md#tool-trust-and-isolation) |
+| Add reusable model instructions and declared tool requirements | Package a versioned `SkillDefinition`; keep host credentials and authorization outside the skill | [Skill registry](SKILL_REGISTRY.md) |
+| Narrow tools or permissions for an execution | Configure runtime policies; do not rely on skill instructions or model output for authorization | [Tool trust and isolation](README_GUIDE.md#tool-trust-and-isolation) |
+| Call a remote tool server | Configure an MCP server and explicitly allowlist its prefixed tool names | [MCP integration](INTEGRATIONS.md#mcp) |
+| Start from a reviewed agent definition | Copy a starter source pack, then inspect its audit note and host prerequisites | [Starter bundles](STARTER_BUNDLES.md) |
+
+For each extension, validate the definition, test the allowed and denied paths, and exercise timeout,
+cancellation, malformed input, oversized output, and cleanup behavior where applicable. Keep examples
+provider-neutral: select any supported provider through configuration and keep provider credentials
+in the host environment. Examples that show coding agents should give GPT, Claude, and Gemini equal
+consideration without adding provider SDK dependencies to the extension.
+
 See [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md) for the accepted stability
 policy and [CONTRIBUTING.md](CONTRIBUTING.md) for repository practices.
