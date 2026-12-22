@@ -54,13 +54,13 @@ function createState(line) {
   }
 }
 
-test('renders included Markdown, rewrites site links, and tracks the source dependency', () => {
+test('renders included Markdown without a duplicate page title and rewrites site links', () => {
   const repositoryRoot = mkdtempSync(join(tmpdir(), 'gabby-docs-'))
   try {
     const sourcePath = join(repositoryRoot, 'CHANGELOG.md')
     writeFileSync(
       sourcePath,
-      '# Changelog\n\nSee the [operations guide](docs/OPERATIONS.md#upgrade).\n',
+      '<!-- license -->\n\n# Contributor guide\n\n## Reporting\n\nSee the [operations guide](docs/OPERATIONS.md#upgrade).\n',
     )
     const state = createState('@include-markdown CHANGELOG.md')
 
@@ -71,7 +71,27 @@ test('renders included Markdown, rewrites site links, and tracks the source depe
     assert.equal(state.env.includes[0], sourcePath.split(sep).join('/'))
     assert.equal(state.tokens[0].type, 'html_block')
     assert.match(state.tokens[0].content, /See the \[operations guide\]\(\/OPERATIONS#upgrade\)/)
-    assert.doesNotMatch(state.tokens[0].content, /^# Changelog/m)
+    assert.doesNotMatch(state.tokens[0].content, /^# Contributor guide/m)
+    assert.match(state.tokens[0].content, /<!-- license -->/)
+    assert.match(state.tokens[0].content, /## Reporting/)
+  } finally {
+    rmSync(repositoryRoot, { recursive: true, force: true })
+  }
+})
+
+test('strips a page title after a BOM and leading whitespace', () => {
+  const repositoryRoot = mkdtempSync(join(tmpdir(), 'gabby-docs-'))
+  try {
+    writeFileSync(
+      join(repositoryRoot, 'DETAILS.md'),
+      '\uFEFF  <!-- license -->\n\n# Details\n\n## Reporting\n',
+    )
+    const state = createState('@include-markdown DETAILS.md')
+
+    assert.equal(createHarness(repositoryRoot)(state, 0, 1, false), true)
+    assert.match(state.tokens[0].content, /<!-- license -->/)
+    assert.doesNotMatch(state.tokens[0].content, /^# Details$/m)
+    assert.match(state.tokens[0].content, /## Reporting/)
   } finally {
     rmSync(repositoryRoot, { recursive: true, force: true })
   }
@@ -85,6 +105,19 @@ test('rejects Markdown includes outside the repository', () => {
       () => createHarness(repositoryRoot)(state, 0, 1, false),
       /must stay inside the repository/,
     )
+  } finally {
+    rmSync(repositoryRoot, { recursive: true, force: true })
+  }
+})
+
+test('preserves a leading level-two heading in included Markdown', () => {
+  const repositoryRoot = mkdtempSync(join(tmpdir(), 'gabby-docs-'))
+  try {
+    writeFileSync(join(repositoryRoot, 'DETAILS.md'), '## Details\n\nIncluded text.\n')
+    const state = createState('@include-markdown DETAILS.md')
+
+    assert.equal(createHarness(repositoryRoot)(state, 0, 1, false), true)
+    assert.match(state.tokens[0].content, /## Details/)
   } finally {
     rmSync(repositoryRoot, { recursive: true, force: true })
   }

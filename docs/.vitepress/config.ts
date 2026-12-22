@@ -116,7 +116,20 @@ export default defineConfig({
     outline: { label: 'On this page' },
     search: { provider: 'local' },
     socialLinks: [{ icon: 'github', link: 'https://github.com/undreamt-oss/gabby' }],
-    editLink: { pattern: 'https://github.com/undreamt-oss/gabby/edit/main/docs/:path', text: 'Edit this page on GitHub' },
+    editLink: {
+      pattern: ({ filePath }) => {
+        const rootSources: Record<string, string> = {
+          'docs/CHANGELOG.md': 'CHANGELOG.md',
+          'docs/CONTRIBUTING.md': 'CONTRIBUTING.md',
+          'docs/HANDOFF.md': 'HANDOFF.md',
+          'docs/LICENSE.md': 'LICENSE',
+          'docs/SECURITY.md': 'SECURITY.md',
+        }
+        const source = rootSources[filePath] ?? filePath
+        return `https://github.com/undreamt-oss/gabby/edit/main/${source}`
+      },
+      text: 'Edit this page on GitHub',
+    },
     footer: { message: 'Released under the Apache-2.0 License.', copyright: 'Copyright © 2026-present Gabby Contributors' },
     nav: [
       { text: 'Guide', link: '/README_GUIDE' },

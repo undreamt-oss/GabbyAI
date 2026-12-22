@@ -491,4 +491,4 @@ authentication path, rate limiting, tenant route binding and data authorization,
 credentials, process limits, log/trace retention, database backups, and sandbox cleanup. Run live sandbox acceptance for each host/engine/
 adapter combination in use. Rehearse provider outage, container-daemon outage, SQLite restore,
 429 behavior, request cancellation, and service shutdown. Document how credentials and container
-images are rotated. See [ROADMAP.md](ROADMAP.md) for current evidence gaps.
+images are rotated. See [the roadmap](ROADMAP_DETAILS.md) for current evidence gaps.
