@@ -541,23 +541,13 @@ These additions should extend the existing runtime and adapter boundaries. The h
 caller identity and application data, while Gabby remains responsible for bounded execution and
 enforcement of configured runtime contracts.
 
-### Implementation status
+### Runtime and host responsibilities
 
-The existing runtime, storage adapters, and coordination contracts cover much of the architecture
-described above. This summary identifies the remaining requirements; preceding sections describe the
-current component boundaries and implementations.
-
-| Area | Status | Remaining work |
-|---|---|---|
-| Stateless runtime and snapshots | Agent runs are request-local and definitions are frozen at construction. Provider request snapshots record provider, model, and configured sampling values; built-in adapters forward supported `top_p` and seed settings. | Verify provider/model-specific acceptance through opt-in live checks. |
-| Persona and output validation | Versioned guidance, deterministic constraints, structured output validation, bounded repair, blocking critical violations, Tier 2 selection modes, configurable common PII/secret detectors, generation/verification/repair deadlines, configurable verifier failure behavior, validated static fallbacks, and audit events are implemented. | Add broader evaluation coverage for fallback and failure outcomes. |
-| Escalation and tool governance | Input triggers run before generation; tool calls are authorized immediately before invocation. | Retain separate tests for blocking, approval, and failure paths; verify authorization after an escalation is resolved. |
-| Sessions and context | Optional versioned session storage and bounded context assembly with provenance, conflict handling, and token/byte budgets are implemented. | Validate end-to-end host examples and adapter lifecycle behavior. Identity, application knowledge, and retention remain host-owned. |
-| Execution recovery | Checkpoint persistence, pause/resume records, CAS updates, side-effect claims, and a worker-independent SQLite recovery path are covered by tests, including reconciliation after a side effect succeeds before its result is checkpointed. | Hosts must supply exclusive workflow leasing, task/config reconstruction, and downstream idempotency where replay is needed. Do not promise exactly-once effects without downstream support. |
-| Multi-agent state | Scoped context, validated shared state, write allowlists, dependencies, and a SQLite adapter are implemented. | Continue validating isolation, recipient authorization, and concurrent updates. |
-| Evaluation | JSONL repeats, pass/consistency and runtime error rates, observed persona/repair/fallback/escalation rates, labeled Tier 1/Tier 2 detection and false-positive/negative metrics, labeled fallback outcomes and false-positive/negative metrics, labeled escalation precision, host-reported recovery success rates, run/stage latency, token totals, and baseline regression gates are implemented. Integration coverage correlates checkpoint lifecycle events and host recovery outcomes under one trace ID across in-memory and SQLite stores, including rejected approval recovery and manager/store restart. | Expand fixtures across host integrations and additional recovery failure modes. |
-| Observability | Optional structured tracing records runtime events and sanitized manager lifecycle events. Manager events join active agent traces or use an explicit host trace scope; injected tracers can export both. Nested agent runs record their parent trace ID. | Expand host integration coverage while keeping sensitive payloads out of default telemetry. |
-| Compatibility | Existing YAML/Python calls and storage adapters remain optional; SQLite implementations are references. | Keep new fields additive and document migrations and public adapter contracts. |
+The runtime enforces configured policy, tool authorization, request bounds, and execution lifecycle
+contracts. Hosts provide identity, application data, durable workflow leasing, downstream idempotency,
+and deployment-specific controls. Optional storage adapters provide reference implementations; they do
+not transfer ownership of application state to Gabby. See the relevant sections above for component
+contracts and limitations.
 
 The existing `SessionStore`, `CheckpointStore`, and `CoordinationStore` are distinct contracts and must
 remain so. Context assembly selects and serializes information; it does not own persistence or
