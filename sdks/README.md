@@ -251,6 +251,22 @@ present. Missing metadata defaults to an empty object, and missing trace default
 Greeting responses require a `greeting_message` field containing a string or `null`; malformed or
 incomplete responses fail consistently across all three SDKs.
 
+## Errors and reconnects
+
+Clients preserve structured service errors in the language's normal error mechanism:
+
+| Failure | Python | TypeScript | Go | Rust |
+| --- | --- | --- | --- | --- |
+| Gabby HTTP error | `GabbyAPIError` (`status_code`, `error_type`) | `GabbyError` (`statusCode`, `errorType`) | `*gabby.Error` (`StatusCode`, `ErrorType`) | `GabbyError::Http` |
+| Response exceeds configured bound | `ValueError` | `GabbyResponseTooLargeError` | `*gabby.ResponseLimitError` | `GabbyError::ResponseTooLarge` |
+| Transport or malformed response | underlying HTTP or validation exception | fetch, type, or JSON error | `error` from the HTTP client or decoder | `GabbyError` transport or schema variant |
+
+An HTTP error is a response from the service; a transport error means the client did not receive a
+valid response. None of the SDKs retries automatically. For a resumable stream, reconnect only when
+the application intends to continue that request: reuse the exact request and idempotency key, and
+supply the latest event ID. A new key starts a new run. Without an idempotency key, reconnecting
+starts a new run rather than resuming the old stream.
+
 ## Python
 
 The Python HTTP client ships in the `gabby-ai` package and supports both async and synchronous
