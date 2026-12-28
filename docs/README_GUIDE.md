@@ -1681,6 +1681,39 @@ missing. `knowledge search` also fails with that hint when the database does not
 silently creating an empty index. `validate`, `inspect`, and `skills` use an empty in-memory retriever
 unless a database path is provided, so configuration inspection does not require an indexed corpus.
 
+For several independent local indexes, register each one under a stable name. The catalog stores
+source/database paths and chunking settings; each name has its own SQLite FTS5 database and may be
+used with any model provider. LlamaIndex sentence chunking can be selected per base after installing
+`gabby-ai[llama-index]`:
+
+```sh
+gabby knowledge base init product-docs --root ./knowledge/product \
+  --chunker llamaindex --chunk-size 512 --chunk-overlap 64
+gabby knowledge base init support-policy --root ./knowledge/support
+gabby knowledge base list
+gabby knowledge base ingest product-docs
+gabby knowledge base status product-docs
+gabby knowledge base search product-docs "refund window" --limit 5
+gabby knowledge base evaluate product-docs --dataset ./evaluations/product-retrieval.jsonl
+gabby knowledge base delete product-docs retired-policy.md
+gabby run ./agent.yaml "Answer using product documentation" \
+  --knowledge-db ./.gabby/knowledge/product-docs.db
+```
+
+Catalog entries live under `./.gabby/knowledge-bases` by default and are local application state.
+`show NAME` prints the exact source and database paths. `forget NAME` removes only the catalog
+entry; it leaves source files and indexed data untouched. The named-base CLI currently manages the
+local SQLite FTS5 backend; Python integrations can still supply another store through Gabby's
+existing retriever/store interfaces. Python applications can use the same catalog helpers:
+
+```python
+from gabby import create_knowledge_base, list_knowledge_bases
+
+base = create_knowledge_base("product-docs", "./knowledge/product")
+for configured_base in list_knowledge_bases():
+    print(configured_base.name, configured_base.database)
+```
+
 The FastAPI service accepts `POST /v1/agents/{agent_name}/run` with JSON such as `{"input":"...","context":{}}`; its OpenAPI schema defines the result, trace events, and execution-error response. It returns output, metadata, and a trace ID. Trace bodies are omitted by default; set `include_trace` to `true` to return them. The `/v1` prefix is the public API major version. `/health` remains unversioned for deployment probes. Request bodies are limited to 1,000,000 bytes and 30 seconds of total receive time by default; configure these with `create_app(max_request_bytes=..., request_body_timeout_seconds=...)` or `gabby serve --max-request-bytes --request-body-timeout`. An incomplete body that exceeds its deadline receives HTTP 408; GabbyAI closes the HTTP/1 connection or ends the HTTP/2 stream. The per-process execution cap defaults to eight and is configured through `create_app(max_concurrent_runs=...)` or `gabby serve --max-concurrent-runs`. Ordinary runs and non-resumable streams reserve a slot before body buffering and authentication and hold it through the response. Keyed stream requests use a separate bounded request-admission cap while buffering and authenticating; they reserve an execution slot only when starting a new run, so reattachment works when execution capacity is full. `/health` probes bypass both caps. Requests above a cap receive HTTP 429. The default CLI bind is loopback and unauthenticated. Non-loopback binds require a bearer token from `GABBY_API_TOKEN` or the variable selected with `--bearer-token-env`:
 
 OpenAPI and interactive docs are disabled by default; enable them with

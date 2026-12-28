@@ -201,6 +201,14 @@ from .knowledge import (
     SQLiteFTS5Store,
     VectorStore,
 )
+from .knowledge_bases import (
+    KnowledgeBaseDefinition,
+    KnowledgeBaseError,
+    create_knowledge_base,
+    forget_knowledge_base,
+    list_knowledge_bases,
+    load_knowledge_base,
+)
 from .mcp import create_mcp_server, load_mcp_tools
 from .models import (
     AnthropicProvider,
@@ -473,6 +481,12 @@ __all__ = [
     "HuggingFaceFeatureExtractionProvider",
     "OpenAICompatibleEmbeddingProvider",
     "ActiveGenerationReader",
+    "KnowledgeBaseDefinition",
+    "KnowledgeBaseError",
+    "create_knowledge_base",
+    "list_knowledge_bases",
+    "load_knowledge_base",
+    "forget_knowledge_base",
     "AsymmetricEmbeddingProvider",
     "AutoRAGRetriever",
     "EmbeddingProvider",

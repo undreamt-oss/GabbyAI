@@ -185,6 +185,11 @@ the [bundle source directory](https://github.com/undreamt-oss/gabby/tree/main/bu
   and `.markdown` files, chunks them deterministically, and replaces each source atomically.
   Parsers and chunkers are replaceable; format-specific extraction beyond these built-ins belongs
   to a host-supplied parser.
+- **Named local knowledge bases:** the CLI and Python API maintain multiple independent SQLite
+  FTS5 indexes with per-base source directories and chunking configuration. Each base can be
+  ingested, searched, inspected, source-deleted, and retrieval-evaluated independently of the
+  selected model.
+  Optional LlamaIndex sentence chunking can be configured per base.
 - **AutoRAG retrieval:** the optional `AutoRAGRetriever` uses AutoRAG's model-free MCP search for
   broader file formats and configured connected sources. Tenant-specific AutoRAG endpoints and
   indexes remain host-managed; see [runtime integrations](INTEGRATIONS.md#autorag-knowledge-retrieval).
@@ -282,7 +287,7 @@ The `gabby` command provides:
 
 - Agent initialization, validation, inspection, skill listing, local execution, and HTTP serving.
   `gabby init` includes generic, research, data-analysis, and customer-support templates.
-- Knowledge ingestion, deletion, search, and retrieval evaluation.
+- Knowledge ingestion, deletion, search, named-base lifecycle, and retrieval evaluation.
 - Skill initialization, packaging, installation, signing, verification, inspection, audit,
   uninstall, remote search, version listing, signed fetch, and static catalog generation.
 - Agent regression evaluation and embedding evaluation.

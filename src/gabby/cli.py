@@ -68,6 +68,12 @@ from .ingestion import (
     TextChunker,
 )
 from .knowledge import MAX_RETRIEVAL_DOCUMENTS, InMemoryBM25Retriever, Retriever, SQLiteFTS5Store
+from .knowledge_bases import (
+    create_knowledge_base,
+    forget_knowledge_base,
+    list_knowledge_bases,
+    load_knowledge_base,
+)
 from .optimization import optimize_chunking
 from .retrieval_evaluation import evaluate_retriever, load_retrieval_evaluation_dataset
 from .server import (
@@ -267,9 +273,100 @@ def _parser() -> argparse.ArgumentParser:
         )
         _add_trusted_key_source_options(command)
     knowledge = commands.add_parser(
-        "knowledge", help="Inspect, ingest, search, evaluate, optimize, or delete a knowledge store"
+        "knowledge",
+        help="Manage named knowledge bases and ingest, search, evaluate, or optimize local stores",
     )
     knowledge_actions = knowledge.add_subparsers(dest="knowledge_action", required=True)
+    knowledge_base = knowledge_actions.add_parser(
+        "base", help="Create and manage named, independent local knowledge bases"
+    )
+    knowledge_base_actions = knowledge_base.add_subparsers(
+        dest="knowledge_base_action", required=True
+    )
+    knowledge_base_init = knowledge_base_actions.add_parser(
+        "init", help="Register a named source directory and isolated knowledge database"
+    )
+    knowledge_base_init.add_argument("name", help="Stable local knowledge-base name")
+    knowledge_base_init.add_argument(
+        "--root", required=True, type=Path, help="Existing source directory"
+    )
+    knowledge_base_init.add_argument(
+        "--database", type=Path, help="SQLite database path (default: .gabby/knowledge/NAME.db)"
+    )
+    knowledge_base_init.add_argument(
+        "--chunker", choices=("paragraph", "llamaindex"), default="paragraph"
+    )
+    knowledge_base_init.add_argument("--chunk-size", type=int)
+    knowledge_base_init.add_argument("--chunk-overlap", type=int)
+    knowledge_base_init.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_list = knowledge_base_actions.add_parser(
+        "list", help="List named local knowledge bases"
+    )
+    knowledge_base_list.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_show = knowledge_base_actions.add_parser(
+        "show", help="Show one named knowledge-base configuration"
+    )
+    knowledge_base_show.add_argument("name")
+    knowledge_base_show.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_forget = knowledge_base_actions.add_parser(
+        "forget", help="Remove a catalog entry without deleting its sources or database"
+    )
+    knowledge_base_forget.add_argument("name")
+    knowledge_base_forget.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_ingest = knowledge_base_actions.add_parser(
+        "ingest", help="Ingest the configured source directory into one named database"
+    )
+    knowledge_base_ingest.add_argument("name")
+    knowledge_base_ingest.add_argument(
+        "--metadata", help="JSON object attached to every indexed chunk"
+    )
+    knowledge_base_ingest.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_delete = knowledge_base_actions.add_parser(
+        "delete", help="Remove one source from a named index without deleting the source file"
+    )
+    knowledge_base_delete.add_argument("name")
+    knowledge_base_delete.add_argument(
+        "source", help="Safe path relative to the configured source root"
+    )
+    knowledge_base_delete.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_status = knowledge_base_actions.add_parser(
+        "status", help="Show indexed counts for one named knowledge base"
+    )
+    knowledge_base_status.add_argument("name")
+    knowledge_base_status.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_evaluate = knowledge_base_actions.add_parser(
+        "evaluate", help="Evaluate source ranking for one named knowledge base"
+    )
+    knowledge_base_evaluate.add_argument("name")
+    knowledge_base_evaluate.add_argument("--dataset", required=True, type=Path)
+    knowledge_base_evaluate.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    knowledge_base_search = knowledge_base_actions.add_parser(
+        "search", help="Search one named knowledge base"
+    )
+    knowledge_base_search.add_argument("name")
+    knowledge_base_search.add_argument("query")
+    knowledge_base_search.add_argument(
+        "--limit", type=int, default=5, help="Maximum result count (default: 5)"
+    )
+    knowledge_base_search.add_argument(
+        "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
     ingest = knowledge_actions.add_parser("ingest", help="Index supported files below a directory")
     ingest.add_argument("root", type=Path, help="Directory containing knowledge sources")
     ingest.add_argument(
@@ -1335,7 +1432,7 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "knowledge_bases:\n"
             "  - id: primary\n"
             "    backend: sqlite_fts5\n"
-            "    uri: ./.gabby/knowledge.db\n"
+            "    uri: ./.gabby/knowledge/primary.db\n"
             "    embedding: {}\n"
             "    retrieval:\n"
             "      top_k: 5\n"
@@ -1399,24 +1496,24 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "supported source files under `knowledge/`.\n\n"
             "## Build and inspect the knowledge index\n\n"
             "```sh\n"
-            "gabby knowledge ingest ./knowledge --database ./.gabby/knowledge.db\n"
-            "gabby knowledge status --database ./.gabby/knowledge.db\n"
-            'gabby knowledge search "a representative question" '
-            "--database ./.gabby/knowledge.db\n"
+            "gabby knowledge base init primary --root ./knowledge\n"
+            "gabby knowledge base ingest primary\n"
+            "gabby knowledge base status primary\n"
+            'gabby knowledge base search primary "a representative question"\n'
             "```\n\n"
             "Ingestion replaces each indexed file's prior chunks. To remove a source that was "
-            "deleted from disk, run `gabby knowledge delete ./knowledge path/to/file.md "
-            "--database ./.gabby/knowledge.db`.\n\n"
+            "deleted from disk, run `gabby knowledge base delete primary path/to/file.md`. "
+            "For data you no longer need, `knowledge base forget` removes only the catalog entry "
+            "and keeps the source files and database.\n\n"
             "## Evaluate\n\n"
             "Replace the starter examples under `evaluations/` with representative cases, then "
             "validate and run them:\n\n"
             "```sh\n"
             "gabby specialist dataset validate retrieval ./evaluations/retrieval.jsonl\n"
-            "gabby knowledge evaluate --dataset ./evaluations/retrieval.jsonl "
-            "--database ./.gabby/knowledge.db\n"
+            "gabby knowledge base evaluate primary --dataset ./evaluations/retrieval.jsonl\n"
             "gabby specialist dataset validate agent ./evaluations/agent.jsonl\n"
             "gabby evaluate ./agent.yaml --dataset ./evaluations/agent.jsonl "
-            "--knowledge-db ./.gabby/knowledge.db\n"
+            "--knowledge-db ./.gabby/knowledge/primary.db\n"
             "```\n\n"
             "## Prepare fine-tuning data\n\n"
             "Replace the example in `finetuning/sft.jsonl` with conversational SFT examples, "
@@ -1645,6 +1742,9 @@ def _load_trusted_skill_keys(entries: list[str]) -> dict[str, bytes]:
 
 async def _run_knowledge_command(args: argparse.Namespace) -> int:
     """Run one bounded knowledge inspection, ingestion, cleanup, search, or evaluation operation."""
+    if args.knowledge_action == "base":
+        return await _run_knowledge_base_command(args)
+
     if args.knowledge_action == "ingest":
         store = SQLiteFTS5Store(args.database)
         chunker: TextChunker
@@ -1821,6 +1921,190 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
         )
     )
     return 0
+
+
+async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
+    """Run a named knowledge-base catalog or data operation."""
+    action = args.knowledge_base_action
+    if action == "init":
+        definition = create_knowledge_base(
+            args.name,
+            args.root,
+            args.database,
+            chunker=args.chunker,
+            chunk_size=args.chunk_size,
+            chunk_overlap=args.chunk_overlap,
+            catalog_dir=args.catalog_dir,
+        )
+        print(json.dumps(definition.as_dict(), ensure_ascii=True, sort_keys=True, indent=2))
+        return 0
+    if action == "list":
+        print(
+            json.dumps(
+                [item.as_dict() for item in list_knowledge_bases(catalog_dir=args.catalog_dir)],
+                ensure_ascii=True,
+                sort_keys=True,
+                indent=2,
+            )
+        )
+        return 0
+    if action == "forget":
+        config_path = forget_knowledge_base(args.name, catalog_dir=args.catalog_dir)
+        print(
+            json.dumps(
+                {
+                    "name": args.name,
+                    "catalog_entry_removed": str(config_path),
+                    "data_deleted": False,
+                },
+                ensure_ascii=True,
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    definition = load_knowledge_base(args.name, catalog_dir=args.catalog_dir)
+    if action == "show":
+        print(json.dumps(definition.as_dict(), ensure_ascii=True, sort_keys=True, indent=2))
+        return 0
+    if action == "ingest":
+        metadata = _parse_knowledge_metadata(args.metadata)
+        definition.database.parent.mkdir(parents=True, exist_ok=True)
+        chunker, chunking = _knowledge_chunker(
+            definition.chunker, definition.chunk_size, definition.chunk_overlap
+        )
+        report = await FileIngestor(
+            SQLiteFTS5Store(definition.database), definition.source_dir, chunker=chunker
+        ).ingest_directory(metadata=metadata)
+        print(
+            json.dumps(
+                {
+                    "knowledge_base": definition.name,
+                    "database": str(definition.database),
+                    "source_count": report.source_count,
+                    "document_count": report.document_count,
+                    "sources": report.sources,
+                    "chunking": chunking,
+                },
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return 0
+    if action == "status":
+        if not definition.database.is_file():
+            raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
+        summary = await SQLiteFTS5Store(definition.database).summary()
+        print(
+            json.dumps(
+                {
+                    "knowledge_base": definition.name,
+                    "database": str(definition.database),
+                    **summary,
+                },
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return 0
+    if action == "delete":
+        if not definition.database.is_file():
+            raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
+        deleted = await FileIngestor(
+            SQLiteFTS5Store(definition.database), definition.source_dir
+        ).delete_file(args.source)
+        print(
+            json.dumps(
+                {
+                    "knowledge_base": definition.name,
+                    "deleted_documents": deleted,
+                    "source": Path(args.source).as_posix(),
+                },
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return 0
+    if action == "evaluate":
+        if not definition.database.is_file():
+            raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
+        cases = load_retrieval_evaluation_dataset(args.dataset)
+        evaluation_report = await evaluate_retriever(SQLiteFTS5Store(definition.database), cases)
+        print(
+            json.dumps(
+                {"knowledge_base": definition.name, **evaluation_report.as_dict()},
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return 0 if evaluation_report.passed_count == len(evaluation_report.results) else 1
+    if args.limit < 1 or args.limit > MAX_RETRIEVAL_DOCUMENTS:
+        raise ConfigError(f"--limit must be from 1 through {MAX_RETRIEVAL_DOCUMENTS}")
+    if not definition.database.is_file():
+        raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
+    documents = await SQLiteFTS5Store(definition.database).retrieve(args.query, limit=args.limit)
+    print(
+        json.dumps(
+            {
+                "knowledge_base": definition.name,
+                "query": args.query,
+                "results": [
+                    {
+                        "id": document.id,
+                        "source": document.source,
+                        "text": document.text,
+                        "metadata": document.metadata,
+                    }
+                    for document in documents
+                ],
+            },
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    )
+    return 0
+
+
+def _parse_knowledge_metadata(raw: str | None) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if len(raw.encode("utf-8")) > 64 * 1024:
+        raise ConfigError("--metadata exceeds 65536 UTF-8 bytes")
+    try:
+        metadata = json.loads(raw)
+    except (json.JSONDecodeError, RecursionError):
+        raise ConfigError("--metadata must contain one valid JSON object") from None
+    if not isinstance(metadata, dict):
+        raise ConfigError("--metadata must decode to a JSON object")
+    return metadata
+
+
+def _knowledge_chunker(
+    strategy: str, chunk_size: int, chunk_overlap: int
+) -> tuple[TextChunker, dict[str, Any]]:
+    if strategy == "llamaindex":
+        try:
+            chunker: TextChunker = LlamaIndexSentenceChunker(
+                chunk_size=chunk_size, chunk_overlap=chunk_overlap
+            )
+        except ImportError as exc:
+            raise ConfigError(str(exc)) from None
+        return chunker, {
+            "strategy": "llamaindex_sentence",
+            "chunk_size_tokens": chunk_size,
+            "chunk_overlap_tokens": chunk_overlap,
+        }
+    chunker = ParagraphChunker(max_chars=chunk_size, overlap_chars=chunk_overlap)
+    return chunker, {
+        "strategy": "paragraph",
+        "chunk_size_chars": chunk_size,
+        "chunk_overlap_chars": chunk_overlap,
+    }
 
 
 async def _run_evaluation_command(definition: AgentDefinition, args: argparse.Namespace) -> int:
