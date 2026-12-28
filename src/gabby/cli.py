@@ -87,6 +87,11 @@ from .skill_packages import (
 from .skill_registry import SkillRegistryClient, build_static_skill_registry
 from .skill_signing import sign_skill_package, verify_skill_package_signature
 from .skill_trust import SkillTrustPolicy, load_skill_trust_keys
+from .specialist_packages import (
+    inspect_specialist_package,
+    pack_specialist,
+    validate_specialist_manifest,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -98,6 +103,23 @@ def _parser() -> argparse.ArgumentParser:
         "specialist", help="Create or operate a specialist using current Gabby capabilities"
     )
     specialist_actions = specialist.add_subparsers(dest="specialist_action", required=True)
+    specialist_package = specialist_actions.add_parser(
+        "package", help="Validate, package, or inspect a versioned specialist"
+    )
+    package_actions = specialist_package.add_subparsers(dest="package_action", required=True)
+    package_validate = package_actions.add_parser(
+        "validate", help="Validate specialist.yaml and its agent/evaluation references"
+    )
+    package_validate.add_argument("manifest", type=Path)
+    package_pack = package_actions.add_parser(
+        "pack", help="Create a checksummed .gabsp package from a specialist manifest"
+    )
+    package_pack.add_argument("manifest", type=Path)
+    package_pack.add_argument("--output", required=True, type=Path, help="New .gabsp archive path")
+    package_inspect = package_actions.add_parser(
+        "inspect", help="Verify and describe a .gabsp package without extracting it"
+    )
+    package_inspect.add_argument("archive", type=Path)
     specialist_dataset = specialist_actions.add_parser(
         "dataset", help="Validate and fingerprint specialist datasets"
     )
@@ -132,9 +154,7 @@ def _parser() -> argparse.ArgumentParser:
     specialist_finetune = specialist_actions.add_parser(
         "finetune", help="Validate, preflight, or run a declarative fine-tuning job"
     )
-    finetune_actions = specialist_finetune.add_subparsers(
-        dest="finetune_action", required=True
-    )
+    finetune_actions = specialist_finetune.add_subparsers(dest="finetune_action", required=True)
     finetune_validate = finetune_actions.add_parser(
         "validate", help="Validate an SFT, LoRA, or QLoRA YAML configuration offline"
     )
@@ -715,6 +735,19 @@ def _legacy_main(argv: list[str] | None = None) -> int:
                         )
                     )
                 return 0
+            if args.specialist_action == "package":
+                if args.package_action == "validate":
+                    package_report = validate_specialist_manifest(args.manifest)
+                elif args.package_action == "pack":
+                    package_report = pack_specialist(args.manifest, args.output)
+                else:
+                    package_report = inspect_specialist_package(args.archive)
+                print(
+                    json.dumps(
+                        package_report.as_dict(), ensure_ascii=True, sort_keys=True, indent=2
+                    )
+                )
+                return 0
             if args.project:
                 _create_specialist_project(args)
                 return 0
@@ -1293,6 +1326,30 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
     destination = args.output.expanduser()
     files = {
         "agent.yaml": "agent",
+        "specialist.yaml": (
+            "format: gabby-specialist\n"
+            "format_version: 1\n"
+            "name: replace-with-specialist-name\n"
+            "version: 0.1.0\n"
+            "agent: agent.yaml\n"
+            "knowledge_bases:\n"
+            "  - id: primary\n"
+            "    backend: sqlite_fts5\n"
+            "    uri: ./.gabby/knowledge.db\n"
+            "    embedding: {}\n"
+            "    retrieval:\n"
+            "      top_k: 5\n"
+            "evaluations:\n"
+            "  - id: agent-regression\n"
+            "    kind: agent\n"
+            "    dataset: evaluations/agent.jsonl\n"
+            "  - id: retrieval-quality\n"
+            "    kind: retrieval\n"
+            "    dataset: evaluations/retrieval.jsonl\n"
+            "compatibility:\n"
+            "  gabby: '>=0.1.0'\n"
+            "  python: '>=3.11'\n"
+        ),
         "evaluations/agent.jsonl": (
             '{"id":"replace-me","input":"Ask a representative question",'
             '"expected_contains":["expected phrase"]}\n'
@@ -1344,7 +1401,7 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "```sh\n"
             "gabby knowledge ingest ./knowledge --database ./.gabby/knowledge.db\n"
             "gabby knowledge status --database ./.gabby/knowledge.db\n"
-            "gabby knowledge search \"a representative question\" "
+            'gabby knowledge search "a representative question" '
             "--database ./.gabby/knowledge.db\n"
             "```\n\n"
             "Ingestion replaces each indexed file's prior chunks. To remove a source that was "
@@ -1386,7 +1443,17 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "access and hardware; validation and preflight do not guarantee fit. Training does "
             "not upload to a model hub. The scaffold does not run AutoRAG or package fine-tuning "
             "adapters. The SQLite index is local development "
-            "state and is excluded from version control.\n"
+            "state and is excluded from version control.\n\n"
+            "## Validate and package\n\n"
+            "Edit `specialist.yaml` with the selected model and its external knowledge and "
+            "evaluation references. A package describes one agent/model and model-agnostic "
+            "knowledge bases; it does not bundle foundation weights, adapter weights, or knowledge "
+            "data. Validate and create a checksummed configuration package with:\n\n"
+            "```sh\n"
+            "gabby specialist package validate ./specialist.yaml\n"
+            "gabby specialist package pack ./specialist.yaml --output ./dist/specialist.gabsp\n"
+            "gabby specialist package inspect ./dist/specialist.gabsp\n"
+            "```\n"
         ),
     }
     if destination.exists():
@@ -1400,14 +1467,16 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             if content == "agent":
                 # Reuse the canonical non-overwriting YAML generator in a private staging file.
                 temporary = destination / ".agent-template.yaml"
-                _create_agent_template(argparse.Namespace(
-                    template=args.template,
-                    model_provider=args.model_provider,
-                    model=args.model,
-                    api_key_env=args.api_key_env,
-                    adapter_path=args.adapter_path,
-                    output=temporary,
-                ))
+                _create_agent_template(
+                    argparse.Namespace(
+                        template=args.template,
+                        model_provider=args.model_provider,
+                        model=args.model,
+                        api_key_env=args.api_key_env,
+                        adapter_path=args.adapter_path,
+                        output=temporary,
+                    )
+                )
                 temporary.replace(path)
             else:
                 path.write_text(content, encoding="utf-8", newline="\n")

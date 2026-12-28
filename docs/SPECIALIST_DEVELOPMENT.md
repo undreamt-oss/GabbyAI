@@ -266,6 +266,31 @@ judgments, with a combined limit of 64 candidates. The selected config and candi
 include evaluation scores and indexing/evaluation timings. It is not the full AutoRAG experiment
 runner: embedding, reranking, and query-transformation candidate orchestration remain future work.
 
+## Version and package a specialist
+
+`gabby specialist init --project` now creates a `specialist.yaml` manifest alongside the agent,
+knowledge and evaluation starters. The manifest has its own format version and specialist SemVer;
+it references a single agent/model and can list multiple knowledge bases independently of that
+model. Knowledge entries record a backend/reference and optional embedding and retrieval settings.
+Evaluation datasets are validated against their declared kind.
+
+Validate the manifest and create/inspect a deterministic, checksummed `.gabsp` archive:
+
+```sh
+gabby specialist package validate ./specialist/specialist.yaml
+gabby specialist package pack ./specialist/specialist.yaml \
+  --output ./dist/customer-support.gabsp
+gabby specialist package inspect ./dist/customer-support.gabsp
+```
+
+The archive contains the manifest, referenced `agent.yaml`, and evaluation datasets. Foundation
+weights, PEFT adapter weights, and knowledge-base data remain external, avoiding a second copy of
+large or deployment-owned artifacts. Resolve those references and provide credentials at the
+deployment host. The archive currently provides a validated, portable configuration/evaluation
+bundle; automatic package resolution and knowledge-provider initialization in the runtime are not
+part of this release. Package checksums detect accidental changes but do not authenticate a
+publisher; do not treat an unsigned archive as trusted provenance.
+
 ## Current support and planned integrations
 
 | Goal area | Available today | Not yet supplied as a first-party workflow |
@@ -273,7 +298,7 @@ runner: embedding, reranking, and query-transformation candidate orchestration r
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap/top-k sweeps | Full AutoRAG orchestration across embedding, reranking, and query-transform candidates |
 | Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, read-only adapter inspection, and local text-only PEFT adapter inference | Adapter merging, tool-calling inference for local adapters, and model-specific hardware-fit estimation |
-| Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
+| Packaging | Versioned specialist manifests and checksummed `.gabsp` archives for one agent/model plus external knowledge/evaluation references; signed skill packages | Runtime package resolution, provider initialization from packaged references, and publisher authentication for specialist archives |
 
 `huggingface_peft` loads a trusted local LoRA adapter with its declared base model for text-only
 inference. It requires the optional `finetuning` dependencies and safetensors adapter weights; it
@@ -293,6 +318,7 @@ recommendation.
 - `gabby specialist finetune preflight CONFIG.yaml`: inspect local fine-tuning dependencies and available resources without loading a model or starting training.
 - `gabby specialist finetune train CONFIG.yaml [--resume-from-checkpoint DIR]`: train an SFT LoRA/QLoRA adapter locally or resume a trusted compatible checkpoint using the optional Hugging Face training extras.
 - `gabby specialist adapter inspect DIR`: inspect and fingerprint a local PEFT LoRA adapter bundle without loading model weights.
+- `gabby specialist package validate MANIFEST.yaml`, `pack MANIFEST.yaml --output FILE.gabsp`, and `inspect FILE.gabsp`: validate, create, or inspect a versioned specialist configuration bundle.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
