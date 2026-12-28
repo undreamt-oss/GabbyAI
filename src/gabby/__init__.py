@@ -157,6 +157,7 @@ from .finetuning_preflight import (
     FineTuningPreflightReport,
     inspect_finetuning_environment,
 )
+from .finetuning_runtime import HuggingFacePeftProvider
 from .finetuning_trainer import (
     FineTuningRunReport,
     FineTuningTrainingError,
@@ -491,6 +492,7 @@ __all__ = [
     "ModelResponse",
     "ModelStreamDelta",
     "HuggingFaceInferenceProvider",
+    "HuggingFacePeftProvider",
     "GeminiProvider",
     "HybridRetriever",
     "RerankingRetriever",

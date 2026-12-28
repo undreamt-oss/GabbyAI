@@ -53,7 +53,7 @@ description: Helps with code questions using an explicitly supplied environment.
 greeting_message: "Hi! What would you like help with?"
 
 model:
-  provider: openai_compatible # or ollama, huggingface, anthropic, gemini
+  provider: openai_compatible # or ollama, huggingface, huggingface_peft, anthropic, gemini
   model: your-model-name      # for example qwen3:8b with Ollama
   # base_url: https://api.example.com/v1
   # api_key_env: MODEL_API_KEY
@@ -203,6 +203,38 @@ Face model ID and can include the router's provider-selection suffix, for exampl
 adapter supports the router's OpenAI-compatible chat completion contract. See the upstream
 [Hugging Face Inference Providers documentation](https://huggingface.co/docs/inference-providers/index)
 for model and provider availability.
+
+For local inference with a trained PEFT LoRA adapter, use the `finetuning` extra and configure
+`provider: huggingface_peft` with the adapter's base-model ID and local adapter directory:
+
+```yaml
+model:
+  provider: huggingface_peft
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  adapter_path: ./specialist/finetuning/output
+  api_key_env: HF_TOKEN # only needed for gated/private base models
+  device_map: auto
+  dtype: auto
+  max_new_tokens: 512
+```
+
+Gabby loads the base model and adapter on the first model call, keeps them in memory for the
+agent's lifetime, and releases them when the agent closes. Use only trusted adapters; the runtime
+requires `adapter_model.safetensors` and does not load pickle-based adapter weights. Set
+`model.revision` when using an external adapter without a saved base-model revision; adapters
+produced by Gabby's current trainer use their run manifest to pin the resolved revision. This
+provider uses the Transformers chat template and currently supports text-only agents: tool calling,
+constrained response formats, and incremental local streaming are not supported. The adapter is
+never uploaded by Gabby.
+
+The starter CLI can generate the configuration skeleton too:
+
+```sh
+gabby init specialist.yaml \
+  --model-provider huggingface_peft \
+  --model Qwen/Qwen2.5-0.5B-Instruct \
+  --adapter-path ./specialist/finetuning/output
+```
 
 For the native Anthropic Messages API, set `provider: anthropic` and use an Anthropic model ID.
 GabbyAI reads `ANTHROPIC_API_KEY` by default; set `model.api_key_env` to use another environment

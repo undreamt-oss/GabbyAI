@@ -75,9 +75,11 @@ user guide](README_GUIDE.md#host-context-for-personalization), and the [stateles
 ## Models and execution
 
 - **Built-in chat providers:** OpenAI-compatible APIs (including the `openai` configuration alias),
-  Ollama, Hugging Face Inference Providers, Anthropic Messages, and Google Gemini. Built-in
-  providers support normalized tool calls; streaming is available through the runtime and HTTP
-  interfaces. Provider credentials come from the host environment or injected providers.
+  Ollama, Hugging Face Inference Providers, local Hugging Face PEFT adapters, Anthropic Messages,
+  and Google Gemini. Hosted providers support normalized tool calls; the local PEFT provider is
+  text-only and requires the optional `finetuning` dependencies. Streaming is available through the
+  runtime and HTTP interfaces for providers that implement it. Provider credentials come from the
+  host environment or injected providers.
 - **Model boundary controls:** built-in remote provider endpoints require HTTPS; loopback HTTP is
   allowed for local inference. Model request and response sizes are bounded. The default payload
   filter redacts common email, phone, token, and cloud-key patterns and blocks a small set of direct
