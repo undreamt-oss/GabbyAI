@@ -86,6 +86,15 @@ def _parser() -> argparse.ArgumentParser:
         "specialist", help="Create or operate a specialist using current Gabby capabilities"
     )
     specialist_actions = specialist.add_subparsers(dest="specialist_action", required=True)
+    specialist_dataset = specialist_actions.add_parser(
+        "dataset", help="Validate specialist evaluation datasets"
+    )
+    dataset_actions = specialist_dataset.add_subparsers(dest="dataset_action", required=True)
+    dataset_validate = dataset_actions.add_parser(
+        "validate", help="Validate a JSONL agent or retrieval evaluation dataset"
+    )
+    dataset_validate.add_argument("kind", choices=("agent", "retrieval"))
+    dataset_validate.add_argument("path", type=Path)
     specialist_init = specialist_actions.add_parser(
         "init", help="Create a specialist agent definition (alias for gabby init)"
     )
@@ -502,6 +511,9 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             _create_agent_template(args)
             return 0
         if args.command == "specialist":
+            if args.specialist_action == "dataset":
+                _validate_specialist_dataset(args)
+                return 0
             if args.project:
                 _create_specialist_project(args)
                 return 0
@@ -1112,6 +1124,15 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
         raise
     print(f"Created specialist project at {destination}")
     print("Next: edit agent.yaml, add knowledge sources, and replace evaluation examples.")
+
+
+def _validate_specialist_dataset(args: argparse.Namespace) -> None:
+    """Validate one bounded evaluation dataset using Gabby's runtime schema."""
+    if args.kind == "agent":
+        cases = load_evaluation_dataset(args.path)
+    else:
+        cases = load_retrieval_evaluation_dataset(args.path)
+    print(f"Valid {args.kind} evaluation dataset: {len(cases)} cases ({args.path})")
 
 
 def _create_skill_template(args: argparse.Namespace) -> None:
