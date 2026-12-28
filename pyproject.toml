@@ -68,7 +68,7 @@ crewai = ["crewai>=1,<2"]
 llama-index = ["llama-index-core>=0.14,<0.15"]
 finetuning = [
   "accelerate>=1.2,<2",
-  "datasets>=3.3,<5",
+  "datasets>=5.0.1,<6",
   "peft>=0.18,<1",
   "torch>=2.6,<3",
   "transformers>=4.57,<6",
@@ -77,7 +77,7 @@ finetuning = [
 qlora = [
   "accelerate>=1.2,<2",
   "bitsandbytes>=0.45,<1",
-  "datasets>=3.3,<5",
+  "datasets>=5.0.1,<6",
   "peft>=0.18,<1",
   "torch>=2.6,<3",
   "transformers>=4.57,<6",
