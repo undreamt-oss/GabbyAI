@@ -245,9 +245,11 @@ Evaluation results are evidence for the tested dataset and configuration, not a 
 general answer quality, faithfulness, or production readiness. Compare runs using the same dataset
 and record provider/model revisions and configuration alongside the results.
 
-Use a labeled retrieval dataset to compare chunking candidates in isolated temporary indexes. This
-does not alter the active SQLite database; review the report and apply its selected sizes when you
-next ingest the knowledge sources:
+Use a labeled retrieval dataset to compare chunk size, overlap, and retrieval depth (`top-k`)
+candidates. Each chunking pair is ingested into an isolated temporary index, then its `top-k`
+values are measured against the same judgments. This does not alter the active SQLite database;
+review the ranked report and selected config before applying the chunking values when you next
+ingest the knowledge sources:
 
 ```sh
 gabby knowledge optimize ./specialist/knowledge \
@@ -255,19 +257,21 @@ gabby knowledge optimize ./specialist/knowledge \
   --chunker paragraph \
   --chunk-sizes 256 512 1024 \
   --chunk-overlaps 0 64 \
+  --top-k 3 5 10 \
   --output ./.gabby/chunk-optimization.json
 ```
 
-This first-party sweep measures chunking configurations against the supplied judgments. It is not
-the full AutoRAG experiment runner: embedding, reranking, query-transformation, and context-selection
-candidate orchestration remain future work.
+This first-party sweep measures chunking and retrieval-depth configurations against the supplied
+judgments, with a combined limit of 64 candidates. The selected config and candidate reports
+include evaluation scores and indexing/evaluation timings. It is not the full AutoRAG experiment
+runner: embedding, reranking, and query-transformation candidate orchestration remain future work.
 
 ## Current support and planned integrations
 
 | Goal area | Available today | Not yet supplied as a first-party workflow |
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
-| RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
+| RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap/top-k sweeps | Full AutoRAG orchestration across embedding, reranking, and query-transform candidates |
 | Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, and read-only adapter inspection/fingerprinting | Adapter loading/merging and model-specific hardware-fit estimation |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
@@ -291,7 +295,7 @@ recommendation.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
-  local knowledge store and compare chunking candidates.
+  local knowledge store and compare measured chunking and retrieval-depth candidates.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
 - `gabby evaluate`: run end-to-end agent regression cases.
 - `gabby skill`: package and manage reusable signed skills.

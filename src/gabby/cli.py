@@ -294,7 +294,7 @@ def _parser() -> argparse.ArgumentParser:
         "--database", required=True, type=Path, help="SQLite FTS5 knowledge database path"
     )
     optimize = knowledge_actions.add_parser(
-        "optimize", help="Compare chunking configurations against a retrieval dataset"
+        "optimize", help="Measure chunking and retrieval-depth candidates against a dataset"
     )
     optimize.add_argument("root", type=Path, help="Directory containing knowledge sources")
     optimize.add_argument(
@@ -319,6 +319,13 @@ def _parser() -> argparse.ArgumentParser:
         nargs="+",
         default=(0, 64),
         help="Candidate overlaps (characters for paragraph, tokens for llamaindex)",
+    )
+    optimize.add_argument(
+        "--top-k",
+        type=int,
+        nargs="+",
+        default=(3, 5, 10),
+        help="Candidate retrieval result counts to measure (default: 3 5 10)",
     )
     optimize.add_argument(
         "--output",
@@ -1659,15 +1666,19 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
                 strategy=args.chunker,
                 chunk_sizes=args.chunk_sizes,
                 chunk_overlaps=args.chunk_overlaps,
+                top_ks=args.top_k,
             )
         except ImportError as exc:
             raise ConfigError(str(exc)) from None
-        output = json.dumps(
-            optimization_report.as_dict(),
-            ensure_ascii=True,
-            sort_keys=True,
-            indent=2,
-        ) + "\n"
+        output = (
+            json.dumps(
+                optimization_report.as_dict(),
+                ensure_ascii=True,
+                sort_keys=True,
+                indent=2,
+            )
+            + "\n"
+        )
         if args.output is not None:
             path = args.output.expanduser()
             try:
