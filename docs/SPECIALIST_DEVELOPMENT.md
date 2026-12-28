@@ -212,6 +212,29 @@ the ingestion report records the strategy and configured chunk sizes.
 For embeddings or external vector databases, use the documented provider and store interfaces.
 Gabby does not require retraining a model to add knowledge.
 
+Use named knowledge bases when a project needs independent corpora or chunking settings. Each name
+has its own source directory, local index, and retrieval evaluation target; the catalog is
+independent of the selected model:
+
+```sh
+gabby knowledge base init product-docs --root ./knowledge/product
+gabby knowledge base init support-policy --root ./knowledge/support \
+  --chunker llamaindex --chunk-size 512 --chunk-overlap 64
+gabby knowledge base list
+gabby knowledge base ingest product-docs
+gabby knowledge base search product-docs "refund window"
+gabby knowledge base evaluate product-docs --dataset ./evaluations/product-retrieval.jsonl
+gabby knowledge base delete product-docs retired-policy.md
+gabby run ./specialist/agent.yaml "Answer using product documentation" \
+  --knowledge-db ./.gabby/knowledge/product-docs.db
+```
+
+The default catalog is `./.gabby/knowledge-bases`. `show NAME` displays the resolved paths;
+`forget NAME` removes the catalog entry but never deletes the source directory or database.
+Named-base CLI operations currently manage local SQLite FTS5 indexes. They can be paired with any
+supported model provider; selecting a LlamaIndex chunker is optional and requires the
+`llama-index` extra.
+
 ## Check local readiness
 
 Run a local configuration check before a model call:
@@ -295,7 +318,7 @@ publisher; do not treat an unsigned archive as trusted provenance.
 
 | Goal area | Available today | Not yet supplied as a first-party workflow |
 | --- | --- | --- |
-| Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
+| Knowledge integration | Bounded local file ingestion, named independent SQLite FTS5 knowledge bases, per-base LlamaIndex sentence chunking, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed lifecycle for remote/vector-store knowledge bases |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap/top-k sweeps | Full AutoRAG orchestration across embedding, reranking, and query-transform candidates |
 | Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, read-only adapter inspection, and local text-only PEFT adapter inference | Adapter merging, tool-calling inference for local adapters, and model-specific hardware-fit estimation |
 | Packaging | Versioned specialist manifests and checksummed `.gabsp` archives for one agent/model plus external knowledge/evaluation references; signed skill packages | Runtime package resolution, provider initialization from packaged references, and publisher authentication for specialist archives |
@@ -323,6 +346,8 @@ recommendation.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
   local knowledge store and compare measured chunking and retrieval-depth candidates.
+- `gabby knowledge base init|list|show|ingest|status|search|delete|evaluate|forget`: manage independent,
+  named local knowledge bases without tying them to a model provider.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
 - `gabby evaluate`: run end-to-end agent regression cases.
 - `gabby skill`: package and manage reusable signed skills.
