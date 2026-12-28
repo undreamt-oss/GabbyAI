@@ -18,9 +18,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 MAX_SFT_DATASET_BYTES = 1024 * 1024 * 1024
 MAX_SFT_EXAMPLE_BYTES = 1024 * 1024
@@ -57,6 +60,35 @@ class SFTDatasetValidationReport:
             "total_content_characters": self.total_content_characters,
             "dataset_bytes": self.dataset_bytes,
             "sha256": self.sha256,
+        }
+
+
+@dataclass(frozen=True)
+class SFTDatasetSplitReport:
+    """Reproducible train/validation outputs and their source/output fingerprints."""
+
+    train_example_count: int
+    validation_example_count: int
+    seed: int
+    requested_validation_fraction: float
+    actual_validation_fraction: float
+    source_sha256: str
+    train_sha256: str
+    validation_sha256: str
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-ready split manifest without conversation contents."""
+        return {
+            "version": 1,
+            "algorithm": "seeded-content-group-hash-v1",
+            "seed": self.seed,
+            "requested_validation_fraction": self.requested_validation_fraction,
+            "actual_validation_fraction": self.actual_validation_fraction,
+            "train_example_count": self.train_example_count,
+            "validation_example_count": self.validation_example_count,
+            "source_sha256": self.source_sha256,
+            "train_sha256": self.train_sha256,
+            "validation_sha256": self.validation_sha256,
         }
 
 
@@ -177,6 +209,185 @@ def load_sft_dataset(path: str | Path) -> SFTDatasetValidationReport:
         dataset_bytes=total_bytes,
         sha256=digest.hexdigest(),
     )
+
+
+def split_sft_dataset(
+    path: str | Path,
+    output_dir: str | Path,
+    *,
+    validation_fraction: float = 0.1,
+    seed: int = 42,
+) -> SFTDatasetSplitReport:
+    """Create deterministic train/validation JSONL files without loading corpus text in memory.
+
+    Identical conversations are assigned to the same split to avoid exact-example leakage.
+    The new output directory contains ``train.jsonl``, ``validation.jsonl``, and
+    ``manifest.json``. Existing output directories are never overwritten.
+    """
+    if (
+        isinstance(validation_fraction, bool)
+        or not isinstance(validation_fraction, (int, float))
+        or not math.isfinite(validation_fraction)
+        or not 0 < validation_fraction < 1
+    ):
+        raise SFTDatasetError("validation_fraction must be finite and between 0 and 1")
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**64:
+        raise SFTDatasetError("seed must be an integer from 0 through 2^64 - 1")
+    source_report = load_sft_dataset(path)
+    source_path = Path(path).expanduser()
+    output_path = Path(output_dir).expanduser()
+    if not output_path.parent.is_dir():
+        raise SFTDatasetError("output directory parent must already exist")
+
+    group_counts = _sft_content_groups(source_path, source_report.sha256, seed)
+    if len(group_counts) < 2:
+        raise SFTDatasetError("at least two distinct conversations are required for a split")
+    target_count = max(
+        1,
+        min(
+            source_report.example_count - 1,
+            round(source_report.example_count * validation_fraction),
+        ),
+    )
+    ordered_groups = sorted(
+        group_counts,
+        key=lambda signature: (
+            hashlib.sha256(seed.to_bytes(8, "big") + signature).digest(),
+            signature,
+        ),
+    )
+    validation_signatures: set[bytes] = set()
+    validation_count = 0
+    for signature in ordered_groups[:-1]:
+        validation_signatures.add(signature)
+        validation_count += group_counts[signature]
+        if validation_count >= target_count:
+            break
+
+    try:
+        output_path.mkdir()
+    except OSError:
+        raise SFTDatasetError("output directory already exists or cannot be created") from None
+    try:
+        train_path = output_path / "train.jsonl"
+        validation_path = output_path / "validation.jsonl"
+        train_count, train_digest, validation_count, validation_digest = _write_sft_split(
+            source_path,
+            source_report.sha256,
+            seed,
+            validation_signatures,
+            train_path,
+            validation_path,
+        )
+        report = SFTDatasetSplitReport(
+            train_example_count=train_count,
+            validation_example_count=validation_count,
+            seed=seed,
+            requested_validation_fraction=float(validation_fraction),
+            actual_validation_fraction=validation_count / source_report.example_count,
+            source_sha256=source_report.sha256,
+            train_sha256=train_digest,
+            validation_sha256=validation_digest,
+        )
+        (output_path / "manifest.json").write_text(
+            json.dumps(report.as_dict(), ensure_ascii=True, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        return report
+    except Exception:
+        shutil.rmtree(output_path, ignore_errors=True)
+        raise
+
+
+def _sft_content_groups(path: Path, expected_sha256: str, seed: int) -> dict[bytes, int]:
+    digest = hashlib.sha256()
+    groups: dict[bytes, int] = {}
+    try:
+        with path.open("rb") as stream:
+            for line_number, line in _bounded_sft_lines(stream):
+                digest.update(line)
+                if not line.strip():
+                    continue
+                signature = _message_signature(line, line_number)
+                groups[signature] = groups.get(signature, 0) + 1
+    except OSError:
+        raise SFTDatasetError("SFT dataset could not be read during split preparation") from None
+    if digest.hexdigest() != expected_sha256:
+        raise SFTDatasetError("SFT dataset changed during split preparation")
+    return groups
+
+
+def _write_sft_split(
+    source_path: Path,
+    expected_sha256: str,
+    seed: int,
+    validation_signatures: set[bytes],
+    train_path: Path,
+    validation_path: Path,
+) -> tuple[int, str, int, str]:
+    source_digest = hashlib.sha256()
+    train_digest = hashlib.sha256()
+    validation_digest = hashlib.sha256()
+    train_count = 0
+    validation_count = 0
+    try:
+        with (
+            source_path.open("rb") as source,
+            train_path.open("xb") as train,
+            validation_path.open("xb") as validation,
+        ):
+            for line_number, line in _bounded_sft_lines(source):
+                source_digest.update(line)
+                if not line.strip():
+                    continue
+                signature = _message_signature(line, line_number)
+                if signature in validation_signatures:
+                    validation.write(line)
+                    validation_digest.update(line)
+                    validation_count += 1
+                else:
+                    train.write(line)
+                    train_digest.update(line)
+                    train_count += 1
+    except OSError:
+        raise SFTDatasetError("Unable to write SFT split outputs") from None
+    if source_digest.hexdigest() != expected_sha256:
+        raise SFTDatasetError("SFT dataset changed while split outputs were being written")
+    return train_count, train_digest.hexdigest(), validation_count, validation_digest.hexdigest()
+
+
+def _message_signature(line: bytes, line_number: int) -> bytes:
+    try:
+        value = json.loads(line.decode("utf-8-sig" if line_number == 1 else "utf-8"))
+        messages = value["messages"]
+        canonical = json.dumps(
+            messages,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except (UnicodeDecodeError, KeyError, TypeError, ValueError):
+        raise SFTDatasetError(
+            "SFT dataset changed or became invalid during split preparation"
+        ) from None
+    return hashlib.sha256(canonical).digest()
+
+
+def _bounded_sft_lines(stream: BinaryIO) -> Iterator[tuple[int, bytes]]:
+    line_number = 0
+    total_bytes = 0
+    while True:
+        line = stream.readline(MAX_SFT_EXAMPLE_BYTES + 2)
+        if not line:
+            return
+        line_number += 1
+        total_bytes += len(line)
+        if len(line) > MAX_SFT_EXAMPLE_BYTES + 1:
+            raise SFTDatasetError(f"line {line_number} exceeds the 1 MiB example limit")
+        if total_bytes > MAX_SFT_DATASET_BYTES:
+            raise SFTDatasetError("SFT dataset exceeds the 1 GiB limit")
+        yield line_number, line
 
 
 def _validate_roles(roles: list[str], line_number: int) -> None:

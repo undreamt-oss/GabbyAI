@@ -135,7 +135,13 @@ from .execution import (
     ExecutionVersionConflict,
 )
 from .execution_sqlite import SQLiteCheckpointStore
-from .finetuning_data import SFTDatasetError, SFTDatasetValidationReport, load_sft_dataset
+from .finetuning_data import (
+    SFTDatasetError,
+    SFTDatasetSplitReport,
+    SFTDatasetValidationReport,
+    load_sft_dataset,
+    split_sft_dataset,
+)
 from .host_context import HostContext
 from .hybrid import HybridRetriever, RerankingRetriever
 from .indexing import (
@@ -430,6 +436,7 @@ __all__ = [
     "EmbeddingEvaluationError",
     "EmbeddingEvaluationReport",
     "SFTDatasetError",
+    "SFTDatasetSplitReport",
     "SFTDatasetValidationReport",
     "EmbeddingInputFormat",
     "EmbeddingResponseSizeError",
@@ -571,6 +578,7 @@ __all__ = [
     "optimize_chunking",
     "load_retrieval_evaluation_dataset",
     "load_sft_dataset",
+    "split_sft_dataset",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",
     "SkillTrustPolicy",
