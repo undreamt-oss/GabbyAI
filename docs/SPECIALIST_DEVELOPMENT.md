@@ -37,6 +37,21 @@ never overwrites an existing file, and does not download a model or create a tra
 package. Set the configured credential environment variable in your shell or secret manager; never
 put secret values in YAML.
 
+For a version-controlled starting layout with knowledge and evaluation placeholders, use
+`--project` and choose a path that does not already exist:
+
+```sh
+gabby specialist init ./specialist \
+  --project \
+  --template research \
+  --model-provider openai_compatible \
+  --model your-model-id
+```
+
+The scaffold contains `agent.yaml`, `knowledge/`, example agent and retrieval JSONL datasets under
+`evaluations/`, a `.gitignore` for local state, and a README with next steps. Replace the example
+evaluation rows before treating a report as meaningful evidence.
+
 ## Add local knowledge
 
 Index supported text and documentation files into a local SQLite FTS5 store, then connect that store
@@ -93,6 +108,7 @@ recommendation.
 ## CLI map
 
 - `gabby specialist init`: create a specialist-oriented agent definition.
+- `gabby specialist init --project`: scaffold a project directory with evaluation starters.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge ingest|search|delete|evaluate`: manage and evaluate a local knowledge store.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
