@@ -2353,9 +2353,10 @@ async def _run_comparison_command(args: argparse.Namespace) -> int:
         "variants": reports,
         "interpretation": (
             "Pass rate is measured against the dataset's explicit output, tool, and error "
-            "expectations. It is not an automatic groundedness or faithfulness judgment. When "
-            "supplied, retrieval metrics measure source-ranking evidence separately; assess "
-            "whether answer claims are supported with human-reviewed judgments."
+            "expectations. Citation-support metrics use human-reviewed expected_citations labels "
+            "and verify emitted citations against the runtime retrieval trace; they are not an "
+            "automatic semantic judgment of every answer claim. When supplied, retrieval metrics "
+            "measure source-ranking evidence separately."
         ),
     }
     encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, indent=2) + "\n"

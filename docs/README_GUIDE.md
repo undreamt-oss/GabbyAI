@@ -1495,6 +1495,16 @@ exits with status 1 if any case fails, which makes it usable as a CI gate. Datas
 10 MiB and 1,000 cases; reports include checks, duration, trace IDs, and tool names, but omit
 generated text and structured values.
 
+For answer-support evidence, add `expected_citations` to a case using source labels manually
+reviewed as supporting the expected answer. The agent must emit each label as `[source:LABEL]`, and
+the label must also appear in that run's retrieval trace. Reports include citation precision and
+recall; a missing, unexpected, or not-retrieved citation fails the case. This is a citation-support
+check against human-curated labels, not an automatic semantic judgment of every generated claim.
+
+```json
+{"id":"refund-window","input":"How long does a refund take?","expected_contains":["five business days"],"expected_citations":["refund-policy.md"]}
+```
+
 The repository includes a small deterministic JSONL contract dataset at
 `tests/fixtures/evaluation/agent-regression.jsonl`. It shows a golden response, an adversarial
 request, and a jailbreak request with expected output and forbidden-tool checks. These fixtures
