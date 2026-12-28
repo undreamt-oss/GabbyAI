@@ -340,6 +340,14 @@ from .skill_trust import (
     SkillTrustPolicy,
     load_skill_trust_keys,
 )
+from .specialist_packages import (
+    KnowledgeResolver,
+    ResolvedSpecialist,
+    SpecialistKnowledgeReference,
+    SpecialistPackageError,
+    SpecialistPackageInfo,
+    resolve_specialist,
+)
 from .sqlite_tools import sqlite_query_tool
 from .tools import (
     CancellationToken,
@@ -440,6 +448,12 @@ __all__ = [
     "SessionStoreError",
     "SessionTurn",
     "SessionVersionConflict",
+    "ResolvedSpecialist",
+    "KnowledgeResolver",
+    "SpecialistKnowledgeReference",
+    "SpecialistPackageError",
+    "SpecialistPackageInfo",
+    "resolve_specialist",
     "AgentStreamEvent",
     "Authenticator",
     "AuthenticationUnavailable",

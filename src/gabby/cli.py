@@ -100,6 +100,7 @@ from .skill_trust import SkillTrustPolicy, load_skill_trust_keys
 from .specialist_packages import (
     inspect_specialist_package,
     pack_specialist,
+    resolve_specialist,
     validate_specialist_manifest,
 )
 
@@ -113,6 +114,15 @@ def _parser() -> argparse.ArgumentParser:
         "specialist", help="Create or operate a specialist using current Gabby capabilities"
     )
     specialist_actions = specialist.add_subparsers(dest="specialist_action", required=True)
+    specialist_run = specialist_actions.add_parser(
+        "run", help="Resolve a specialist manifest and run one stateless task"
+    )
+    specialist_run.add_argument("manifest", type=Path)
+    specialist_run.add_argument("input", help="Task to run with the packaged configuration")
+    specialist_run.add_argument(
+        "--knowledge-base-catalog", type=Path, default=Path("./.gabby/knowledge-bases")
+    )
+    _add_trusted_key_source_options(specialist_run)
     specialist_package = specialist_actions.add_parser(
         "package", help="Validate, package, or inspect a versioned specialist"
     )
@@ -837,6 +847,8 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             _create_agent_template(args)
             return 0
         if args.command == "specialist":
+            if args.specialist_action == "run":
+                return _run_specialist_command(args)
             if args.specialist_action == "doctor":
                 return _specialist_doctor(args.agent)
             if args.specialist_action == "adapter":
@@ -1201,6 +1213,36 @@ def _run_legacy_command(command: str, arguments: list[str]) -> None:
         raise typer.Exit(code=exit_code)
 
 
+def _run_specialist_command(args: argparse.Namespace) -> int:
+    """Resolve one portable specialist manifest and execute it without session state."""
+    trusted_keys = _resolve_trusted_skill_keys(
+        args.trusted_key, args.trusted_key_dir, required=False
+    )
+    trust_policy = SkillTrustPolicy(trusted_keys) if trusted_keys else None
+
+    def resolve_reference(reference: Any) -> Retriever:
+        knowledge_base = load_knowledge_base(
+            reference.uri, catalog_dir=args.knowledge_base_catalog
+        )
+        if knowledge_base.backend != reference.backend:
+            raise ConfigError(
+                f"Knowledge reference {reference.id!r} requires backend "
+                f"{reference.backend!r}, but catalog uses {knowledge_base.backend!r}"
+            )
+        return create_knowledge_store(knowledge_base)
+
+    resolved = resolve_specialist(
+        args.manifest,
+        knowledge_resolver=resolve_reference,
+        skill_trust_policy=trust_policy,
+    )
+    with resolved:
+        result = resolved.agent.run(args.input)
+        print(result.output)
+        print(f"\ntrace_id: {result.trace.trace_id}", file=sys.stderr)
+    return 0
+
+
 def _forward_command(command: str) -> Any:
     def forward(ctx: typer.Context) -> None:
         raw_args = ctx.obj
@@ -1496,7 +1538,7 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "knowledge_bases:\n"
             "  - id: primary\n"
             "    backend: sqlite_fts5\n"
-            "    uri: ./.gabby/knowledge/primary.db\n"
+            "    uri: primary\n"
             "    embedding: {}\n"
             "    retrieval:\n"
             "      top_k: 5\n"
@@ -1577,7 +1619,8 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "gabby knowledge base evaluate primary --dataset ./evaluations/retrieval.jsonl\n"
             "gabby specialist dataset validate agent ./evaluations/agent.jsonl\n"
             "gabby evaluate ./agent.yaml --dataset ./evaluations/agent.jsonl "
-            "--knowledge-db ./.gabby/knowledge/primary.db\n"
+            "--knowledge-base primary\n"
+            "gabby specialist run ./specialist.yaml \"Ask a representative question\"\n"
             "```\n\n"
             "## Prepare fine-tuning data\n\n"
             "Replace the example in `finetuning/sft.jsonl` with conversational SFT examples, "

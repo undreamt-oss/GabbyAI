@@ -400,10 +400,42 @@ gabby specialist package inspect ./dist/customer-support.gabsp
 The archive contains the manifest, referenced `agent.yaml`, and evaluation datasets. Foundation
 weights, PEFT adapter weights, and knowledge-base data remain external, avoiding a second copy of
 large or deployment-owned artifacts. Resolve those references and provide credentials at the
-deployment host. The archive currently provides a validated, portable configuration/evaluation
-bundle; automatic package resolution and knowledge-provider initialization in the runtime are not
-part of this release. Package checksums detect accidental changes but do not authenticate a
-publisher; do not treat an unsigned archive as trusted provenance.
+deployment host. Resolve the manifest or checksummed `.gabsp` archive directly for a stateless run.
+The CLI resolves each `knowledge_bases[].uri` as a named catalog entry and checks that its backend
+matches the manifest:
+
+```sh
+gabby specialist run ./specialist/specialist.yaml \
+  "Answer using the product documentation" \
+  --knowledge-base-catalog ./.gabby/knowledge-bases
+```
+
+The Python API accepts an explicit resolver so an application can map package references to its
+own local or remote stores without a global registry or session state:
+
+```python
+from gabby import create_knowledge_store, load_knowledge_base, resolve_specialist
+
+def resolve_reference(reference):
+    base = load_knowledge_base(reference.uri)
+    if base.backend != reference.backend:
+        raise ValueError("specialist backend does not match the configured knowledge base")
+    return create_knowledge_store(base)
+
+specialist = resolve_specialist(
+    "./dist/customer-support.gabsp", knowledge_resolver=resolve_reference
+)
+with specialist:
+    result = specialist.agent.run("Answer using the product documentation")
+```
+
+The resolver applies the packaged model, policy, persona, verification, environment, and tools
+from `agent.yaml`; it combines resolved knowledge retrievers in stable round-robin order. A custom
+resolver receives each reference's backend, URI, embedding settings, and retrieval settings. The
+checksummed `.gabsp` archive is materialized in a temporary directory and removed when the
+`ResolvedSpecialist` context closes; use `async with` and `await specialist.agent.arun(...)` in an
+async host. Injected retrievers remain owned by the host. Package signatures and publisher
+authentication are not provided.
 
 ## Current support and planned integrations
 
@@ -412,7 +444,7 @@ publisher; do not treat an unsigned archive as trusted provenance.
 | Knowledge integration | Bounded local file ingestion, named independent SQLite FTS5 knowledge bases, per-base LlamaIndex sentence chunking, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed lifecycle for remote/vector-store knowledge bases |
 | RAG optimization | Retrieval and embedding evaluation, measured local chunk-size/overlap/top-k sweeps, and an optional upstream AutoRAG CLI bridge for configured search-space evaluation and best-config export | A unified Gabby-native search-space schema across local and remote providers |
 | Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, read-only adapter inspection, and local text-only PEFT adapter inference | Adapter merging, tool-calling inference for local adapters, and model-specific hardware-fit estimation |
-| Packaging | Versioned specialist manifests and checksummed `.gabsp` archives for one agent/model plus external knowledge/evaluation references; signed skill packages | Runtime package resolution, provider initialization from packaged references, and publisher authentication for specialist archives |
+| Packaging | Versioned specialist manifests, stateless runtime resolution of one agent/model plus explicit knowledge references, and checksummed `.gabsp` archives for transport; signed skill packages | Publisher authentication for specialist archives |
 
 `huggingface_peft` loads a trusted local LoRA adapter with its declared base model for text-only
 inference. It requires the optional `finetuning` dependencies and safetensors adapter weights; it
@@ -433,6 +465,7 @@ recommendation.
 - `gabby specialist finetune train CONFIG.yaml [--resume-from-checkpoint DIR]`: train an SFT LoRA/QLoRA adapter locally or resume a trusted compatible checkpoint using the optional Hugging Face training extras.
 - `gabby specialist adapter inspect DIR`: inspect and fingerprint a local PEFT LoRA adapter bundle without loading model weights.
 - `gabby specialist package validate MANIFEST.yaml`, `pack MANIFEST.yaml --output FILE.gabsp`, and `inspect FILE.gabsp`: validate, create, or inspect a versioned specialist configuration bundle.
+- `gabby specialist run MANIFEST.yaml INPUT`: resolve model/governance configuration and host-owned knowledge references, then run one stateless task.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
