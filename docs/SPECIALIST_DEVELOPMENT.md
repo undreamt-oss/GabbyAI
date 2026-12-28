@@ -50,7 +50,8 @@ gabby specialist init ./specialist \
 
 The scaffold contains `agent.yaml`, `knowledge/`, example agent and retrieval JSONL datasets under
 `evaluations/`, a `.gitignore` for local state, and a README with next steps. Replace the example
-evaluation rows before treating a report as meaningful evidence.
+evaluation rows before treating a report as meaningful evidence. The generated README includes
+commands to index, inspect, search, and evaluate the local knowledge store.
 
 ## Prepare and validate evaluation data
 

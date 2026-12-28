@@ -123,9 +123,12 @@ def _parser() -> argparse.ArgumentParser:
         default="openai_compatible",
         help="Built-in model provider name (default: openai_compatible)",
     )
-    specialist_init.add_argument("--model", help="Provider model identifier (otherwise a placeholder)")
     specialist_init.add_argument(
-        "--api-key-env", help="Credential environment variable (provider-specific default if omitted)"
+        "--model", help="Provider model identifier (otherwise a placeholder)"
+    )
+    specialist_init.add_argument(
+        "--api-key-env",
+        help="Credential environment variable (provider-specific default if omitted)",
     )
     specialist_init.add_argument(
         "--project",
@@ -1105,18 +1108,46 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
     destination = args.output.expanduser()
     files = {
         "agent.yaml": "agent",
-        "evaluations/agent.jsonl": '{"id":"replace-me","input":"Ask a representative question","expected_contains":["expected phrase"]}\n',
-        "evaluations/retrieval.jsonl": '{"id":"replace-me","query":"Ask a retrieval question","relevant_sources":["relative/source.md"]}\n',
+        "evaluations/agent.jsonl": (
+            '{"id":"replace-me","input":"Ask a representative question",'
+            '"expected_contains":["expected phrase"]}\n'
+        ),
+        "evaluations/retrieval.jsonl": (
+            '{"id":"replace-me","query":"Ask a retrieval question",'
+            '"relevant_sources":["relative/source.md"]}\n'
+        ),
         "knowledge/.gitkeep": "",
         ".gitignore": ".gabby/\n.env\n.venv/\n__pycache__/\n",
         "README.md": (
             "# Specialist project\n\n"
-            "1. Configure the model in `agent.yaml`; keep credentials in environment variables.\n"
-            "2. Add supported source files under `knowledge/`.\n"
-            "3. Index them with `gabby knowledge ingest ./knowledge --database ./.gabby/knowledge.db`.\n"
-            "4. Edit the JSONL evaluation examples, then run retrieval and agent evaluation.\n\n"
+            "## Configure\n\n"
+            "Set a real model identifier in `agent.yaml` and provide its configured credential "
+            "through an environment variable or secret manager. Never commit secret values. Add "
+            "supported source files under `knowledge/`.\n\n"
+            "## Build and inspect the knowledge index\n\n"
+            "```sh\n"
+            "gabby knowledge ingest ./knowledge --database ./.gabby/knowledge.db\n"
+            "gabby knowledge status --database ./.gabby/knowledge.db\n"
+            "gabby knowledge search \"a representative question\" "
+            "--database ./.gabby/knowledge.db\n"
+            "```\n\n"
+            "Ingestion replaces each indexed file's prior chunks. To remove a source that was "
+            "deleted from disk, run `gabby knowledge delete ./knowledge path/to/file.md "
+            "--database ./.gabby/knowledge.db`.\n\n"
+            "## Evaluate\n\n"
+            "Replace the starter examples under `evaluations/` with representative cases, then "
+            "validate and run them:\n\n"
+            "```sh\n"
+            "gabby specialist dataset validate retrieval ./evaluations/retrieval.jsonl\n"
+            "gabby knowledge evaluate --dataset ./evaluations/retrieval.jsonl "
+            "--database ./.gabby/knowledge.db\n"
+            "gabby specialist dataset validate agent ./evaluations/agent.jsonl\n"
+            "gabby evaluate ./agent.yaml --dataset ./evaluations/agent.jsonl "
+            "--knowledge-db ./.gabby/knowledge.db\n"
+            "```\n\n"
             "This scaffold uses current Gabby features. It does not create a trained model, run "
-            "AutoRAG, or package fine-tuning adapters.\n"
+            "AutoRAG, or package fine-tuning adapters. The SQLite index is local development "
+            "state and is excluded from version control.\n"
         ),
     }
     if destination.exists():
@@ -1147,7 +1178,10 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
         shutil.rmtree(destination, ignore_errors=True)
         raise
     print(f"Created specialist project at {destination}")
-    print("Next: edit agent.yaml, add knowledge sources, and replace evaluation examples.")
+    print(
+        "Next: follow the generated README to configure, index, inspect, "
+        "and evaluate your specialist."
+    )
 
 
 def _validate_specialist_dataset(args: argparse.Namespace) -> None:
