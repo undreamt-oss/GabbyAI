@@ -20,6 +20,7 @@ import argparse
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
 import math
 import os
@@ -95,6 +96,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     dataset_validate.add_argument("kind", choices=("agent", "retrieval"))
     dataset_validate.add_argument("path", type=Path)
+    dataset_fingerprint = dataset_actions.add_parser(
+        "fingerprint", help="Validate a dataset and print its content SHA-256"
+    )
+    dataset_fingerprint.add_argument("kind", choices=("agent", "retrieval"))
+    dataset_fingerprint.add_argument("path", type=Path)
     specialist_doctor = specialist_actions.add_parser(
         "doctor", help="Check a specialist definition and local provider prerequisites"
     )
@@ -518,7 +524,10 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             if args.specialist_action == "doctor":
                 return _specialist_doctor(args.agent)
             if args.specialist_action == "dataset":
-                _validate_specialist_dataset(args)
+                if args.dataset_action == "validate":
+                    _validate_specialist_dataset(args)
+                else:
+                    _fingerprint_specialist_dataset(args)
                 return 0
             if args.project:
                 _create_specialist_project(args)
@@ -1139,6 +1148,21 @@ def _validate_specialist_dataset(args: argparse.Namespace) -> None:
     else:
         cases = load_retrieval_evaluation_dataset(args.path)
     print(f"Valid {args.kind} evaluation dataset: {len(cases)} cases ({args.path})")
+
+
+def _fingerprint_specialist_dataset(args: argparse.Namespace) -> None:
+    """Validate and fingerprint exact dataset bytes for reproducible experiment records."""
+    if args.kind == "agent":
+        cases = load_evaluation_dataset(args.path)
+    else:
+        cases = load_retrieval_evaluation_dataset(args.path)
+    try:
+        payload = args.path.read_bytes()
+    except OSError as exc:
+        raise ConfigError(f"Unable to read dataset {args.path}: {exc}") from None
+    digest = hashlib.sha256(payload).hexdigest()
+    print(f"Valid {args.kind} evaluation dataset: {len(cases)} cases")
+    print(f"sha256:{digest}  {args.path}")
 
 
 def _specialist_doctor(path: Path) -> int:

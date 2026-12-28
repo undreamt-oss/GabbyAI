@@ -66,6 +66,14 @@ Agent cases need at least one expected output, expected phrase, expected error, 
 or structured/verification expectation. Retrieval cases need a query and one or more exact relevant
 source names. Keep datasets version controlled and review them for sensitive data before committing.
 This validates evaluation datasets; Gabby does not currently generate fine-tuning datasets or splits.
+For experiment records, print a stable digest of the exact dataset bytes after schema validation:
+
+```sh
+gabby specialist dataset fingerprint agent ./specialist/evaluations/agent.jsonl
+```
+
+Record the reported SHA-256 together with the model identifier, provider configuration, and
+evaluation command. Reformatting JSONL changes the digest even if the parsed cases remain equivalent.
 
 ## Add local knowledge
 
@@ -139,6 +147,7 @@ recommendation.
 - `gabby specialist init`: create a specialist-oriented agent definition.
 - `gabby specialist init --project`: scaffold a project directory with evaluation starters.
 - `gabby specialist dataset validate agent|retrieval PATH`: catch malformed evaluation cases early.
+- `gabby specialist dataset fingerprint agent|retrieval PATH`: validate and identify exact dataset bytes.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge ingest|search|delete|evaluate`: manage and evaluate a local knowledge store.
