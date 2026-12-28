@@ -268,6 +268,43 @@ Evaluation results are evidence for the tested dataset and configuration, not a 
 general answer quality, faithfulness, or production readiness. Compare runs using the same dataset
 and record provider/model revisions and configuration alongside the results.
 
+To run one end-to-end dataset against several configurations, create a comparison manifest. Paths
+are relative to the manifest; each variant can point to a different agent definition and optional
+SQLite knowledge database. Keep the cases, provider/model revisions, and index snapshots fixed when
+you want an interpretable comparison:
+
+```yaml
+format: gabby-evaluation-comparison/v1
+dataset: ./evaluation.jsonl
+retrieval_dataset: ./retrieval.jsonl
+repeat: 2
+variants:
+  - id: base
+    agent: ./base-agent.yaml
+  - id: rag
+    agent: ./base-agent.yaml
+    knowledge_db: ../.gabby/base-knowledge.db
+  - id: fine-tuned
+    agent: ./fine-tuned-agent.yaml
+  - id: fine-tuned-rag
+    agent: ./fine-tuned-agent.yaml
+    knowledge_db: ../.gabby/base-knowledge.db
+```
+
+Run the matrix and save its machine-readable report:
+
+```sh
+gabby compare ./comparison.yaml --output ./comparison-report.json
+```
+
+The report includes the golden dataset SHA-256, per-variant pass rate and delta against the first
+variant, consistency, errors, latency, tokens, and (when a retrieval dataset and knowledge database
+are both supplied) source-ranking precision, recall, reciprocal rank, and NDCG. A failed case in
+any variant returns a nonzero exit status after all variants are reported. Retrieval ranking is
+not answer groundedness: use human-reviewed claim-to-source judgments when making faithfulness
+claims. Comparison executes each configured agent as-is; a fine-tuned variant is still one model
+configuration, optionally paired with the same model's knowledge base.
+
 Use a labeled retrieval dataset to compare chunk size, overlap, and retrieval depth (`top-k`)
 candidates. Each chunking pair is ingested into an isolated temporary index, then its `top-k`
 values are measured against the same judgments. This does not alter the active SQLite database;

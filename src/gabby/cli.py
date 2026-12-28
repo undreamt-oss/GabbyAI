@@ -654,6 +654,14 @@ def _parser() -> argparse.ArgumentParser:
         help="SQLite knowledge database (default: ./.gabby/knowledge.db)",
     )
     _add_trusted_key_source_options(evaluation)
+    comparison = commands.add_parser(
+        "compare", help="Run one golden dataset against multiple specialist configurations"
+    )
+    comparison.add_argument("config", type=Path, help="YAML comparison manifest")
+    comparison.add_argument(
+        "--output", type=Path, help="Write the machine-readable comparison report to this file"
+    )
+    _add_trusted_key_source_options(comparison)
     embeddings = commands.add_parser("embeddings", help="Evaluate and inspect embedding providers")
     embedding_actions = embeddings.add_subparsers(dest="embedding_action", required=True)
     embedding_evaluate = embedding_actions.add_parser(
@@ -1055,6 +1063,8 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             return asyncio.run(_run_knowledge_command(args))
         if args.command == "embeddings":
             return asyncio.run(_run_embedding_evaluation_command(args))
+        if args.command == "compare":
+            return asyncio.run(_run_comparison_command(args))
         definition = load_agent(args.agent)
         if args.command == "evaluate":
             return asyncio.run(_run_evaluation_command(definition, args))
@@ -1228,6 +1238,7 @@ _COMMAND_HELP = {
     "skill": "Create, package, sign, inspect, or install skills.",
     "run": "Run one task with a configured agent.",
     "evaluate": "Run a bounded JSONL agent regression suite.",
+    "compare": "Compare several configured agents against one golden dataset.",
     "embeddings": "Evaluate and inspect embedding providers.",
     "serve": "Serve a configured agent over HTTP.",
 }
@@ -1256,7 +1267,7 @@ def interactive() -> None:
     try:
         workflow = _prompt_ask(
             "Workflow",
-            choices=["create", "validate", "run", "knowledge", "evaluate"],
+            choices=["create", "validate", "run", "knowledge", "evaluate", "compare"],
             default="run",
         )
         if workflow == "create":
@@ -1304,11 +1315,14 @@ def interactive() -> None:
             else:
                 query = _prompt_ask("Search query")
                 _run_legacy_command("knowledge", ["search", query, "--database", database])
-        else:
+        elif workflow == "evaluate":
             agent = _prompt_ask("Agent definition path", default="agent.yaml")
             dataset = _prompt_ask("Evaluation JSONL path")
             repeat = _prompt_ask("Repeat count", default="1")
             _run_legacy_command("evaluate", [agent, "--dataset", dataset, "--repeat", repeat])
+        else:
+            config = _prompt_ask("Comparison YAML path", default="comparison.yaml")
+            _run_legacy_command("compare", [config])
     except (KeyboardInterrupt, EOFError):
         console.print("[yellow]Cancelled.[/yellow]")
         raise typer.Exit(code=130) from None
@@ -2214,6 +2228,143 @@ async def _run_evaluation_command(definition: AgentDefinition, args: argparse.Na
         )
     )
     return 0 if report.passed_count == len(report.results) and regression_ok else 1
+
+
+async def _run_comparison_command(args: argparse.Namespace) -> int:
+    """Run the same bounded agent suite against each manifest candidate."""
+    source_path = args.config.expanduser().resolve()
+    try:
+        raw = source_path.read_bytes()
+    except OSError:
+        raise ConfigError("comparison manifest is unavailable") from None
+    if len(raw) > 1024 * 1024:
+        raise ConfigError("comparison manifest exceeds 1 MiB")
+    try:
+        manifest = yaml.safe_load(raw)
+    except (UnicodeDecodeError, yaml.YAMLError, RecursionError):
+        raise ConfigError("comparison manifest must be valid YAML") from None
+    if not isinstance(manifest, dict) or set(manifest) - {
+        "format",
+        "dataset",
+        "retrieval_dataset",
+        "repeat",
+        "variants",
+    }:
+        raise ConfigError("comparison manifest has unknown fields or is not a YAML object")
+    if manifest.get("format") != "gabby-evaluation-comparison/v1":
+        raise ConfigError("comparison manifest format must be gabby-evaluation-comparison/v1")
+    dataset_value = manifest.get("dataset")
+    variants = manifest.get("variants")
+    repeat = manifest.get("repeat", 1)
+    if not isinstance(dataset_value, str) or not dataset_value.strip():
+        raise ConfigError("comparison manifest requires a non-empty dataset path")
+    if isinstance(repeat, bool) or not isinstance(repeat, int) or not 1 <= repeat <= 100:
+        raise ConfigError("comparison repeat must be an integer between 1 and 100")
+    if not isinstance(variants, list) or not 2 <= len(variants) <= 8:
+        raise ConfigError("comparison manifest must define between 2 and 8 variants")
+
+    def resolve_manifest_path(value: Any, field_name: str) -> Path:
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"comparison variant {field_name} must be a non-empty path")
+        path = Path(value).expanduser()
+        return path if path.is_absolute() else source_path.parent / path
+
+    dataset_path = resolve_manifest_path(dataset_value, "dataset").resolve()
+    try:
+        dataset_bytes = dataset_path.read_bytes()
+    except OSError:
+        raise ConfigError("comparison dataset is unavailable") from None
+    cases = load_evaluation_dataset(dataset_path)
+    retrieval_dataset_value = manifest.get("retrieval_dataset")
+    retrieval_cases = None
+    retrieval_dataset_path = None
+    if retrieval_dataset_value is not None:
+        retrieval_dataset_path = resolve_manifest_path(
+            retrieval_dataset_value, "retrieval_dataset"
+        ).resolve()
+        retrieval_cases = load_retrieval_evaluation_dataset(retrieval_dataset_path)
+    variant_ids: set[str] = set()
+    candidates: list[tuple[str, Path, Path | None, AgentDefinition]] = []
+    for index, variant in enumerate(variants, start=1):
+        if not isinstance(variant, dict) or set(variant) - {"id", "agent", "knowledge_db"}:
+            raise ConfigError(f"comparison variant {index} has unknown fields or is not an object")
+        variant_id = variant.get("id")
+        if (
+            not isinstance(variant_id, str)
+            or not variant_id.strip()
+            or len(variant_id) > 64
+            or any(
+                character
+                not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+                for character in variant_id
+            )
+        ):
+            raise ConfigError(f"comparison variant {index} id must be a short identifier")
+        if variant_id in variant_ids:
+            raise ConfigError(f"comparison variant id {variant_id!r} is repeated")
+        variant_ids.add(variant_id)
+        agent_path = resolve_manifest_path(variant.get("agent"), "agent").resolve()
+        knowledge_value = variant.get("knowledge_db")
+        database_path = (
+            resolve_manifest_path(knowledge_value, "knowledge_db").resolve()
+            if knowledge_value is not None
+            else None
+        )
+        candidates.append((variant_id, agent_path, database_path, load_agent(agent_path)))
+
+    reports: list[dict[str, Any]] = []
+    failed = False
+    for variant_id, agent_path, database_path, definition in candidates:
+        candidate_args = argparse.Namespace(
+            knowledge_db=database_path,
+            trusted_key=getattr(args, "trusted_key", []),
+            trusted_key_dir=getattr(args, "trusted_key_dir", None),
+        )
+        async with _cli_agent_from_args(definition, candidate_args, require_database=True) as agent:
+            report = await evaluate_agent(agent, cases, repeat=repeat)
+        report_data = report.as_dict()
+        retrieval_report = None
+        if retrieval_cases is not None and database_path is not None:
+            retriever = SQLiteFTS5Store(database_path)
+            retrieval_report = (await evaluate_retriever(retriever, retrieval_cases)).as_dict()
+        reports.append(
+            {
+                "id": variant_id,
+                "agent": str(agent_path),
+                "knowledge_db": str(database_path) if database_path is not None else None,
+                "model_id": definition.model.get("model"),
+                "metrics": report_data,
+                "retrieval_metrics": retrieval_report,
+            }
+        )
+        failed = failed or report.passed_count != len(report.results)
+
+    reference_score = reports[0]["metrics"]["pass_rate"]
+    for item in reports:
+        item["pass_rate_delta_vs_first"] = item["metrics"]["pass_rate"] - reference_score
+    payload = {
+        "format": "gabby-evaluation-comparison-report/v1",
+        "dataset": str(dataset_path),
+        "dataset_sha256": hashlib.sha256(dataset_bytes).hexdigest(),
+        "retrieval_dataset": str(retrieval_dataset_path) if retrieval_dataset_path else None,
+        "case_count": len(cases),
+        "repeat": repeat,
+        "reference_variant": reports[0]["id"],
+        "variants": reports,
+        "interpretation": (
+            "Pass rate is measured against the dataset's explicit output, tool, and error "
+            "expectations. It is not an automatic groundedness or faithfulness judgment. When "
+            "supplied, retrieval metrics measure source-ranking evidence separately; assess "
+            "whether answer claims are supported with human-reviewed judgments."
+        ),
+    }
+    encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, indent=2) + "\n"
+    if args.output is None:
+        print(encoded, end="")
+    else:
+        args.output.expanduser().write_text(encoded, encoding="utf-8")
+        print(f"Wrote comparison report to {args.output}")
+    return 1 if failed else 0
 
 
 def _load_evaluation_baseline(path: Path) -> float:
