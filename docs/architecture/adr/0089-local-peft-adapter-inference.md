@@ -13,7 +13,7 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# ADR 0057: Optional local Hugging Face PEFT adapter inference
+# ADR 0089: Optional local Hugging Face PEFT adapter inference
 
 **Status:** Proposed.
 

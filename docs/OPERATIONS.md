@@ -15,27 +15,26 @@ Copyright 2026-present Gabby Contributors.
 
 # Operating GabbyAI
 
-This guide documents the current service contract and deployment responsibilities for the v0.1.0
-target. The checkout declares `0.1.0b7` as an unpublished beta candidate; the stable release has not been
-tagged here. This guidance is not evidence that a deployment is production-certified.
+This guide documents the service contract and deployment responsibilities for the v0.1.x beta line.
+GabbyAI is pre-1.0 software; this guidance does not certify a deployment.
 Review the [threat model](THREAT_MODEL.md) and validate the actual host, container engine, provider,
 and network path used in deployment.
 
 ## Install and verify the package
 
 The distribution is `gabby-ai`; the import package and CLI are `gabby`. Package metadata requires
-Python 3.11–3.14, and CI exercises CPython. Install an exact available version and only the extras
-needed by the deployment:
+Python 3.11–3.14, and CI exercises CPython. Install a published version and only the extras needed
+by the deployment:
 
 ```sh
-python -m pip install "gabby-ai==0.1.0b5"
-python -m pip install "gabby-ai[server,auth,skill-signing]==0.1.0b5"
+python -m pip install gabby-ai
+python -m pip install "gabby-ai[server,auth,skill-signing]"
 python -m pip check
 gabby --help
 ```
 
-Replace `0.1.0b5` with `0.1.0b7` only after the new beta is published and verified, or with `0.1.0`
-after the stable distribution is published. The `server` extra adds the ASGI runner, `auth` adds JWT verification,
+For reproducible deployments, pin a published version and its required extras in the host's lock
+file. The `server` extra adds the ASGI runner, `auth` adds JWT verification,
 and `skill-signing` adds Ed25519 support. Other extras (`mcp`, `opentelemetry`, `trace`, `crewai`,
 `windows-sandbox`) install only their named integrations. The wheel and source distribution are
 built from the tagged commit and checked by the [release workflow](RELEASING.md); the generated
@@ -55,7 +54,7 @@ reranker integrations require separate live checks with the selected provider an
 [feature catalog](FEATURES.md#capability-classification) distinguishes core, optional,
 experimental, and host-owned capabilities.
 
-## Host responsibility checklist
+## Host and deployment responsibilities
 
 | Responsibility | What GabbyAI provides | What the host must do |
 |---|---|---|
@@ -67,11 +66,11 @@ experimental, and host-owned capabilities.
 | Secrets | Credential lookup and rejection of credentials in agent YAML. | Store, rotate, and distribute model keys, publisher keys, database credentials, and API tokens outside the repository and images. |
 | Monitoring | Optional traces, OpenTelemetry, signed audit, and LF TRACE exporters. | Configure exporters, alerts, access controls, retention, deletion, and incident response; do not log sensitive bodies by default. |
 
-## Upgrade to the v0.1.0 target
+## Upgrade within the v0.1.x beta line
 
-1. Read the [planned release notes](/CHANGELOG#planned-v0-1-0-stable) and the
-   [v0.1.x compatibility policy](API_STABILITY.md). The policy takes effect only when a release
-   explicitly adopts it; interfaces outside its named subset remain experimental.
+1. Read the [release notes](/CHANGELOG) and the
+   [v0.1.x compatibility policy](API_STABILITY.md). The policy applies to the beta-supported
+   interfaces listed in the document; other interfaces remain experimental.
 2. Pin the target package version and extras in the host environment. Validate source agent and
    skill YAML with `gabby validate`; for installed skills, supply the trusted key directory and
    host-owned tool registrations that the agent needs. Before serving, run the installed-registry
@@ -484,11 +483,12 @@ trace exports as potentially sensitive. Restrict access, avoid logging full requ
 by default, define retention and deletion, and redact provider or tool data before exporting it.
 GabbyAI does not persist conversations or traces between runs by default.
 
-## Readiness checklist
+## Production deployment validation
 
 Before exposing a service to production traffic, verify the actual deployment's TLS and
 authentication path, rate limiting, tenant route binding and data authorization, provider
-credentials, process limits, log/trace retention, database backups, and sandbox cleanup. Run live sandbox acceptance for each host/engine/
-adapter combination in use. Rehearse provider outage, container-daemon outage, SQLite restore,
-429 behavior, request cancellation, and service shutdown. Document how credentials and container
-images are rotated. See [the roadmap](ROADMAP_DETAILS.md) for current evidence gaps.
+credentials, process limits, log/trace retention, database backups, and sandbox cleanup. Run live
+sandbox acceptance for each host/engine/adapter combination in use. Rehearse provider outage,
+container-daemon outage, SQLite restore, 429 behavior, request cancellation, and service shutdown.
+Document how credentials and container images are rotated. Review the [threat model](THREAT_MODEL.md)
+and [release validation guide](CI.md) for the scope of repository-level evidence.

@@ -134,7 +134,6 @@ jobs:
       - run: uv run --no-sync mypy --python-version '${{ matrix.python-version }}' src/gabby tests scripts examples
       - run: uv run --no-sync python scripts/check_license_headers.py
       - run: uv run --no-sync python scripts/check_workflows.py
-      - run: uv run --no-sync python scripts/check_scorecard.py
       - run: uv run --no-sync python scripts/check_documentation.py
       - if: github.event_name == 'push'
         run: uv run --no-sync python scripts/check_release.py "$GITHUB_REF_NAME"

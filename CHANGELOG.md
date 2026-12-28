@@ -15,15 +15,22 @@ Copyright 2026-present Gabby Contributors.
 
 # Changelog
 
-User-visible changes are recorded here. Unreleased work is grouped under its planned release;
-published releases use dated version headings.
+User-visible changes are recorded here. Unreleased changes are grouped under the planned release;
+tagged releases use dated version headings.
 
 ## Unreleased
 
-### Planned 0.1.0b7 beta
+### Planned v0.1.0 stable
 
-This is another beta, not the v0.1.0 stable release or a production certification. The source
-declares `0.1.0b7`; publication and attestations still require the matching tag workflow to pass.
+The stable release requires an exact candidate commit, completed release gates, verified publisher
+controls, and post-publication checks. The [v0.1.x compatibility contract](docs/API_STABILITY.md)
+applies to the stable release only when its final notes explicitly adopt it.
+
+## 0.1.0b7 — 2026-12-10 (GitHub pre-release)
+
+This beta release is not the v0.1.0 stable release or a production certification. The source
+version is `0.1.0b7`; check the release page for distribution assets and the v0.1.x compatibility
+policy for the supported API surface.
 
 **Changes since the `v0.1.0b5` tag**
 
@@ -102,9 +109,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   gates without tagging or publishing.
 - Rehearsed the release workflow on the merged beta-version commit and verified both distribution
   archives and their provenance and runtime SBOM attestations before preparing this candidate.
-- Aligned the project overview, roadmaps, architecture references, and scorecard with the current
-  implementation and release evidence; classified core, optional, experimental, and host-owned
-  capabilities without treating the historical score as current readiness.
+- Aligned the project overview, roadmap, and architecture references with the implementation and
+  release evidence; classified core, optional, experimental, and host-owned capabilities.
 - Validated all three starter pack configurations before signing, including pinned skill versions,
   tool grants, and the Git pack's read-only digest-pinned sandbox.
 - Documented source and signed starter onboarding, publisher trust, host prerequisites, and the
@@ -116,8 +122,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 **Compatibility and upgrades**
 
 - `gabby-ai` remains the distribution name; `gabby` remains the import and CLI. Package metadata
-  requires Python 3.11–3.14. Review the [upgrade checklist](docs/OPERATIONS.md#upgrade-to-the-v010-target)
-  and revalidate host-owned tools, credentials, tenant resources, and installed skill trust keys.
+  requires Python 3.11–3.14. Review the [upgrade guide](docs/OPERATIONS.md) and revalidate
+  host-owned tools, credentials, tenant resources, and installed skill trust keys.
 - The named Python, YAML, skill-package, and HTTP subset in the v0.1.x policy is intended for
   compatibility once the final release adopts it. Other public extension and generated SDK APIs
   remain experimental. A security fix can require an earlier incompatible change with migration
@@ -131,13 +137,6 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 - The warm sandbox pool, starter packs, generated SDK APIs, and optional integrations are implemented
   but are not certified across every deployment. Review the [operations guide](docs/OPERATIONS.md),
   [support evidence](docs/CI.md), and exact tag's CI results before production use.
-
-### Planned v0.1.0 stable
-
-The stable release remains pending. Confirm the exact stable candidate, release gates, external
-publisher controls, and published artifacts before changing this heading to a dated release. The
-named [v0.1.x compatibility contract](docs/API_STABILITY.md) applies to the stable release only
-when its final notes explicitly confirm adoption.
 
 ## 0.1.0b5 — 2026-11-15
 
@@ -169,8 +168,8 @@ This was GabbyAI's first public alpha. It was intended for developer evaluation 
 the public extension API and operational behavior may change before 1.0. The implementation has
 extensive local contract coverage and release automation, but this alpha is not a production
 certification. Review the [threat model](docs/THREAT_MODEL.md), [operations guide](docs/OPERATIONS.md),
-and [project scorecard](docs/PROJECT_SCORECARD.md) before using it with sensitive data or exposing
-it to network traffic.
+and [release validation](docs/CI.md) before using it with sensitive data or exposing it to network
+traffic.
 
 - Added bounded OPML 1.0/1.1/2.0 ingestion with one cited page per outline, searchable category
   paths, safe subscription URLs, `.opml` support, and `.xml` root detection without fetching links.
@@ -467,7 +466,6 @@ it to network traffic.
 - Added root-confined UTF-8 Markdown/plain-text ingestion with deterministic paragraph chunks and atomic source reindexing.
 - Made the domain-neutral agent scope clearer and documented research, support, and data-agent patterns alongside the initial coding tools.
 - Made the bounded synchronous callback bridge poll for worker completion so embedded event loops reliably observe cross-thread results.
-- Added a machine-readable weighted project scorecard and CI validation to keep category weights, evidence, and reported progress synchronized.
 - Added a CI documentation policy for public package docstrings, Markdown structure and links, and unresolved work markers.
 - Added an Ollama provider using the OpenAI-compatible chat completion and streaming contract, defaulting to the local `/v1` endpoint.
 - Added model-delta streaming and a stateless SSE route at `POST /v1/agents/{agent_name}/stream`, with skill/tool progress, completion, sanitized errors, and disconnect cancellation.

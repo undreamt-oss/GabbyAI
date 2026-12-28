@@ -42,8 +42,9 @@ with an optional execution trace. The host retains caller identity, conversation
 application state.
 
 Define an agent's role and response style through instructions, skills, and host-provided preferences
-or reference material. GabbyAI applies configured controls to tool access and execution. It uses
-existing models and does not train them or modify their weights.
+or reference material. The runtime uses configured models for inference and applies controls to
+tool access and execution. A separate specialist workflow supports local SFT LoRA/QLoRA training
+for one existing foundation model per run; it does not train a foundation model from scratch.
 
 The custom persona builder uses the configured model provider to draft and review a role, behavior profile, and requested capabilities. Drafts require human approval, and tool and skill selections stay within the template's configured allowlists. See the [persona builder guide](docs/PERSONA_BUILDER.md).
 
@@ -94,8 +95,8 @@ and tool controls.
 | Experimental | Public interfaces outside the named beta-supported v0.1.x contract. These include provider-specific adapters, sandbox and registry interfaces, resumable streams, the embedded tenant router, starter packs, the warm sandbox pool, and generated TypeScript, Go, and Rust clients. Availability does not mean verification on every provider or host. |
 | Host-owned | Caller identity, tenant authorization and data separation, conversation history, durable application state, credentials, provider accounts, tool handlers, fleet-wide limits, deployment, and monitoring. |
 
-The [feature catalog](docs/FEATURES.md) maps the implemented capability set to setup guides,
-including optional extras, built-in tools, starter bundles, CLI commands, and host responsibilities.
+The [feature catalog](docs/FEATURES.md) maps supported capabilities to setup guides, including
+optional extras, built-in tools, starter bundles, CLI commands, and host responsibilities.
 
 Review the [starter bundle pack](bundles/README.md) for source-reviewed support, SQL analyst, and
 sandboxed Git examples. Signed release artifacts require a maintainer-provisioned signing key.
@@ -109,7 +110,7 @@ trusted public keys. Sandboxing also requires explicit configuration. Host-provi
 remain trusted code unless the application supplies a sandboxed implementation. The security
 boundary depends on the selected controls and target environment. See the [threat model](docs/THREAT_MODEL.md),
 [scaling and operational tradeoffs](docs/SCALING_AND_OPERATIONS.md), and
-[current limitations](docs/PROJECT_SCORECARD.md).
+[operations guide](docs/OPERATIONS.md).
 
 ## Quick start
 
@@ -163,15 +164,15 @@ In Windows PowerShell, set the variable with `$env:MODEL_API_KEY = "..."` before
 
 The generated starter uses a placeholder model and grants no tools by default. Add the correct provider credential variable and explicitly register tools in the consuming application before granting them to an agent. See the [complete user guide](docs/README_GUIDE.md) for provider-specific setup, configuration, tools, skills, knowledge, Python embedding, API serving, and deployment.
 
-## Project status
+## Release and compatibility
 
-The package metadata declares `0.1.0b7`. This beta candidate is unpublished and is not a production
-certification. The [v0.1.x API stability policy](docs/API_STABILITY.md) identifies the beta-supported
-subset. Other public extension APIs remain experimental. Tests and static checks cover only the
-behaviors they exercise. They do not certify a hosted deployment, every provider and model pairing,
-or every container host and engine combination. Review the
-[release notes](CHANGELOG.md), [readiness scorecard](docs/PROJECT_SCORECARD.md), and
-[threat model](docs/THREAT_MODEL.md) before evaluating it for sensitive or production workloads.
+GabbyAI is pre-1.0 beta software. The version in this source tree is declared in `pyproject.toml`;
+published distributions and release notes are listed on [PyPI](https://pypi.org/project/gabby-ai/)
+and in the [changelog](CHANGELOG.md). The [v0.1.x API stability policy](docs/API_STABILITY.md)
+identifies the supported beta interfaces; other public extension APIs may change. Automated checks
+cover their stated scope and do not certify a deployment, provider/model pairing, or host and
+container-engine combination. Review the [threat model](docs/THREAT_MODEL.md),
+[operations guide](docs/OPERATIONS.md), and [release validation](docs/CI.md) before deployment.
 
 ## Open source and contributing
 

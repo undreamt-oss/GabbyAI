@@ -46,6 +46,7 @@ class KnowledgeBaseDefinition:
     settings: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-compatible summary of this named knowledge-base configuration."""
         return {
             "name": self.name,
             "backend": self.backend,

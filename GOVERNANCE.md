@@ -51,8 +51,8 @@ and must be reproducible from the committed lockfile and pass the documented gat
 gate is not waived by this policy. Publishing a release does not certify a particular provider,
 sandbox host, or production deployment.
 
-The public [roadmap](ROADMAP.md) records planned work and the
-[project scorecard](docs/PROJECT_SCORECARD.md) records evidence-backed readiness. Changes to this
-policy should be proposed publicly and reviewed by maintainers; changes to repository protections,
-security boundaries, or release responsibilities should also update the relevant guide and include
-an ADR when they establish or change an architectural convention.
+The public [roadmap](ROADMAP.md) describes areas for future development. Release notes, CI results,
+and the relevant security and operations guides document shipped changes and validation scope.
+Changes to this policy should be proposed publicly and reviewed by maintainers; changes to
+repository protections, security boundaries, or release responsibilities should also update the
+relevant guide and include an ADR when they establish or change an architectural convention.
