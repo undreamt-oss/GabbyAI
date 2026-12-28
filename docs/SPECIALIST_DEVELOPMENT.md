@@ -92,11 +92,21 @@ Validate the schema and fingerprint the exact file bytes before recording a data
 ```sh
 gabby specialist dataset validate sft ./specialist/finetuning/sft.jsonl
 gabby specialist dataset fingerprint sft ./specialist/finetuning/sft.jsonl
+gabby specialist dataset split sft ./specialist/finetuning/sft.jsonl \
+  --output-dir ./specialist/finetuning/split \
+  --validation-fraction 0.1 \
+  --seed 42
 ```
 
-This first slice validates ordinary text conversations and reports example/message counts and a
-SHA-256 digest. It does not tokenize examples, check model chat-template compatibility, split data,
-or start a training job. Tool-call and multimodal datasets are not accepted by this schema.
+The split command writes `train.jsonl`, `validation.jsonl`, and `manifest.json` into a new
+directory, refusing to overwrite an existing path. A fixed seed and content-based grouping keep
+identical conversations in the same partition; the actual validation fraction can therefore differ
+slightly from the requested value. The manifest records the source and output SHA-256 digests and
+split parameters.
+
+These commands validate and split ordinary text conversations. They do not tokenize examples,
+check model chat-template compatibility, or start a training job. Tool-call and multimodal datasets
+are not accepted by this schema.
 
 ## Add local knowledge
 
@@ -179,7 +189,7 @@ candidate orchestration remain future work.
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
-| Fine-tuning | Host-configured inference and bounded conversational SFT dataset validation/fingerprinting | Transformers/PEFT/TRL training jobs, data splitting/version management, adapter lifecycle, and hardware-aware training |
+| Fine-tuning | Host-configured inference, bounded conversational SFT validation/fingerprinting, and deterministic train/validation splits | Transformers/PEFT/TRL training jobs, adapter lifecycle, and hardware-aware training |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
 Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
@@ -194,6 +204,7 @@ recommendation.
 - `gabby specialist init --project`: scaffold a project directory with evaluation starters.
 - `gabby specialist dataset validate agent|retrieval|sft PATH`: validate evaluation or conversational SFT data.
 - `gabby specialist dataset fingerprint agent|retrieval|sft PATH`: validate and identify exact dataset bytes.
+- `gabby specialist dataset split sft PATH --output-dir DIR`: create reproducible train/validation JSONL files and a manifest.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a

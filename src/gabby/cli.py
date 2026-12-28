@@ -56,7 +56,7 @@ from .embeddings import (
     OpenAICompatibleEmbeddingProvider,
 )
 from .evaluation import evaluate_agent, load_evaluation_dataset
-from .finetuning_data import load_sft_dataset
+from .finetuning_data import load_sft_dataset, split_sft_dataset
 from .ingestion import (
     FileIngestor,
     LlamaIndexSentenceChunker,
@@ -108,6 +108,23 @@ def _parser() -> argparse.ArgumentParser:
     )
     dataset_fingerprint.add_argument("kind", choices=("agent", "retrieval", "sft"))
     dataset_fingerprint.add_argument("path", type=Path)
+    dataset_split = dataset_actions.add_parser(
+        "split", help="Create reproducible train and validation files from a fine-tuning dataset"
+    )
+    dataset_split.add_argument("kind", choices=("sft",))
+    dataset_split.add_argument("path", type=Path)
+    dataset_split.add_argument(
+        "--output-dir", required=True, type=Path, help="New output directory (must not exist)"
+    )
+    dataset_split.add_argument(
+        "--validation-fraction",
+        type=float,
+        default=0.1,
+        help="Requested fraction of examples in validation data (default: 0.1)",
+    )
+    dataset_split.add_argument(
+        "--seed", type=int, default=42, help="Reproducible split seed (default: 42)"
+    )
     specialist_doctor = specialist_actions.add_parser(
         "doctor", help="Check a specialist definition and local provider prerequisites"
     )
@@ -593,8 +610,23 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             if args.specialist_action == "dataset":
                 if args.dataset_action == "validate":
                     _validate_specialist_dataset(args)
-                else:
+                elif args.dataset_action == "fingerprint":
                     _fingerprint_specialist_dataset(args)
+                else:
+                    report = split_sft_dataset(
+                        args.path,
+                        args.output_dir,
+                        validation_fraction=args.validation_fraction,
+                        seed=args.seed,
+                    )
+                    print(
+                        json.dumps(
+                            {"output_dir": str(args.output_dir), **report.as_dict()},
+                            ensure_ascii=True,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        )
+                    )
                 return 0
             if args.project:
                 _create_specialist_project(args)
@@ -1212,6 +1244,8 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "```sh\n"
             "gabby specialist dataset validate sft ./finetuning/sft.jsonl\n"
             "gabby specialist dataset fingerprint sft ./finetuning/sft.jsonl\n"
+            "gabby specialist dataset split sft ./finetuning/sft.jsonl "
+            "--output-dir ./finetuning/split --validation-fraction 0.1 --seed 42\n"
             "```\n\n"
             "This validates ordinary system/user/assistant conversations only; tool-call and "
             "multimodal training data are not supported. "
