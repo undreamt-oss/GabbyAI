@@ -56,6 +56,7 @@ from .embeddings import (
     OpenAICompatibleEmbeddingProvider,
 )
 from .evaluation import evaluate_agent, load_evaluation_dataset
+from .finetuning_adapter import inspect_finetuning_adapter
 from .finetuning_config import load_finetuning_job_config
 from .finetuning_data import load_sft_dataset, split_sft_dataset
 from .finetuning_preflight import inspect_finetuning_environment
@@ -146,6 +147,14 @@ def _parser() -> argparse.ArgumentParser:
         "train", help="Run an SFT LoRA/QLoRA job and save a local adapter"
     )
     finetune_train.add_argument("config", type=Path)
+    specialist_adapter = specialist_actions.add_parser(
+        "adapter", help="Inspect and fingerprint local fine-tuning adapter artifacts"
+    )
+    adapter_actions = specialist_adapter.add_subparsers(dest="adapter_action", required=True)
+    adapter_inspect = adapter_actions.add_parser(
+        "inspect", help="Inspect a PEFT LoRA adapter directory without loading weights"
+    )
+    adapter_inspect.add_argument("path", type=Path)
     specialist_doctor = specialist_actions.add_parser(
         "doctor", help="Check a specialist definition and local provider prerequisites"
     )
@@ -628,6 +637,17 @@ def _legacy_main(argv: list[str] | None = None) -> int:
         if args.command == "specialist":
             if args.specialist_action == "doctor":
                 return _specialist_doctor(args.agent)
+            if args.specialist_action == "adapter":
+                report = inspect_finetuning_adapter(args.path)
+                print(
+                    json.dumps(
+                        report.as_dict(),
+                        ensure_ascii=True,
+                        sort_keys=True,
+                        indent=2,
+                    )
+                )
+                return 0
             if args.specialist_action == "finetune":
                 if args.finetune_action == "validate":
                     report_data = load_finetuning_job_config(args.config).as_dict()
@@ -1310,6 +1330,9 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "gabby specialist dataset split sft ./finetuning/sft.jsonl "
             "--output-dir ./finetuning/split --validation-fraction 0.1 --seed 42\n"
             "gabby specialist finetune validate ./finetuning/training.yaml\n"
+            "uv pip install -e '.[finetuning]'\n"
+            "gabby specialist finetune train ./finetuning/training.yaml\n"
+            "gabby specialist adapter inspect ./finetuning/output\n"
             "```\n\n"
             "To train a local LoRA adapter, install `gabby-ai[finetuning]` and run "
             "`gabby specialist finetune train ./finetuning/training.yaml`. For QLoRA, install "

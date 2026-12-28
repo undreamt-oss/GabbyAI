@@ -172,6 +172,7 @@ def train_finetuning_job(config_path: str | Path) -> FineTuningRunReport:
                 if isinstance(config.target_modules, str)
                 else list(config.target_modules)
             ),
+            revision=config.model_revision,
             bias="none",
             task_type="CAUSAL_LM",
         )

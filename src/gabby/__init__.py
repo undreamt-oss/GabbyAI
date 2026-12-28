@@ -135,6 +135,11 @@ from .execution import (
     ExecutionVersionConflict,
 )
 from .execution_sqlite import SQLiteCheckpointStore
+from .finetuning_adapter import (
+    FineTuningAdapterError,
+    FineTuningAdapterInspection,
+    inspect_finetuning_adapter,
+)
 from .finetuning_config import (
     FineTuningConfigError,
     FineTuningConfigValidationReport,
@@ -459,6 +464,8 @@ __all__ = [
     "FineTuningPreflightReport",
     "FineTuningRunReport",
     "FineTuningTrainingError",
+    "FineTuningAdapterError",
+    "FineTuningAdapterInspection",
     "EmbeddingInputFormat",
     "EmbeddingResponseSizeError",
     "GeminiEmbeddingProvider",
@@ -603,6 +610,7 @@ __all__ = [
     "load_finetuning_job_config",
     "inspect_finetuning_environment",
     "train_finetuning_job",
+    "inspect_finetuning_adapter",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",
     "SkillTrustPolicy",
