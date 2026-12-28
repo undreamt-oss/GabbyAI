@@ -59,6 +59,7 @@ from .evaluation import evaluate_agent, load_evaluation_dataset
 from .finetuning_config import load_finetuning_job_config
 from .finetuning_data import load_sft_dataset, split_sft_dataset
 from .finetuning_preflight import inspect_finetuning_environment
+from .finetuning_trainer import train_finetuning_job
 from .ingestion import (
     FileIngestor,
     LlamaIndexSentenceChunker,
@@ -128,7 +129,7 @@ def _parser() -> argparse.ArgumentParser:
         "--seed", type=int, default=42, help="Reproducible split seed (default: 42)"
     )
     specialist_finetune = specialist_actions.add_parser(
-        "finetune", help="Validate a declarative fine-tuning job configuration"
+        "finetune", help="Validate, preflight, or run a declarative fine-tuning job"
     )
     finetune_actions = specialist_finetune.add_subparsers(
         dest="finetune_action", required=True
@@ -141,6 +142,10 @@ def _parser() -> argparse.ArgumentParser:
         "preflight", help="Inspect local packages, accelerators, memory, and output disk space"
     )
     finetune_preflight.add_argument("config", type=Path)
+    finetune_train = finetune_actions.add_parser(
+        "train", help="Run an SFT LoRA/QLoRA job and save a local adapter"
+    )
+    finetune_train.add_argument("config", type=Path)
     specialist_doctor = specialist_actions.add_parser(
         "doctor", help="Check a specialist definition and local provider prerequisites"
     )
@@ -626,8 +631,10 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             if args.specialist_action == "finetune":
                 if args.finetune_action == "validate":
                     report_data = load_finetuning_job_config(args.config).as_dict()
-                else:
+                elif args.finetune_action == "preflight":
                     report_data = inspect_finetuning_environment(args.config).as_dict()
+                else:
+                    report_data = train_finetuning_job(args.config).as_dict()
                 print(
                     json.dumps(
                         report_data,
@@ -1243,6 +1250,7 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "version: 1\n"
             "model:\n"
             "  id: replace-with-hf-model-id\n"
+            "  dtype: auto\n"
             "dataset:\n"
             "  train: ./split/train.jsonl\n"
             "  validation: ./split/validation.jsonl\n"
@@ -1256,6 +1264,7 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "  max_length: 2048\n"
             "  logging_steps: 10\n"
             "  seed: 42\n"
+            "  gradient_checkpointing: false\n"
             "lora:\n"
             "  r: 16\n"
             "  lora_alpha: 32\n"
@@ -1302,12 +1311,14 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "--output-dir ./finetuning/split --validation-fraction 0.1 --seed 42\n"
             "gabby specialist finetune validate ./finetuning/training.yaml\n"
             "```\n\n"
+            "To train a local LoRA adapter, install `gabby-ai[finetuning]` and run "
+            "`gabby specialist finetune train ./finetuning/training.yaml`. For QLoRA, install "
+            "`gabby-ai[qlora]` and set `method: qlora`.\n\n"
             "Training output is ignored by Git.\n\n"
             "This validates ordinary system/user/assistant conversations only; tool-call and "
-            "multimodal training data are not supported. "
-            "Gabby does not yet launch training jobs.\n\n"
-            "This validates a declarative training configuration but does not launch a trainer. "
-            "The scaffold does not create a trained model, run AutoRAG, or package fine-tuning "
+            "multimodal training data are not supported. Training requires compatible model "
+            "access and hardware; validation and preflight do not guarantee fit. Training does "
+            "not upload to a model hub. The scaffold does not run AutoRAG or package fine-tuning "
             "adapters. The SQLite index is local development "
             "state and is excluded from version control.\n"
         ),
