@@ -138,9 +138,22 @@ gabby specialist finetune train ./specialist/finetuning/training.yaml
 For QLoRA, install `uv pip install -e '.[qlora]'` instead. The runner loads the existing model,
 applies a PEFT LoRA adapter, evaluates the validation split at each epoch, and saves the adapter,
 tokenizer, metrics, trainer state, dataset fingerprints, and checkpoints under `output_dir`. It
-never uploads to a model hub or enables third-party experiment tracking. A run requires a new
-output directory; existing outputs are not overwritten and checkpoint resume is not yet supported.
-Hub authentication and model access follow the local Hugging Face tooling configuration.
+never uploads to a model hub or enables third-party experiment tracking. A new run requires a new
+output directory. Hub authentication and model access follow the local Hugging Face tooling.
+
+To resume, pass a trusted `checkpoint-N` directly inside that run's configured output directory:
+
+```sh
+gabby specialist finetune train ./specialist/finetuning/training.yaml \
+  --resume-from-checkpoint ./specialist/finetuning/output/checkpoint-100
+```
+
+The runner verifies the checkpoint files and compares `training-run.json` against the current
+config, dataset fingerprints, and installed framework versions before asking TRL to resume. This
+manifest is written by new runs; older output folders without it cannot be resumed through this
+command. Keep the original config/data and use only checkpoints you trust; the optimizer state is
+loaded by the training framework. Completed outputs cannot be resumed in place—choose a new output
+directory for a new run.
 
 Inspect a finished adapter without loading the base model or reading tensor contents:
 
@@ -255,7 +268,7 @@ candidate orchestration remain future work.
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
-| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training, and read-only adapter inspection/fingerprinting | Checkpoint resume, adapter loading/merging, and model-specific hardware-fit estimation |
+| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, and read-only adapter inspection/fingerprinting | Adapter loading/merging and model-specific hardware-fit estimation |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
 Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
@@ -273,7 +286,7 @@ recommendation.
 - `gabby specialist dataset split sft PATH --output-dir DIR`: create reproducible train/validation JSONL files and a manifest.
 - `gabby specialist finetune validate CONFIG.yaml`: validate an offline SFT/LoRA/QLoRA job config and its datasets.
 - `gabby specialist finetune preflight CONFIG.yaml`: inspect local fine-tuning dependencies and available resources without loading a model or starting training.
-- `gabby specialist finetune train CONFIG.yaml`: train an SFT LoRA/QLoRA adapter locally using the optional Hugging Face training extras.
+- `gabby specialist finetune train CONFIG.yaml [--resume-from-checkpoint DIR]`: train an SFT LoRA/QLoRA adapter locally or resume a trusted compatible checkpoint using the optional Hugging Face training extras.
 - `gabby specialist adapter inspect DIR`: inspect and fingerprint a local PEFT LoRA adapter bundle without loading model weights.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.

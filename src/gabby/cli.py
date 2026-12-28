@@ -147,6 +147,11 @@ def _parser() -> argparse.ArgumentParser:
         "train", help="Run an SFT LoRA/QLoRA job and save a local adapter"
     )
     finetune_train.add_argument("config", type=Path)
+    finetune_train.add_argument(
+        "--resume-from-checkpoint",
+        type=Path,
+        help="Resume from a trusted checkpoint-N directory inside the configured output_dir",
+    )
     specialist_adapter = specialist_actions.add_parser(
         "adapter", help="Inspect and fingerprint local fine-tuning adapter artifacts"
     )
@@ -654,7 +659,10 @@ def _legacy_main(argv: list[str] | None = None) -> int:
                 elif args.finetune_action == "preflight":
                     report_data = inspect_finetuning_environment(args.config).as_dict()
                 else:
-                    report_data = train_finetuning_job(args.config).as_dict()
+                    report_data = train_finetuning_job(
+                        args.config,
+                        resume_from_checkpoint=args.resume_from_checkpoint,
+                    ).as_dict()
                 print(
                     json.dumps(
                         report_data,
@@ -1336,7 +1344,9 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "```\n\n"
             "To train a local LoRA adapter, install `gabby-ai[finetuning]` and run "
             "`gabby specialist finetune train ./finetuning/training.yaml`. For QLoRA, install "
-            "`gabby-ai[qlora]` and set `method: qlora`.\n\n"
+            "`gabby-ai[qlora]` and set `method: qlora`. Resume a trusted checkpoint with "
+            "`--resume-from-checkpoint ./finetuning/output/checkpoint-N` using the same config "
+            "and dataset files.\n\n"
             "Training output is ignored by Git.\n\n"
             "This validates ordinary system/user/assistant conversations only; tool-call and "
             "multimodal training data are not supported. Training requires compatible model "
