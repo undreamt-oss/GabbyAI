@@ -170,7 +170,7 @@ def _parser() -> argparse.ArgumentParser:
         )
         _add_trusted_key_source_options(command)
     knowledge = commands.add_parser(
-        "knowledge", help="Ingest, delete, search, or evaluate a local knowledge store"
+        "knowledge", help="Inspect, ingest, delete, search, or evaluate a local knowledge store"
     )
     knowledge_actions = knowledge.add_subparsers(dest="knowledge_action", required=True)
     ingest = knowledge_actions.add_parser("ingest", help="Index supported files below a directory")
@@ -182,6 +182,15 @@ def _parser() -> argparse.ArgumentParser:
         help="SQLite FTS5 database path (default: ./.gabby/knowledge.db)",
     )
     ingest.add_argument("--metadata", help="JSON object attached to every indexed chunk")
+    status = knowledge_actions.add_parser(
+        "status", help="Show document and source counts in a local knowledge store"
+    )
+    status.add_argument(
+        "--database",
+        type=Path,
+        default=Path("./.gabby/knowledge.db"),
+        help="SQLite FTS5 database path (default: ./.gabby/knowledge.db)",
+    )
     delete = knowledge_actions.add_parser(
         "delete", help="Remove an indexed file source, including one already removed from disk"
     )
@@ -1284,7 +1293,7 @@ def _load_trusted_skill_keys(entries: list[str]) -> dict[str, bytes]:
 
 
 async def _run_knowledge_command(args: argparse.Namespace) -> int:
-    """Run one bounded knowledge ingestion, cleanup, search, or evaluation operation."""
+    """Run one bounded knowledge inspection, ingestion, cleanup, search, or evaluation operation."""
     if args.knowledge_action == "ingest":
         store = SQLiteFTS5Store(args.database)
         metadata = None
@@ -1305,6 +1314,24 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
                     "document_count": report.document_count,
                     "sources": report.sources,
                 },
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return 0
+
+    if args.knowledge_action == "status":
+        database = args.database.expanduser()
+        if not database.is_file():
+            raise ConfigError(
+                f"Knowledge database {database} does not exist; populate it with "
+                "`gabby knowledge ingest ROOT --database PATH`"
+            )
+        report = await SQLiteFTS5Store(database).summary()
+        print(
+            json.dumps(
+                report,
                 ensure_ascii=True,
                 sort_keys=True,
                 separators=(",", ":"),
