@@ -23,11 +23,11 @@ deployment boundaries.
 
 For a guided setup, start with the [user guide](README_GUIDE.md). For implementation details, see
 the [architecture](ARCHITECTURE.md), [extension contracts](EXTENSION_CONTRACTS.md),
-[threat model](THREAT_MODEL.md), and [readiness scorecard](PROJECT_SCORECARD.md).
+[threat model](THREAT_MODEL.md), and [operations guide](OPERATIONS.md).
 
 ## Capability classification
 
-This is an ownership and maturity map for the v0.1.0 target. **Core** means implemented in GabbyAI;
+This is an ownership and maturity map for the v0.1.x beta line. **Core** means implemented in GabbyAI;
 it does not mean every public interface is covered by the [v0.1.x compatibility policy](API_STABILITY.md).
 **Optional** means an implemented capability that needs explicit configuration, an extra, or a host
 service. **Experimental** means implemented but outside that named compatibility promise or without
@@ -40,9 +40,9 @@ complete deployment evidence. Some optional capabilities also have experimental 
 | Experimental | Provider-specific adapters and model combinations; public extension, sandbox, registry, and routing interfaces outside the named beta-supported set; stream replay details; generated TypeScript/Go/Rust SDK APIs; source starter packs and optional signed release assets; warm pool and platform/engine combinations without live acceptance. |
 | Host-owned | Identity and tenant authorization; per-tenant tool/data isolation and retrieval scope; conversations, memory, and durable application state; model accounts and credentials; custom tool handlers, approval decisions, shared quotas and journals, publisher trust keys, deployment, TLS, monitoring, and evidence retention. |
 
-The sections below describe current behavior and prerequisites. An optional or experimental feature
-is not a production-readiness claim; check its guide and the [scorecard](PROJECT_SCORECARD.md) for
-the evidence and remaining deployment checks.
+The sections below describe current behavior and prerequisites. Optional and experimental features
+may require additional dependencies, host services, or deployment-specific validation. Follow each
+feature's guide and the [operations](OPERATIONS.md) and [threat model](THREAT_MODEL.md) guidance.
 
 ## Agents, personas, and host context
 

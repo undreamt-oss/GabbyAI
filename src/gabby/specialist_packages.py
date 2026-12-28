@@ -73,6 +73,7 @@ class SpecialistPackageInfo:
     evaluations: int
 
     def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-compatible summary of the validated specialist package."""
         return {
             "format": _FORMAT,
             "format_version": _FORMAT_VERSION,

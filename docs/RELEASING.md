@@ -22,14 +22,14 @@ generates a CycloneDX SBOM from the locked runtime dependency graph. GitHub's OI
 integration attests that SBOM against both distributions. The SBOM is retained as a separate
 workflow artifact so the PyPI publisher receives only installable distributions. The publishing job
 receives a separate OIDC token only after those checks pass and any `pypi` GitHub environment
-protection rules allow the deployment. Reviewer protection still needs to be configured and verified
-before any publishing tag is pushed.
+protection rules allow the deployment. Configure and verify reviewer protection before creating a
+publishing tag.
 
-The checkout declares PEP 440 version `0.1.0b7` as an unpublished beta candidate. The published
-`v0.1.0b6` tag remains the latest Python pre-release until the next tag workflow succeeds;
-installers may need an explicit version pin to select a pre-release. The v0.1.0 stable release
-remains separate and still requires exact-commit validation, final notes, a matching `v0.1.0` tag,
-and post-publication verification. Candidate notes are in the [changelog](/CHANGELOG#planned-0-1-0b7-beta).
+The repository currently declares PEP 440 version `0.1.0b7`, and the matching GitHub pre-release
+tag is `v0.1.0b7`. A Git tag or GitHub release does not by itself confirm a PyPI upload; verify the
+distribution and its attestations on PyPI after the publishing workflow completes. The v0.1.0 stable
+release is separate and requires exact-commit validation, final notes, a matching `v0.1.0` tag, and
+post-publication verification. See the [changelog](/CHANGELOG).
 
 ## v0.1.0 acceptance gates
 
@@ -88,16 +88,16 @@ approval of its own protected environment; it still does not publish assets duri
 Repeat the rehearsal after any candidate change. A passing rehearsal does not verify PyPI Trusted
 Publisher settings or replace the tag workflow and post-publication checks below.
 
-### Publish the next beta after approval
+### Publish a beta after approval
 
-For `0.1.0b7`, first merge the reviewed beta-preparation PR and wait for normal CI. Rehearse the
-Release workflow on that exact merged commit, and review its gates, built distributions, and
-attestations. Before pushing a tag, verify that the `pypi` environment requires approval by the
-designated reviewer and restricts deployments to version tags, and that the `gabby-ai` PyPI Trusted
-Publisher matches this repository, workflow, and environment. Push an annotated `v0.1.0b7` tag
-pointing to the verified commit only after those controls are in place. Review the tagged run,
-approve its protected deployment, and verify the PyPI files, attestations, and GitHub release as
-described below. Do not tag `v0.1.0` for a beta.
+Choose a new version that matches `pyproject.toml` and the changelog. Merge the reviewed release
+preparation and wait for normal CI. Rehearse the Release workflow on the exact candidate commit,
+then review its gates, built distributions, and attestations. Before pushing a tag, verify that the
+`pypi` environment requires the intended reviewer approval and restricts deployments to version
+tags, and that the `gabby-ai` PyPI Trusted Publisher matches this repository, workflow, and
+environment. Push an annotated version tag only after those controls are verified. Review the tagged
+run, approve its protected deployment, and verify the PyPI files, attestations, and GitHub release
+as described below. Do not use the stable `v0.1.0` tag for a beta.
 
 ### Publish the stable release after approval
 

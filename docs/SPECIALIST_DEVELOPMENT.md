@@ -15,9 +15,10 @@ Copyright 2026-present Gabby Contributors.
 
 # Develop a specialist with Gabby
 
-A specialist is currently an agent definition plus deployment-owned model configuration, optional
-knowledge sources, skills, tools, and evaluation data. Gabby provides the runtime and several local
-development workflows; it does not yet provide a unified training or RAG-optimization workbench.
+A specialist is an agent definition with deployment-owned model configuration, optional knowledge
+sources, skills, tools, and evaluation data. Gabby provides local workflows for evaluating retrieval,
+preparing and training supported adapters, packaging specialist configuration, and resolving that
+configuration at runtime. Providers, credentials, and knowledge storage remain host-configured.
 
 ## Start from a specialist definition
 
@@ -66,8 +67,9 @@ gabby specialist dataset validate retrieval ./specialist/evaluations/retrieval.j
 Agent cases need at least one expected output, expected phrase, expected error, tool expectation,
 or structured/verification expectation. Retrieval cases need a query and one or more exact relevant
 source names. Keep datasets version controlled and review them for sensitive data before committing.
-This validates evaluation datasets; Gabby does not currently generate fine-tuning datasets or splits.
-For experiment records, print a stable digest of the exact dataset bytes after schema validation:
+Evaluation validation checks existing cases; it does not synthesize expected results. SFT data has
+separate validation, fingerprint, and split commands in the next section. For experiment records,
+print a stable digest of the exact dataset bytes after schema validation:
 
 ```sh
 gabby specialist dataset fingerprint agent ./specialist/evaluations/agent.jsonl
@@ -210,7 +212,8 @@ The default paragraph chunker needs no extra dependencies. To use LlamaIndex's s
 token chunker, install `gabby-ai[llama-index]` and pass `--chunker llamaindex` to `knowledge ingest`;
 the ingestion report records the strategy and configured chunk sizes.
 For embeddings or external vector databases, use the documented provider and store interfaces.
-Gabby does not require retraining a model to add knowledge.
+Adding or updating knowledge does not require model training; knowledge stores remain independent
+of model-provider and fine-tuning choices.
 
 Use named knowledge bases when a project needs independent corpora or chunking settings. Each name
 has its own source directory, backend configuration, and retrieval evaluation target; the catalog
@@ -448,10 +451,10 @@ authentication are not provided.
 
 `huggingface_peft` loads a trusted local LoRA adapter with its declared base model for text-only
 inference. It requires the optional `finetuning` dependencies and safetensors adapter weights; it
-does not support local tool calls or adapter merging. The project goal excludes training a
-foundation model from scratch or changing its architecture/parameter count. Framework integrations
-should remain optional and replaceable, with evaluation evidence attached to any optimization
-recommendation.
+does not support local tool calls or adapter merging. Fine-tuning applies to one existing foundation
+model per run; foundation-model training from scratch and architecture changes are outside the
+supported workflow. Framework integrations should remain optional and replaceable, with evaluation
+evidence attached to any optimization recommendation.
 
 ## CLI map
 

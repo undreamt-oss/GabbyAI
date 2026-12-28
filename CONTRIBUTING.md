@@ -85,7 +85,6 @@ uv run --no-sync python scripts/check_package.py dist
 uv run --no-sync pip-audit --skip-editable --progress-spinner off
 uv run --no-sync python scripts/check_license_headers.py
 uv run --no-sync python scripts/check_workflows.py
-uv run --no-sync python scripts/check_scorecard.py
 uv run --no-sync python scripts/check_documentation.py
 ```
 

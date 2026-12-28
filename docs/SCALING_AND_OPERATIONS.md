@@ -109,7 +109,7 @@ shipping, replace it with the smallest useful schema, including required fields 
 where the consuming application depends on the result shape. See the [tool contract](EXTENSIONS.md)
 and [structured output guide](STRUCTURED_OUTPUT.md).
 
-## Evidence checklist
+## Deployment validation
 
 Before scaling a GabbyAI deployment, record evidence for the actual configuration:
 
