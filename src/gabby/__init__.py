@@ -190,6 +190,12 @@ from .models import (
     ensure_model_request_size,
     ensure_model_response_size,
 )
+from .optimization import (
+    ChunkingCandidateResult,
+    ChunkingOptimizationReport,
+    ChunkingStrategy,
+    optimize_chunking,
+)
 from .orchestrators import crewai_tool, langgraph_node, n8n_request
 from .payload_filters import DefaultPayloadFilter, PayloadFilter, PayloadFilterError
 from .persona import (
@@ -413,6 +419,9 @@ __all__ = [
     "RetrievalEvaluationCase",
     "RetrievalEvaluationError",
     "RetrievalEvaluationReport",
+    "ChunkingCandidateResult",
+    "ChunkingOptimizationReport",
+    "ChunkingStrategy",
     "EmbeddingError",
     "EmbeddingCandidate",
     "EmbeddingCaseResult",
@@ -556,6 +565,7 @@ __all__ = [
     "audit_skill_registry",
     "verify_installed_skill",
     "evaluate_retriever",
+    "optimize_chunking",
     "load_retrieval_evaluation_dataset",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",

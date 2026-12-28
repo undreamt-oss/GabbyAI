@@ -58,6 +58,7 @@ from .embeddings import (
 from .evaluation import evaluate_agent, load_evaluation_dataset
 from .ingestion import FileIngestor, LlamaIndexSentenceChunker, ParagraphChunker
 from .knowledge import MAX_RETRIEVAL_DOCUMENTS, InMemoryBM25Retriever, Retriever, SQLiteFTS5Store
+from .optimization import optimize_chunking
 from .retrieval_evaluation import evaluate_retriever, load_retrieval_evaluation_dataset
 from .server import (
     DEFAULT_MAX_HTTP_REQUEST_BYTES,
@@ -173,7 +174,7 @@ def _parser() -> argparse.ArgumentParser:
         )
         _add_trusted_key_source_options(command)
     knowledge = commands.add_parser(
-        "knowledge", help="Inspect, ingest, delete, search, or evaluate a local knowledge store"
+        "knowledge", help="Inspect, ingest, search, evaluate, optimize, or delete a knowledge store"
     )
     knowledge_actions = knowledge.add_subparsers(dest="knowledge_action", required=True)
     ingest = knowledge_actions.add_parser("ingest", help="Index supported files below a directory")
@@ -233,6 +234,38 @@ def _parser() -> argparse.ArgumentParser:
     )
     retrieval_evaluate.add_argument(
         "--database", required=True, type=Path, help="SQLite FTS5 knowledge database path"
+    )
+    optimize = knowledge_actions.add_parser(
+        "optimize", help="Compare chunking configurations against a retrieval dataset"
+    )
+    optimize.add_argument("root", type=Path, help="Directory containing knowledge sources")
+    optimize.add_argument(
+        "--dataset", required=True, type=Path, help="JSON Lines query and relevance dataset"
+    )
+    optimize.add_argument(
+        "--chunker",
+        choices=("paragraph", "llamaindex"),
+        default="paragraph",
+        help="Chunking strategy to compare (llamaindex requires the optional extra)",
+    )
+    optimize.add_argument(
+        "--chunk-sizes",
+        type=int,
+        nargs="+",
+        default=(256, 512, 1024),
+        help="Candidate chunk sizes (characters for paragraph, tokens for llamaindex)",
+    )
+    optimize.add_argument(
+        "--chunk-overlaps",
+        type=int,
+        nargs="+",
+        default=(0, 64),
+        help="Candidate overlaps (characters for paragraph, tokens for llamaindex)",
+    )
+    optimize.add_argument(
+        "--output",
+        type=Path,
+        help="Optional new JSON report path; existing files are never overwritten",
     )
     skill = commands.add_parser("skill", help="Package, authenticate, or install a skill")
     skill_actions = skill.add_subparsers(dest="skill_action", required=True)
@@ -1349,10 +1382,13 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
         if args.chunker == "llamaindex":
             chunk_size = 1024 if args.chunk_size is None else args.chunk_size
             chunk_overlap = 200 if args.chunk_overlap is None else args.chunk_overlap
-            chunker = LlamaIndexSentenceChunker(
-                chunk_size=chunk_size,
-                chunk_overlap=chunk_overlap,
-            )
+            try:
+                chunker = LlamaIndexSentenceChunker(
+                    chunk_size=chunk_size,
+                    chunk_overlap=chunk_overlap,
+                )
+            except ImportError as exc:
+                raise ConfigError(str(exc)) from None
             chunking = {
                 "strategy": "llamaindex_sentence",
                 "chunk_size_tokens": chunk_size,
@@ -1447,6 +1483,36 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
             )
         )
         return 0 if evaluation_report.passed_count == len(evaluation_report.results) else 1
+
+    if args.knowledge_action == "optimize":
+        cases = load_retrieval_evaluation_dataset(args.dataset)
+        try:
+            report = await optimize_chunking(
+                args.root,
+                cases,
+                strategy=args.chunker,
+                chunk_sizes=args.chunk_sizes,
+                chunk_overlaps=args.chunk_overlaps,
+            )
+        except ImportError as exc:
+            raise ConfigError(str(exc)) from None
+        output = json.dumps(
+            report.as_dict(),
+            ensure_ascii=True,
+            sort_keys=True,
+            indent=2,
+        ) + "\n"
+        if args.output is not None:
+            path = args.output.expanduser()
+            try:
+                with path.open("x", encoding="utf-8", newline="\n") as stream:
+                    stream.write(output)
+            except FileExistsError:
+                raise ConfigError(f"Optimization report already exists: {path}") from None
+            except OSError:
+                raise ConfigError(f"Unable to write optimization report: {path}") from None
+        print(output, end="")
+        return 0 if report.selected.passed_count == report.selected.case_count else 1
 
     if isinstance(args.limit, bool) or not 1 <= args.limit <= MAX_RETRIEVAL_DOCUMENTS:
         raise ConfigError(f"--limit must be from 1 through {MAX_RETRIEVAL_DOCUMENTS}")

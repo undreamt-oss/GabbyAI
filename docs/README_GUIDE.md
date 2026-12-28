@@ -905,6 +905,41 @@ replaces chunking: Gabby continues to own bounded file ingestion, source replace
 and the selected knowledge store. Other LlamaIndex readers and vector-store integrations remain
 independently selectable and are not installed by this extra.
 
+Compare candidate chunk sizes against a labeled retrieval dataset without changing the active
+knowledge database:
+
+```sh
+gabby knowledge optimize ./specialist/knowledge \
+  --dataset ./specialist/evaluations/retrieval.jsonl \
+  --chunker paragraph \
+  --chunk-sizes 256 512 1024 \
+  --chunk-overlaps 0 64 \
+  --output ./.gabby/chunk-optimization.json
+```
+
+The command builds a temporary local index for each candidate, evaluates source-ranking metrics,
+and selects by successful case count, nDCG, reciprocal rank, recall, precision, then lower
+evaluation time. The JSON report includes every candidate and the selected configuration. It does
+not automatically rewrite an agent definition or replace an existing index; apply the selected
+configuration in a subsequent `knowledge ingest` command after reviewing the report. For the
+LlamaIndex token chunker, pass `--chunker llamaindex` and install the optional `llama-index` extra.
+
+Python callers can run the same bounded sweep:
+
+```python
+from gabby import load_retrieval_evaluation_dataset, optimize_chunking
+
+cases = load_retrieval_evaluation_dataset("./specialist/evaluations/retrieval.jsonl")
+report = await optimize_chunking(
+    "./specialist/knowledge",
+    cases,
+    strategy="paragraph",
+    chunk_sizes=(256, 512, 1024),
+    chunk_overlaps=(0, 64),
+)
+print(report.selected.as_dict())
+```
+
 `FileIngestor` handles UTF-8 `.txt`, `.log`, `.md`, and `.markdown` files below an explicit root.
 Markdown is indexed as source text with its markup preserved. Inputs, extracted text, directory file
 count, and total directory bytes are bounded. Each source is replaced atomically when reingested;
