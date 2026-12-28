@@ -201,6 +201,11 @@ from .knowledge import (
     SQLiteFTS5Store,
     VectorStore,
 )
+from .knowledge_backends import (
+    KnowledgeBackendFactory,
+    available_knowledge_backends,
+    create_knowledge_store,
+)
 from .knowledge_bases import (
     KnowledgeBaseDefinition,
     KnowledgeBaseError,
@@ -483,6 +488,9 @@ __all__ = [
     "ActiveGenerationReader",
     "KnowledgeBaseDefinition",
     "KnowledgeBaseError",
+    "KnowledgeBackendFactory",
+    "available_knowledge_backends",
+    "create_knowledge_store",
     "create_knowledge_base",
     "list_knowledge_bases",
     "load_knowledge_base",

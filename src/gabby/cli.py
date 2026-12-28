@@ -21,6 +21,7 @@ import asyncio
 import base64
 import binascii
 import hashlib
+import inspect
 import json
 import math
 import os
@@ -70,6 +71,7 @@ from .ingestion import (
     TextChunker,
 )
 from .knowledge import MAX_RETRIEVAL_DOCUMENTS, InMemoryBM25Retriever, Retriever, SQLiteFTS5Store
+from .knowledge_backends import available_knowledge_backends, create_knowledge_store
 from .knowledge_bases import (
     create_knowledge_base,
     forget_knowledge_base,
@@ -276,17 +278,17 @@ def _parser() -> argparse.ArgumentParser:
         _add_trusted_key_source_options(command)
     knowledge = commands.add_parser(
         "knowledge",
-        help="Manage named knowledge bases and ingest, search, evaluate, or optimize local stores",
+        help="Manage independent knowledge bases and pluggable stores, or evaluate retrieval",
     )
     knowledge_actions = knowledge.add_subparsers(dest="knowledge_action", required=True)
     knowledge_base = knowledge_actions.add_parser(
-        "base", help="Create and manage named, independent local knowledge bases"
+        "base", help="Create and manage named, independent knowledge bases"
     )
     knowledge_base_actions = knowledge_base.add_subparsers(
         dest="knowledge_base_action", required=True
     )
     knowledge_base_init = knowledge_base_actions.add_parser(
-        "init", help="Register a named source directory and isolated knowledge database"
+        "init", help="Register a named source directory and isolated knowledge backend"
     )
     knowledge_base_init.add_argument("name", help="Stable local knowledge-base name")
     knowledge_base_init.add_argument(
@@ -294,6 +296,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     knowledge_base_init.add_argument(
         "--database", type=Path, help="SQLite database path (default: .gabby/knowledge/NAME.db)"
+    )
+    knowledge_base_init.add_argument(
+        "--backend",
+        default="sqlite_fts5",
+        help="Store backend ID (built-in: sqlite_fts5; installed plugins are listed by backends)",
+    )
+    knowledge_base_init.add_argument(
+        "--backend-config",
+        type=Path,
+        help=(
+            "JSON object with non-secret backend settings; credentials belong in environment "
+            "variables"
+        ),
     )
     knowledge_base_init.add_argument(
         "--chunker", choices=("paragraph", "llamaindex"), default="paragraph"
@@ -309,6 +324,7 @@ def _parser() -> argparse.ArgumentParser:
     knowledge_base_list.add_argument(
         "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
     )
+    knowledge_base_actions.add_parser("backends", help="List built-in and installed store plugins")
     knowledge_base_show = knowledge_base_actions.add_parser(
         "show", help="Show one named knowledge-base configuration"
     )
@@ -622,11 +638,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("agent", type=Path)
     run.add_argument("input", nargs="?")
     run.add_argument("--context", help="Context JSON object")
+    run_store = run.add_mutually_exclusive_group()
+    run_store.add_argument("--knowledge-db", type=Path, help="SQLite knowledge database")
+    run_store.add_argument("--knowledge-base", help="Named knowledge base from the local catalog")
     run.add_argument(
-        "--knowledge-db",
-        type=Path,
-        default=Path("./.gabby/knowledge.db"),
-        help="SQLite knowledge database (default: ./.gabby/knowledge.db)",
+        "--knowledge-base-catalog", type=Path, default=Path("./.gabby/knowledge-bases")
     )
     _add_trusted_key_source_options(run)
     evaluation = commands.add_parser("evaluate", help="Run a bounded JSONL agent regression suite")
@@ -647,11 +663,13 @@ def _parser() -> argparse.ArgumentParser:
         default=0.05,
         help="Maximum allowed pass-rate drop against --baseline (default: 0.05)",
     )
+    evaluation_store = evaluation.add_mutually_exclusive_group()
+    evaluation_store.add_argument("--knowledge-db", type=Path, help="SQLite knowledge database")
+    evaluation_store.add_argument(
+        "--knowledge-base", help="Named knowledge base from the local catalog"
+    )
     evaluation.add_argument(
-        "--knowledge-db",
-        type=Path,
-        default=Path("./.gabby/knowledge.db"),
-        help="SQLite knowledge database (default: ./.gabby/knowledge.db)",
+        "--knowledge-base-catalog", type=Path, default=Path("./.gabby/knowledge-bases")
     )
     _add_trusted_key_source_options(evaluation)
     comparison = commands.add_parser(
@@ -679,11 +697,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     serve_command = commands.add_parser("serve")
     serve_command.add_argument("agent", type=Path)
+    serve_store = serve_command.add_mutually_exclusive_group()
+    serve_store.add_argument("--knowledge-db", type=Path, help="SQLite knowledge database")
+    serve_store.add_argument(
+        "--knowledge-base", help="Named knowledge base from the local catalog"
+    )
     serve_command.add_argument(
-        "--knowledge-db",
-        type=Path,
-        default=Path("./.gabby/knowledge.db"),
-        help="SQLite knowledge database (default: ./.gabby/knowledge.db)",
+        "--knowledge-base-catalog", type=Path, default=Path("./.gabby/knowledge-bases")
     )
     serve_command.add_argument("--host", default="127.0.0.1")
     serve_command.add_argument("--port", type=int, default=8787)
@@ -2022,6 +2042,11 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
     """Run a named knowledge-base catalog or data operation."""
     action = args.knowledge_base_action
     if action == "init":
+        if args.backend not in available_knowledge_backends():
+            raise ConfigError(
+                f"Knowledge backend {args.backend!r} is not installed; inspect `gabby knowledge "
+                "base backends` or install its plugin"
+            )
         definition = create_knowledge_base(
             args.name,
             args.root,
@@ -2029,9 +2054,14 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
             chunker=args.chunker,
             chunk_size=args.chunk_size,
             chunk_overlap=args.chunk_overlap,
+            backend=args.backend,
+            settings=_load_knowledge_backend_settings(args.backend_config),
             catalog_dir=args.catalog_dir,
         )
         print(json.dumps(definition.as_dict(), ensure_ascii=True, sort_keys=True, indent=2))
+        return 0
+    if action == "backends":
+        print(json.dumps(list(available_knowledge_backends()), ensure_ascii=True, indent=2))
         return 0
     if action == "list":
         print(
@@ -2062,20 +2092,29 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
     if action == "show":
         print(json.dumps(definition.as_dict(), ensure_ascii=True, sort_keys=True, indent=2))
         return 0
+    if (
+        action in {"status", "delete", "evaluate", "search"}
+        and definition.backend == "sqlite_fts5"
+        and (definition.database is None or not definition.database.is_file())
+    ):
+        raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
+    store = create_knowledge_store(definition)
     if action == "ingest":
         metadata = _parse_knowledge_metadata(args.metadata)
-        definition.database.parent.mkdir(parents=True, exist_ok=True)
+        if definition.database is not None:
+            definition.database.parent.mkdir(parents=True, exist_ok=True)
         chunker, chunking = _knowledge_chunker(
             definition.chunker, definition.chunk_size, definition.chunk_overlap
         )
         report = await FileIngestor(
-            SQLiteFTS5Store(definition.database), definition.source_dir, chunker=chunker
+            store, definition.source_dir, chunker=chunker
         ).ingest_directory(metadata=metadata)
         print(
             json.dumps(
                 {
                     "knowledge_base": definition.name,
-                    "database": str(definition.database),
+                    "backend": definition.backend,
+                    "database": str(definition.database) if definition.database else None,
                     "source_count": report.source_count,
                     "document_count": report.document_count,
                     "sources": report.sources,
@@ -2088,14 +2127,21 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
         )
         return 0
     if action == "status":
-        if not definition.database.is_file():
-            raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
-        summary = await SQLiteFTS5Store(definition.database).summary()
+        summary_method = getattr(store, "summary", None)
+        if callable(summary_method):
+            summary = summary_method()
+            if inspect.isawaitable(summary):
+                summary = await summary
+            if not isinstance(summary, dict):
+                raise ConfigError("Knowledge backend summary must be a JSON object")
+        else:
+            summary = {"summary_available": False}
         print(
             json.dumps(
                 {
                     "knowledge_base": definition.name,
-                    "database": str(definition.database),
+                    "backend": definition.backend,
+                    "database": str(definition.database) if definition.database else None,
                     **summary,
                 },
                 ensure_ascii=True,
@@ -2105,10 +2151,8 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
         )
         return 0
     if action == "delete":
-        if not definition.database.is_file():
-            raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
         deleted = await FileIngestor(
-            SQLiteFTS5Store(definition.database), definition.source_dir
+            store, definition.source_dir
         ).delete_file(args.source)
         print(
             json.dumps(
@@ -2124,10 +2168,8 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
         )
         return 0
     if action == "evaluate":
-        if not definition.database.is_file():
-            raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
         cases = load_retrieval_evaluation_dataset(args.dataset)
-        evaluation_report = await evaluate_retriever(SQLiteFTS5Store(definition.database), cases)
+        evaluation_report = await evaluate_retriever(store, cases)
         print(
             json.dumps(
                 {"knowledge_base": definition.name, **evaluation_report.as_dict()},
@@ -2139,13 +2181,12 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
         return 0 if evaluation_report.passed_count == len(evaluation_report.results) else 1
     if args.limit < 1 or args.limit > MAX_RETRIEVAL_DOCUMENTS:
         raise ConfigError(f"--limit must be from 1 through {MAX_RETRIEVAL_DOCUMENTS}")
-    if not definition.database.is_file():
-        raise ConfigError(f"Knowledge base {definition.name!r} has not been ingested yet")
-    documents = await SQLiteFTS5Store(definition.database).retrieve(args.query, limit=args.limit)
+    documents = await store.retrieve(args.query, limit=args.limit)
     print(
         json.dumps(
             {
                 "knowledge_base": definition.name,
+                "backend": definition.backend,
                 "query": args.query,
                 "results": [
                     {
@@ -2177,6 +2218,42 @@ def _parse_knowledge_metadata(raw: str | None) -> dict[str, Any] | None:
     if not isinstance(metadata, dict):
         raise ConfigError("--metadata must decode to a JSON object")
     return metadata
+
+
+def _load_knowledge_backend_settings(path: Path | None) -> dict[str, Any]:
+    if path is None:
+        return {}
+    try:
+        with path.expanduser().open("rb") as stream:
+            raw = stream.read(64 * 1024 + 1)
+    except OSError:
+        raise ConfigError("Knowledge backend settings file is unavailable") from None
+    if len(raw) > 64 * 1024:
+        raise ConfigError("Knowledge backend settings exceed 65536 bytes")
+
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        value: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in value:
+                raise ConfigError("Knowledge backend settings must not repeat JSON keys")
+            value[key] = item
+        return value
+
+    try:
+        settings = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=unique_object,
+            parse_constant=lambda _value: (_ for _ in ()).throw(
+                ConfigError("Knowledge backend settings must contain finite JSON values")
+            ),
+        )
+    except ConfigError:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise ConfigError("Knowledge backend settings must be a valid UTF-8 JSON object") from None
+    if not isinstance(settings, dict):
+        raise ConfigError("Knowledge backend settings must be a JSON object")
+    return settings
 
 
 def _knowledge_chunker(
@@ -2284,9 +2361,14 @@ async def _run_comparison_command(args: argparse.Namespace) -> int:
         ).resolve()
         retrieval_cases = load_retrieval_evaluation_dataset(retrieval_dataset_path)
     variant_ids: set[str] = set()
-    candidates: list[tuple[str, Path, Path | None, AgentDefinition]] = []
+    candidates: list[tuple[str, Path, Path | None, str | None, AgentDefinition]] = []
     for index, variant in enumerate(variants, start=1):
-        if not isinstance(variant, dict) or set(variant) - {"id", "agent", "knowledge_db"}:
+        if not isinstance(variant, dict) or set(variant) - {
+            "id",
+            "agent",
+            "knowledge_db",
+            "knowledge_base",
+        }:
             raise ConfigError(f"comparison variant {index} has unknown fields or is not an object")
         variant_id = variant.get("id")
         if (
@@ -2305,18 +2387,31 @@ async def _run_comparison_command(args: argparse.Namespace) -> int:
         variant_ids.add(variant_id)
         agent_path = resolve_manifest_path(variant.get("agent"), "agent").resolve()
         knowledge_value = variant.get("knowledge_db")
+        knowledge_base_name = variant.get("knowledge_base")
+        if knowledge_value is not None and knowledge_base_name is not None:
+            raise ConfigError(
+                f"comparison variant {variant_id!r} must choose knowledge_db or knowledge_base"
+            )
+        if knowledge_base_name is not None and (
+            not isinstance(knowledge_base_name, str) or not knowledge_base_name.strip()
+        ):
+            raise ConfigError(f"comparison variant {variant_id!r} knowledge_base must be a name")
         database_path = (
             resolve_manifest_path(knowledge_value, "knowledge_db").resolve()
             if knowledge_value is not None
             else None
         )
-        candidates.append((variant_id, agent_path, database_path, load_agent(agent_path)))
+        candidates.append(
+            (variant_id, agent_path, database_path, knowledge_base_name, load_agent(agent_path))
+        )
 
     reports: list[dict[str, Any]] = []
     failed = False
-    for variant_id, agent_path, database_path, definition in candidates:
+    for variant_id, agent_path, database_path, knowledge_base_name, definition in candidates:
         candidate_args = argparse.Namespace(
             knowledge_db=database_path,
+            knowledge_base=knowledge_base_name,
+            knowledge_base_catalog=Path("./.gabby/knowledge-bases"),
             trusted_key=getattr(args, "trusted_key", []),
             trusted_key_dir=getattr(args, "trusted_key_dir", None),
         )
@@ -2332,6 +2427,7 @@ async def _run_comparison_command(args: argparse.Namespace) -> int:
                 "id": variant_id,
                 "agent": str(agent_path),
                 "knowledge_db": str(database_path) if database_path is not None else None,
+                "knowledge_base": knowledge_base_name,
                 "model_id": definition.model.get("model"),
                 "metrics": report_data,
                 "retrieval_metrics": retrieval_report,
@@ -2579,6 +2675,24 @@ def _cli_agent_from_args(
     definition: AgentDefinition, args: argparse.Namespace, *, require_database: bool
 ) -> Agent:
     """Construct an agent using only explicitly supplied CLI trust sources."""
+    knowledge_base_name = getattr(args, "knowledge_base", None)
+    if knowledge_base_name is not None:
+        if getattr(args, "knowledge_db", None) is not None:
+            raise ConfigError("Choose either --knowledge-base or --knowledge-db")
+        knowledge_base = load_knowledge_base(
+            knowledge_base_name,
+            catalog_dir=getattr(
+                args, "knowledge_base_catalog", Path("./.gabby/knowledge-bases")
+            ),
+        )
+        return _cli_agent(
+            definition,
+            None,
+            require_database=require_database,
+            retriever=create_knowledge_store(knowledge_base),
+            trusted_key_entries=getattr(args, "trusted_key", []),
+            trusted_key_dir=getattr(args, "trusted_key_dir", None),
+        )
     return _cli_agent(
         definition,
         getattr(args, "knowledge_db", None),
@@ -2595,12 +2709,15 @@ def _cli_agent(
     require_database: bool,
     trusted_key_entries: list[str] | None = None,
     trusted_key_dir: Path | None = None,
+    retriever: Retriever | None = None,
 ) -> Agent:
     """Construct a CLI agent with persistent local retrieval when its definition uses knowledge."""
     trusted_keys = _resolve_trusted_skill_keys(
         trusted_key_entries or [], trusted_key_dir, required=False
     )
     trust_policy = SkillTrustPolicy(trusted_keys) if trusted_keys else None
+    if retriever is not None:
+        return Agent(definition, retriever=retriever, skill_trust_policy=trust_policy)
     knowledge = getattr(definition, "knowledge", {})
     if not knowledge:
         if trust_policy is not None:

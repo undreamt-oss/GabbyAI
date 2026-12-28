@@ -185,10 +185,10 @@ the [bundle source directory](https://github.com/undreamt-oss/gabby/tree/main/bu
   and `.markdown` files, chunks them deterministically, and replaces each source atomically.
   Parsers and chunkers are replaceable; format-specific extraction beyond these built-ins belongs
   to a host-supplied parser.
-- **Named local knowledge bases:** the CLI and Python API maintain multiple independent SQLite
-  FTS5 indexes with per-base source directories and chunking configuration. Each base can be
-  ingested, searched, inspected, source-deleted, and retrieval-evaluated independently of the
-  selected model.
+- **Named knowledge bases:** the CLI and Python API maintain independent indexes with SQLite FTS5
+  built in and remote stores available through installed `gabby.knowledge_backends` plugins. Each
+  base can be ingested, searched, inspected, source-deleted, and retrieval-evaluated independently
+  of the selected model; plugins can use their own remote connector clients.
   Optional LlamaIndex sentence chunking can be configured per base.
 - **AutoRAG retrieval:** the optional `AutoRAGRetriever` uses AutoRAG's model-free MCP search for
   broader file formats and configured connected sources. Tenant-specific AutoRAG endpoints and
