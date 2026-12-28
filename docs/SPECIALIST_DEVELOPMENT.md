@@ -299,10 +299,13 @@ gabby compare ./comparison.yaml --output ./comparison-report.json
 
 The report includes the golden dataset SHA-256, per-variant pass rate and delta against the first
 variant, consistency, errors, latency, tokens, and (when a retrieval dataset and knowledge database
-are both supplied) source-ranking precision, recall, reciprocal rank, and NDCG. A failed case in
-any variant returns a nonzero exit status after all variants are reported. Retrieval ranking is
-not answer groundedness: use human-reviewed claim-to-source judgments when making faithfulness
-claims. Comparison executes each configured agent as-is; a fine-tuned variant is still one model
+are both supplied) source-ranking precision, recall, reciprocal rank, and NDCG. Evaluation cases
+can also include human-reviewed `expected_citations` source labels. The agent must emit each as
+`[source:LABEL]`, and that label must be present in the run's retrieval trace; reports summarize
+citation precision and recall and fail cases with missing, unexpected, or not-retrieved citations.
+These labels provide auditable support evidence, not an automatic semantic judgment of every claim.
+A failed case in any variant returns a nonzero exit status after all variants are reported.
+Comparison executes each configured agent as-is; a fine-tuned variant is still one model
 configuration, optionally paired with the same model's knowledge base.
 
 Use a labeled retrieval dataset to compare chunk size, overlap, and retrieval depth (`top-k`)

@@ -412,19 +412,20 @@ when the workflow is implemented and documented. Recalculate the percentage afte
 | KB-2 | Model-agnostic knowledge-base lifecycle with multiple independent indexes and pluggable remote stores/connectors | 10% | In progress |
 | RAG-1 | Reproducible retrieval evaluation and measured chunk-size/top-k optimization | 10% | Done |
 | RAG-2 | Replaceable AutoRAG experiments for embedding, reranking, and query transformation with measured quality/latency | 10% | Done |
-| EVAL-1 | Compare base, RAG, fine-tuned, and fine-tuned+RAG configurations with groundedness/faithfulness evidence | 10% | In progress (comparison shipped; groundedness evidence pending) |
+| EVAL-1 | Compare base, RAG, fine-tuned, and fine-tuned+RAG configurations with groundedness/faithfulness evidence | 10% | Done |
 | PKG-1 | Versioned specialist manifest/package for one model plus model-agnostic knowledge, persona, and evaluation references | 10% | Done |
 | RUN-1 | Resolve a specialist package at runtime and apply its model, knowledge, and governance config without stateful runtime coupling | 10% | In progress |
 
-Current score: **85%** (seven done milestones plus three half-complete milestones: DX-1, FT-1,
+Current score: **90%** (eight done milestones plus two half-complete milestones: DX-1, FT-1,
 FT-2, KB-1, KB-2, RAG-1, RAG-2, EVAL-1, PKG-1, RUN-1; see status weighting above). The checklist intentionally scopes
 fine-tuning to one existing foundation model per run. Knowledge bases are model/provider agnostic
 and may be combined with any supported model. Multi-model fine-tuning is not a goal.
 
-EVAL-1 now has a shared-dataset matrix command (`gabby compare`) with per-variant pass, latency,
-token, consistency, and optional labeled retrieval-ranking metrics. Its remaining completion
-condition is evidence that answer claims are supported by retrieved sources; retrieval ranking is
-reported separately and is not presented as an automatic faithfulness score.
+EVAL-1 is complete: `gabby compare` runs one shared dataset across specialist variants, while
+human-reviewed `expected_citations` are checked against both emitted source citations and the
+runtime retrieval trace. The report includes citation support precision/recall alongside optional
+retrieval-ranking metrics; it does not claim an automatic semantic judgment of every generated
+claim.
 
 After each PR, update the status and score from this table and tell the user what changed, what
 remains, and the resulting percentage. Do not create follow-up work solely to polish already
