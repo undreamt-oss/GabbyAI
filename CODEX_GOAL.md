@@ -414,10 +414,10 @@ when the workflow is implemented and documented. Recalculate the percentage afte
 | RAG-2 | Replaceable AutoRAG experiments for embedding, reranking, and query transformation with measured quality/latency | 10% | Done |
 | EVAL-1 | Compare base, RAG, fine-tuned, and fine-tuned+RAG configurations with groundedness/faithfulness evidence | 10% | Done |
 | PKG-1 | Versioned specialist manifest/package for one model plus model-agnostic knowledge, persona, and evaluation references | 10% | Done |
-| RUN-1 | Resolve a specialist package at runtime and apply its model, knowledge, and governance config without stateful runtime coupling | 10% | In progress |
+| RUN-1 | Resolve a specialist package at runtime and apply its model, knowledge, and governance config without stateful runtime coupling | 10% | Done |
 
-Current score: **95%** (nine done milestones plus one half-complete milestone: DX-1, FT-1,
-FT-2, KB-1, KB-2, RAG-1, RAG-2, EVAL-1, PKG-1, RUN-1; see status weighting above). The checklist intentionally scopes
+Current score: **100%** (all ten weighted milestones complete: DX-1, FT-1, FT-2, KB-1, KB-2,
+RAG-1, RAG-2, EVAL-1, PKG-1, and RUN-1). The checklist intentionally scopes
 fine-tuning to one existing foundation model per run. Knowledge bases are model/provider agnostic
 and may be combined with any supported model. Multi-model fine-tuning is not a goal.
 
@@ -431,6 +431,12 @@ KB-2 is complete: named indexes can select an installed `gabby.knowledge_backend
 built-in SQLite, and the CLI can ingest, search, evaluate, run, compare, and serve through the
 selected store. Store configuration is model/provider agnostic; installed plugins can connect
 remote stores and sources while host integrations retain the existing parser and chunker seams.
+
+RUN-1 is complete: `resolve_specialist()` validates and resolves the versioned manifest into an
+`Agent`, using an explicit host resolver for each knowledge reference and applying the referenced
+agent's model and governance configuration. The CLI provides the named-catalog resolver, while
+Python hosts can supply arbitrary remote resolvers; no package-global or conversation state is
+introduced.
 
 After each PR, update the status and score from this table and tell the user what changed, what
 remains, and the resulting percentage. Do not create follow-up work solely to polish already

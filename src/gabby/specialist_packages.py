@@ -16,23 +16,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import io
 import json
 import re
 import shutil
 import stat
 import tempfile
 import zipfile
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
-from .config import ConfigError, load_agent
+from .agent import Agent
+from .config import AgentDefinition, ConfigError, load_agent
 from .embedding_evaluation import load_embedding_evaluation_dataset
 from .evaluation import load_evaluation_dataset
+from .knowledge import MAX_RETRIEVAL_DOCUMENTS, Document, Retriever
 from .retrieval_evaluation import load_retrieval_evaluation_dataset
+from .skill_trust import SkillTrustPolicy
 
 _FORMAT = "gabby-specialist"
 _FORMAT_VERSION = 1
@@ -84,6 +90,209 @@ class SpecialistPackageInfo:
             "model_weights_included": False,
             "knowledge_data_included": False,
         }
+
+
+@dataclass(frozen=True)
+class SpecialistKnowledgeReference:
+    """One external knowledge reference declared by a specialist manifest."""
+
+    id: str
+    backend: str
+    uri: str
+    embedding: dict[str, Any]
+    retrieval: dict[str, Any]
+
+
+@dataclass
+class ResolvedSpecialist:
+    """A validated package and stateless runtime agent; injected retrievers remain host-owned."""
+
+    package: SpecialistPackageInfo
+    definition: AgentDefinition
+    knowledge_references: tuple[SpecialistKnowledgeReference, ...]
+    agent: Agent
+    _temporary_directory: Any = field(default=None, repr=False)
+    _closed: bool = field(default=False, init=False, repr=False)
+
+    def close(self) -> None:
+        """Close the runtime agent and remove any temporary package extraction."""
+        if self._closed:
+            return
+        try:
+            self.agent.close()
+        finally:
+            if self._temporary_directory is not None:
+                self._temporary_directory.cleanup()
+            self._closed = True
+
+    async def aclose(self) -> None:
+        """Asynchronously close the runtime agent and remove temporary package files."""
+        if self._closed:
+            return
+        try:
+            await self.agent.aclose()
+        finally:
+            if self._temporary_directory is not None:
+                self._temporary_directory.cleanup()
+            self._closed = True
+
+    def __enter__(self) -> ResolvedSpecialist:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ResolvedSpecialist:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        await self.aclose()
+
+
+KnowledgeResolver = Callable[[SpecialistKnowledgeReference], Retriever]
+
+
+class _CombinedRetriever:
+    """Interleave independent knowledge backends without comparing their score spaces."""
+
+    def __init__(self, retrievers: tuple[Retriever, ...], limits: tuple[int, ...]) -> None:
+        self._retrievers = retrievers
+        self._limits = limits
+
+    async def retrieve(
+        self,
+        query: str,
+        *,
+        limit: int = 5,
+        filters: dict[str, Any] | None = None,
+    ) -> list[Document]:
+        batches = await asyncio.gather(
+            *(
+                retriever.retrieve(query, limit=min(limit, configured_limit), filters=filters)
+                for retriever, configured_limit in zip(
+                    self._retrievers, self._limits, strict=True
+                )
+            )
+        )
+        combined: list[Document] = []
+        seen: set[tuple[str, str]] = set()
+        for rank in range(limit):
+            for batch in batches:
+                if rank >= len(batch):
+                    continue
+                document = batch[rank]
+                identity = (document.source, document.id or document.text)
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                combined.append(document)
+                if len(combined) >= limit:
+                    return combined
+        return combined
+
+
+def resolve_specialist(
+    manifest_path: str | Path,
+    *,
+    knowledge_resolver: KnowledgeResolver | None = None,
+    skill_trust_policy: SkillTrustPolicy | None = None,
+) -> ResolvedSpecialist:
+    """Resolve a versioned specialist manifest with host-owned knowledge references.
+
+    Model, persona, policy, verification, tools, and environment configuration come from the
+    referenced agent definition. Knowledge is supplied by the explicit resolver, so this function
+    keeps no package registry, index handles, conversations, or user state between calls.
+    """
+    path = Path(manifest_path).expanduser()
+    temporary_directory = None
+    try:
+        if path.suffix == ".gabsp":
+            info = inspect_specialist_package(path)
+            raw = _read_regular_file(path, _MAX_TOTAL_BYTES, "specialist package")
+            if hashlib.sha256(raw).hexdigest() != info.sha256:
+                raise SpecialistPackageError("Specialist package changed during resolution")
+            temporary_directory = tempfile.TemporaryDirectory(prefix="gabby-specialist-run-")
+            root = Path(temporary_directory.name)
+            manifest_path_in_package = _extract_verified_package(raw, root)
+            manifest = _load_yaml(
+                _read_regular_file(manifest_path_in_package, _MAX_MANIFEST_BYTES, "manifest"),
+                "manifest",
+            )
+            validated = validate_specialist_manifest(manifest_path_in_package)
+            if validated.name != info.name or validated.version != info.version:
+                raise SpecialistPackageError(
+                    "Specialist package identity changed during resolution"
+                )
+        else:
+            info = validate_specialist_manifest(path)
+            manifest = _load_yaml(
+                _read_regular_file(path, _MAX_MANIFEST_BYTES, "manifest"), "manifest"
+            )
+            root = path.resolve(strict=True).parent
+        definition = load_agent(_resolve_local_file(root, manifest["agent"], "agent"))
+        references = tuple(
+            SpecialistKnowledgeReference(
+                id=item["id"],
+                backend=item["backend"],
+                uri=item["uri"],
+                embedding=dict(item.get("embedding", {})),
+                retrieval=dict(item.get("retrieval", {})),
+            )
+            for item in manifest["knowledge_bases"]
+        )
+        retrievers: list[Retriever] = []
+        limits: list[int] = []
+        if references and knowledge_resolver is None:
+            raise SpecialistPackageError(
+                "Specialist knowledge references require an explicit knowledge_resolver"
+            )
+        for reference in references:
+            configured_limit = reference.retrieval.get("top_k", 5)
+            if (
+                isinstance(configured_limit, bool)
+                or not isinstance(configured_limit, int)
+                or not 1 <= configured_limit <= MAX_RETRIEVAL_DOCUMENTS
+            ):
+                raise SpecialistPackageError(
+                    f"Knowledge reference {reference.id!r} retrieval.top_k must be from 1 "
+                    f"through {MAX_RETRIEVAL_DOCUMENTS}"
+                )
+            limits.append(configured_limit)
+        for reference in references:
+            assert knowledge_resolver is not None
+            try:
+                retriever = knowledge_resolver(reference)
+            except Exception:
+                raise SpecialistPackageError(
+                    f"Knowledge reference {reference.id!r} could not be resolved"
+                ) from None
+            if not callable(getattr(retriever, "retrieve", None)):
+                raise SpecialistPackageError(
+                    f"Knowledge resolver for {reference.id!r} did not return a Retriever"
+                )
+            retrievers.append(retriever)
+        if limits:
+            definition.knowledge["top_k"] = max(
+                max(limits), definition.knowledge.get("top_k", 1)
+            )
+        agent = Agent(
+            definition,
+            retriever=(
+                _CombinedRetriever(tuple(retrievers), tuple(limits)) if retrievers else None
+            ),
+            skill_trust_policy=skill_trust_policy,
+        )
+    except ConfigError as exc:
+        if temporary_directory is not None:
+            temporary_directory.cleanup()
+        raise SpecialistPackageError(
+            f"Specialist runtime configuration is invalid: {exc}"
+        ) from None
+    except Exception:
+        if temporary_directory is not None:
+            temporary_directory.cleanup()
+        raise
+    return ResolvedSpecialist(info, definition, references, agent, temporary_directory)
 
 
 def validate_specialist_manifest(path: str | Path) -> SpecialistPackageInfo:
@@ -194,7 +403,7 @@ def inspect_specialist_package(path: str | Path) -> SpecialistPackageInfo:
     temp = Path(tempfile.mkdtemp(prefix=".gabby-specialist-inspect-"))
     try:
         try:
-            with zipfile.ZipFile(archive_path) as archive:
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                 infos = archive.infolist()
                 if len(infos) < 2 or len(infos) > _MAX_FILES + 1:
                     raise SpecialistPackageError("Specialist package has an invalid file count")
@@ -470,6 +679,25 @@ def _load_json_index(raw: bytes) -> dict[str, Any]:
     if not isinstance(value.get("name"), str) or not isinstance(value.get("version"), str):
         raise SpecialistPackageError("Specialist package index identity is invalid")
     return value
+
+
+def _extract_verified_package(raw: bytes, destination: Path) -> Path:
+    """Materialize an already inspected archive without trusting its path names."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            for member in archive.infolist():
+                if member.filename == _PACKAGE_INDEX:
+                    continue
+                relative = _safe_member_name(member.filename)
+                target = destination.joinpath(*PurePosixPath(relative).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(member))
+    except (OSError, zipfile.BadZipFile, KeyError):
+        raise SpecialistPackageError("Specialist package could not be materialized") from None
+    manifests = [child for child in destination.iterdir() if child.suffix in {".yaml", ".yml"}]
+    if len(manifests) != 1:
+        raise SpecialistPackageError("Package must contain exactly one root specialist manifest")
+    return manifests[0]
 
 
 def _read_regular_file(path: Path, limit: int, label: str) -> bytes:
