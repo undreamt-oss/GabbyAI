@@ -82,6 +82,32 @@ def _parser() -> argparse.ArgumentParser:
         prog="gabby", description="Construct and execute stateless AI agents"
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    specialist = commands.add_parser(
+        "specialist", help="Create or operate a specialist using current Gabby capabilities"
+    )
+    specialist_actions = specialist.add_subparsers(dest="specialist_action", required=True)
+    specialist_init = specialist_actions.add_parser(
+        "init", help="Create a specialist agent definition (alias for gabby init)"
+    )
+    specialist_init.add_argument(
+        "output", nargs="?", type=Path, default=Path("agent.yaml"), help="Output YAML path"
+    )
+    specialist_init.add_argument(
+        "--template",
+        choices=("generic", "research", "data-analysis", "customer-support"),
+        default="generic",
+        help="Starter environment and instruction set (default: generic)",
+    )
+    specialist_init.add_argument(
+        "--model-provider",
+        choices=("openai_compatible", "openai", "ollama", "huggingface", "anthropic", "gemini"),
+        default="openai_compatible",
+        help="Built-in model provider name (default: openai_compatible)",
+    )
+    specialist_init.add_argument("--model", help="Provider model identifier (otherwise a placeholder)")
+    specialist_init.add_argument(
+        "--api-key-env", help="Credential environment variable (provider-specific default if omitted)"
+    )
     initialize = commands.add_parser("init", help="Create a starter stateless agent definition")
     initialize.add_argument(
         "output", nargs="?", type=Path, default=Path("agent.yaml"), help="Output YAML path"
@@ -470,6 +496,10 @@ def _legacy_main(argv: list[str] | None = None) -> int:
         if args.command == "init":
             _create_agent_template(args)
             return 0
+        if args.command == "specialist":
+            args.command = "init"
+            _create_agent_template(args)
+            return 0
         if args.command == "skill":
             if args.skill_action == "init":
                 _create_skill_template(args)
@@ -809,6 +839,7 @@ app = typer.Typer(
 
 _COMMAND_HELP = {
     "init": "Create a starter agent definition.",
+    "specialist": "Create a specialist agent and build it with knowledge and evaluations.",
     "validate": "Validate an agent definition and its configured resources.",
     "inspect": "Inspect an agent definition and its resolved skills.",
     "skills": "List the skills resolved for an agent.",

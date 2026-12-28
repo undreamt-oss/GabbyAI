@@ -63,6 +63,7 @@ exercise. Review the [API stability policy](/API_STABILITY), [threat model](/THR
 
 ## More to explore
 
+- [Specialist development workflow](/SPECIALIST_DEVELOPMENT)
 - [Knowledge and evaluation](/FEATURES#knowledge-retrieval-and-evaluation), [examples](/EXAMPLES), and [starter bundles](/STARTER_BUNDLES)
 - [Runtime integrations](/INTEGRATIONS), [language SDKs](https://github.com/undreamt-oss/gabby/tree/main/sdks), and [host-orchestrated pipelines](/HOST_ORCHESTRATED_PIPELINES)
 - [Contributing guide](/CONTRIBUTING) and [architecture decisions](/architecture/adr/README)

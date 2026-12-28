@@ -1,0 +1,103 @@
+<!--
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+     https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+Copyright 2026-present Gabby Contributors.
+-->
+
+# Develop a specialist with Gabby
+
+A specialist is currently an agent definition plus deployment-owned model configuration, optional
+knowledge sources, skills, tools, and evaluation data. Gabby provides the runtime and several local
+development workflows; it does not yet provide a unified training or RAG-optimization workbench.
+
+## Start from a specialist definition
+
+Install the package and choose an existing starter template:
+
+```sh
+pip install "gabby-ai[server]"
+mkdir -p ./specialist/knowledge
+gabby specialist init ./specialist/agent.yaml \
+  --template research \
+  --model-provider openai_compatible \
+  --model your-model-id
+```
+
+`gabby specialist init` is a developer-oriented alias for `gabby init`. It writes one YAML file,
+never overwrites an existing file, and does not download a model or create a trained specialist
+package. Set the configured credential environment variable in your shell or secret manager; never
+put secret values in YAML.
+
+## Add local knowledge
+
+Index supported text and documentation files into a local SQLite FTS5 store, then connect that store
+to the agent's `knowledge` configuration:
+
+```sh
+gabby knowledge ingest ./specialist/knowledge \
+  --database ./.gabby/specialist.db
+gabby validate ./specialist/agent.yaml \
+  --knowledge-db ./.gabby/specialist.db
+gabby run ./specialist/agent.yaml "Answer using the indexed material" \
+  --knowledge-db ./.gabby/specialist.db
+```
+
+Supported ingestion formats, bounds, metadata, and retrieval behavior are documented in the
+[knowledge guide](README_GUIDE.md#knowledge-and-retrieval). SQLite is a local single-host option.
+For embeddings or external vector databases, use the documented provider and store interfaces.
+Gabby does not require retraining a model to add knowledge.
+
+## Evaluate changes
+
+Keep representative requests in a version-controlled JSONL dataset, run retrieval evaluation for
+ranking changes, and run agent evaluation for end-to-end behavior:
+
+```sh
+gabby knowledge evaluate --dataset ./specialist/retrieval.jsonl \
+  --database ./.gabby/specialist.db
+gabby evaluate ./specialist/agent.yaml \
+  --dataset ./specialist/evaluation.jsonl \
+  --baseline ./specialist/baseline.json \
+  --max-regression 0.05 \
+  --knowledge-db ./.gabby/specialist.db
+```
+
+Evaluation results are evidence for the tested dataset and configuration, not a guarantee of
+general answer quality, faithfulness, or production readiness. Compare runs using the same dataset
+and record provider/model revisions and configuration alongside the results.
+
+## Current support and planned integrations
+
+| Goal area | Available today | Not yet supplied as a first-party workflow |
+| --- | --- | --- |
+| Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
+| RAG optimization | Retrieval and embedding evaluation primitives | AutoRAG experiment orchestration, candidate search, comparative reports, and export |
+| Fine-tuning | Host-configured inference with existing supported providers | Transformers/PEFT/TRL training jobs, dataset preparation/versioning, adapter lifecycle, and hardware-aware training |
+| Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
+
+Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
+adapter identifiers to agent YAML; they are rejected. The project goal excludes training a
+foundation model from scratch or changing its architecture/parameter count. Framework integrations
+should remain optional and replaceable, with evaluation evidence attached to any optimization
+recommendation.
+
+## CLI map
+
+- `gabby specialist init`: create a specialist-oriented agent definition.
+- `gabby validate` and `gabby inspect`: check configuration and resolved resources.
+- `gabby knowledge ingest|search|delete|evaluate`: manage and evaluate a local knowledge store.
+- `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
+- `gabby evaluate`: run end-to-end agent regression cases.
+- `gabby skill`: package and manage reusable signed skills.
+
+See the [full user guide](README_GUIDE.md), [feature catalog](FEATURES.md), and [architecture
+decisions](architecture/adr/README.md) for details and implementation boundaries.
