@@ -58,6 +58,7 @@ from .embeddings import (
 from .evaluation import evaluate_agent, load_evaluation_dataset
 from .finetuning_config import load_finetuning_job_config
 from .finetuning_data import load_sft_dataset, split_sft_dataset
+from .finetuning_preflight import inspect_finetuning_environment
 from .ingestion import (
     FileIngestor,
     LlamaIndexSentenceChunker,
@@ -136,6 +137,10 @@ def _parser() -> argparse.ArgumentParser:
         "validate", help="Validate an SFT, LoRA, or QLoRA YAML configuration offline"
     )
     finetune_validate.add_argument("config", type=Path)
+    finetune_preflight = finetune_actions.add_parser(
+        "preflight", help="Inspect local packages, accelerators, memory, and output disk space"
+    )
+    finetune_preflight.add_argument("config", type=Path)
     specialist_doctor = specialist_actions.add_parser(
         "doctor", help="Check a specialist definition and local provider prerequisites"
     )
@@ -619,10 +624,13 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             if args.specialist_action == "doctor":
                 return _specialist_doctor(args.agent)
             if args.specialist_action == "finetune":
-                validation_report = load_finetuning_job_config(args.config)
+                if args.finetune_action == "validate":
+                    report_data = load_finetuning_job_config(args.config).as_dict()
+                else:
+                    report_data = inspect_finetuning_environment(args.config).as_dict()
                 print(
                     json.dumps(
-                        validation_report.as_dict(),
+                        report_data,
                         ensure_ascii=True,
                         sort_keys=True,
                         indent=2,
