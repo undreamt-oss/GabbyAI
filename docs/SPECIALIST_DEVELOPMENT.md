@@ -213,8 +213,8 @@ For embeddings or external vector databases, use the documented provider and sto
 Gabby does not require retraining a model to add knowledge.
 
 Use named knowledge bases when a project needs independent corpora or chunking settings. Each name
-has its own source directory, local index, and retrieval evaluation target; the catalog is
-independent of the selected model:
+has its own source directory, backend configuration, and retrieval evaluation target; the catalog
+is independent of the selected model:
 
 ```sh
 gabby knowledge base init product-docs --root ./knowledge/product
@@ -226,14 +226,41 @@ gabby knowledge base search product-docs "refund window"
 gabby knowledge base evaluate product-docs --dataset ./evaluations/product-retrieval.jsonl
 gabby knowledge base delete product-docs retired-policy.md
 gabby run ./specialist/agent.yaml "Answer using product documentation" \
-  --knowledge-db ./.gabby/knowledge/product-docs.db
+  --knowledge-base product-docs
 ```
 
-The default catalog is `./.gabby/knowledge-bases`. `show NAME` displays the resolved paths;
-`forget NAME` removes the catalog entry but never deletes the source directory or database.
-Named-base CLI operations currently manage local SQLite FTS5 indexes. They can be paired with any
-supported model provider; selecting a LlamaIndex chunker is optional and requires the
-`llama-index` extra.
+The default catalog is `./.gabby/knowledge-bases`. `show NAME` displays the configuration;
+`forget NAME` removes the catalog entry but never deletes the source directory or indexed data.
+SQLite FTS5 is built in. Install a store plugin that declares a `gabby.knowledge_backends` Python
+entry point to add a remote backend; its synchronous factory accepts a `KnowledgeBaseDefinition`
+and returns a `KnowledgeStore` implementing `retrieve`, `ingest`, `replace_source`, and
+`delete_source`:
+
+```toml
+[project.entry-points."gabby.knowledge_backends"]
+company_search = "company_gabby:make_knowledge_store"
+```
+
+```json
+{"endpoint":"https://search.example.invalid","collection":"product-docs","api_key_env":"COMPANY_SEARCH_TOKEN"}
+```
+
+```sh
+gabby knowledge base backends
+gabby knowledge base init product-docs --root ./knowledge/product \
+  --backend company_search --backend-config ./knowledge-backend.json
+gabby knowledge base ingest product-docs
+gabby run ./specialist/agent.yaml "Answer using product documentation" \
+  --knowledge-base product-docs
+```
+
+Backend settings are stored in the local catalog, so store only non-secret values and environment
+variable names such as `api_key_env`; put the credential itself in the host environment. Installed
+plugins are trusted Python code and are imported when their backend is used. A backend may expose an
+optional `summary()` method for `knowledge base status`; without it, status identifies the backend
+and reports that no summary is available. Provider/model choice remains independent from the
+knowledge backend. Host integrations can also pass custom `FileParser` and `TextChunker`
+implementations to `FileIngestor` for additional source formats and connector-managed ingestion.
 
 ## Check local readiness
 
@@ -269,9 +296,9 @@ general answer quality, faithfulness, or production readiness. Compare runs usin
 and record provider/model revisions and configuration alongside the results.
 
 To run one end-to-end dataset against several configurations, create a comparison manifest. Paths
-are relative to the manifest; each variant can point to a different agent definition and optional
-SQLite knowledge database. Keep the cases, provider/model revisions, and index snapshots fixed when
-you want an interpretable comparison:
+are relative to the manifest; each variant can point to a different agent definition and optionally
+select a named knowledge base or SQLite database. Keep the cases, provider/model revisions, and
+index snapshots fixed when you want an interpretable comparison:
 
 ```yaml
 format: gabby-evaluation-comparison/v1
@@ -283,12 +310,12 @@ variants:
     agent: ./base-agent.yaml
   - id: rag
     agent: ./base-agent.yaml
-    knowledge_db: ../.gabby/base-knowledge.db
+    knowledge_base: product-docs
   - id: fine-tuned
     agent: ./fine-tuned-agent.yaml
   - id: fine-tuned-rag
     agent: ./fine-tuned-agent.yaml
-    knowledge_db: ../.gabby/base-knowledge.db
+    knowledge_base: product-docs
 ```
 
 Run the matrix and save its machine-readable report:

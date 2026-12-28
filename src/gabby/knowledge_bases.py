@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _FORMAT_VERSION = 1
 _MAX_CONFIG_BYTES = 64 * 1024
@@ -33,25 +33,28 @@ class KnowledgeBaseError(ValueError):
 
 @dataclass(frozen=True)
 class KnowledgeBaseDefinition:
-    """One named local knowledge source and its isolated store configuration."""
+    """One named knowledge source and its isolated store configuration."""
 
     name: str
     source_dir: Path
-    database: Path
+    database: Path | None
     chunker: str
     chunk_size: int
     chunk_overlap: int
     config_path: Path
+    backend: str = "sqlite_fts5"
+    settings: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
-            "backend": "sqlite_fts5",
+            "backend": self.backend,
             "source_dir": str(self.source_dir),
-            "database": str(self.database),
+            "database": str(self.database) if self.database is not None else None,
             "chunker": self.chunker,
             "chunk_size": self.chunk_size,
             "chunk_overlap": self.chunk_overlap,
+            "settings": self.settings,
             "config_path": str(self.config_path),
         }
 
@@ -64,10 +67,14 @@ def create_knowledge_base(
     chunker: str = "paragraph",
     chunk_size: int | None = None,
     chunk_overlap: int | None = None,
+    backend: str = "sqlite_fts5",
+    settings: dict[str, Any] | None = None,
     catalog_dir: str | Path = "./.gabby/knowledge-bases",
 ) -> KnowledgeBaseDefinition:
     """Register one independent local knowledge base without replacing an existing entry."""
     _validate_name(name)
+    _validate_backend(backend)
+    safe_settings = _validated_settings({} if settings is None else settings)
     if not isinstance(chunker, str) or chunker not in {"paragraph", "llamaindex"}:
         raise KnowledgeBaseError("chunker must be 'paragraph' or 'llamaindex'")
     default_size, default_overlap = (2000, 160) if chunker == "paragraph" else (1024, 200)
@@ -81,12 +88,16 @@ def create_knowledge_base(
         raise KnowledgeBaseError("source directory must exist") from None
     if not source_path.is_dir():
         raise KnowledgeBaseError("source directory must be a directory")
-    database_path = Path(database or Path("./.gabby/knowledge") / f"{name}.db").expanduser()
-    if database_path.is_symlink():
-        raise KnowledgeBaseError("database path must not be a symbolic link")
-    database_path = database_path.resolve(strict=False)
-    if database_path.exists() and not database_path.is_file():
-        raise KnowledgeBaseError("database path must name a file")
+    database_path = None
+    if backend == "sqlite_fts5":
+        database_path = Path(database or Path("./.gabby/knowledge") / f"{name}.db").expanduser()
+        if database_path.is_symlink():
+            raise KnowledgeBaseError("database path must not be a symbolic link")
+        database_path = database_path.resolve(strict=False)
+        if database_path.exists() and not database_path.is_file():
+            raise KnowledgeBaseError("database path must name a file")
+    elif database is not None:
+        raise KnowledgeBaseError("--database is only valid with the sqlite_fts5 backend")
     catalog_input = Path(catalog_dir).expanduser()
     if catalog_input.is_symlink():
         raise KnowledgeBaseError("catalog path must not be a symbolic link")
@@ -95,7 +106,7 @@ def create_knowledge_base(
         raise KnowledgeBaseError("catalog path must be a regular directory")
     config_path = catalog / f"{name}.json"
     for existing in list_knowledge_bases(catalog_dir=catalog):
-        if existing.database == database_path:
+        if database_path is not None and existing.database == database_path:
             raise KnowledgeBaseError(
                 f"database path is already assigned to knowledge base {existing.name!r}"
             )
@@ -104,7 +115,9 @@ def create_knowledge_base(
         "format_version": _FORMAT_VERSION,
         "name": name,
         "source_dir": str(source_path),
-        "database": str(database_path),
+        "database": str(database_path) if database_path is not None else None,
+        "backend": backend,
+        "settings": safe_settings,
         "chunker": chunker,
         "chunk_size": size,
         "chunk_overlap": overlap,
@@ -142,9 +155,10 @@ def list_knowledge_bases(
         definition = load_knowledge_base(path, catalog_dir=catalog)
         if path.name != f"{definition.name}.json":
             raise KnowledgeBaseError(f"catalog filename does not match its declared name: {path}")
-        if definition.database in databases:
+        if definition.database is not None and definition.database in databases:
             raise KnowledgeBaseError("each knowledge base must use a distinct database path")
-        databases.add(definition.database)
+        if definition.database is not None:
+            databases.add(definition.database)
         definitions.append(definition)
     return tuple(definitions)
 
@@ -200,7 +214,8 @@ def _parse_record(value: dict[str, Any], config_path: Path) -> KnowledgeBaseDefi
         "chunk_size",
         "chunk_overlap",
     }
-    if set(value) != required:
+    optional = {"backend", "settings"}
+    if not required.issubset(value) or set(value) - required - optional:
         raise KnowledgeBaseError("knowledge-base configuration has missing or unknown fields")
     if value["format"] != "gabby-knowledge-base":
         raise KnowledgeBaseError("knowledge-base configuration format is unsupported")
@@ -209,14 +224,27 @@ def _parse_record(value: dict[str, Any], config_path: Path) -> KnowledgeBaseDefi
     name = value["name"]
     _validate_name(name)
     source_raw, database_raw = value["source_dir"], value["database"]
-    if not isinstance(source_raw, str) or not isinstance(database_raw, str):
-        raise KnowledgeBaseError("source_dir and database must be path strings")
+    backend = value.get("backend", "sqlite_fts5")
+    _validate_backend(backend)
+    settings = _validated_settings(value.get("settings", {}))
+    if not isinstance(source_raw, str):
+        raise KnowledgeBaseError("source_dir must be a path string")
     source = Path(source_raw).expanduser()
-    database = Path(database_raw).expanduser()
-    if not source.is_absolute() or not database.is_absolute():
-        raise KnowledgeBaseError("catalog paths must be absolute local paths")
-    if source.is_symlink() or database.is_symlink():
-        raise KnowledgeBaseError("source and database paths must not be symbolic links")
+    if not source.is_absolute():
+        raise KnowledgeBaseError("catalog source paths must be absolute local paths")
+    if source.is_symlink():
+        raise KnowledgeBaseError("source path must not be a symbolic link")
+    database = None
+    if backend == "sqlite_fts5":
+        if not isinstance(database_raw, str):
+            raise KnowledgeBaseError("sqlite_fts5 knowledge bases require a database path")
+        database = Path(database_raw).expanduser()
+        if not database.is_absolute():
+            raise KnowledgeBaseError("SQLite database paths must be absolute")
+        if database.is_symlink():
+            raise KnowledgeBaseError("database path must not be a symbolic link")
+    elif database_raw is not None:
+        raise KnowledgeBaseError("non-SQLite knowledge bases cannot define a database path")
     if not isinstance(value["chunker"], str) or value["chunker"] not in {
         "paragraph",
         "llamaindex",
@@ -231,12 +259,64 @@ def _parse_record(value: dict[str, Any], config_path: Path) -> KnowledgeBaseDefi
         chunk_size=value["chunk_size"],
         chunk_overlap=value["chunk_overlap"],
         config_path=config_path.resolve(strict=False),
+        backend=backend,
+        settings=settings,
     )
 
 
 def _validate_name(name: object) -> None:
     if not isinstance(name, str) or not _NAME.fullmatch(name):
         raise KnowledgeBaseError("name must be 1-64 letters, digits, dots, dashes, or underscores")
+
+
+def _validate_backend(backend: object) -> None:
+    if not isinstance(backend, str) or not _NAME.fullmatch(backend):
+        raise KnowledgeBaseError("backend must be a 1-64 character plugin identifier")
+
+
+def _validated_settings(settings: object) -> dict[str, Any]:
+    if not isinstance(settings, dict):
+        raise KnowledgeBaseError("backend settings must be a JSON object")
+
+    def validate_keys(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                lowered = key.lower().replace("-", "_") if isinstance(key, str) else ""
+                sensitive = any(
+                    marker in lowered
+                    for marker in (
+                        "password",
+                        "secret",
+                        "token",
+                        "credential",
+                        "api_key",
+                        "private_key",
+                        "authorization",
+                    )
+                )
+                if sensitive and not lowered.endswith("_env"):
+                    raise KnowledgeBaseError(
+                        "backend settings cannot store credentials; reference an environment "
+                        "variable with a *_env field instead"
+                    )
+                validate_keys(item)
+        elif isinstance(value, list):
+            for item in value:
+                validate_keys(item)
+
+    validate_keys(settings)
+    try:
+        encoded = json.dumps(settings, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        if len(encoded.encode("utf-8")) > _MAX_CONFIG_BYTES:
+            raise KnowledgeBaseError("backend settings exceed the knowledge-base config limit")
+        snapshot = json.loads(encoded)
+        if not isinstance(snapshot, dict):
+            raise KnowledgeBaseError("backend settings must be a JSON object")
+    except KnowledgeBaseError:
+        raise
+    except (TypeError, ValueError, json.JSONDecodeError, RecursionError):
+        raise KnowledgeBaseError("backend settings must contain finite JSON values") from None
+    return cast(dict[str, Any], snapshot)
 
 
 def _validate_chunking(size: object, overlap: object) -> None:
