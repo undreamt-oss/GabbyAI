@@ -95,6 +95,9 @@ Supported ingestion formats, bounds, metadata, and retrieval behavior are docume
 [knowledge guide](README_GUIDE.md#knowledge-and-retrieval). `knowledge status` prints
 machine-readable totals and per-source document and generation counts; it does not modify the
 index. SQLite is a local single-host option.
+The default paragraph chunker needs no extra dependencies. To use LlamaIndex's sentence-aware
+token chunker, install `gabby-ai[llama-index]` and pass `--chunker llamaindex` to `knowledge ingest`;
+the ingestion report records the strategy and configured chunk sizes.
 For embeddings or external vector databases, use the documented provider and store interfaces.
 Gabby does not require retraining a model to add knowledge.
 
