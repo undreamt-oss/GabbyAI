@@ -684,6 +684,10 @@ class Agent:
             return OllamaProvider.from_config(config)
         if provider == "huggingface":
             return HuggingFaceInferenceProvider.from_config(config)
+        if provider == "huggingface_peft":
+            from .finetuning_runtime import HuggingFacePeftProvider
+
+            return HuggingFacePeftProvider.from_config(config)
         if provider == "anthropic":
             return AnthropicProvider.from_config(config)
         if provider == "gemini":

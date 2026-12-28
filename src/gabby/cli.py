@@ -178,7 +178,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     specialist_init.add_argument(
         "--model-provider",
-        choices=("openai_compatible", "openai", "ollama", "huggingface", "anthropic", "gemini"),
+        choices=(
+            "openai_compatible",
+            "openai",
+            "ollama",
+            "huggingface",
+            "huggingface_peft",
+            "anthropic",
+            "gemini",
+        ),
         default="openai_compatible",
         help="Built-in model provider name (default: openai_compatible)",
     )
@@ -188,6 +196,9 @@ def _parser() -> argparse.ArgumentParser:
     specialist_init.add_argument(
         "--api-key-env",
         help="Credential environment variable (provider-specific default if omitted)",
+    )
+    specialist_init.add_argument(
+        "--adapter-path", type=Path, help="Local PEFT LoRA adapter directory for huggingface_peft"
     )
     specialist_init.add_argument(
         "--project",
@@ -211,6 +222,7 @@ def _parser() -> argparse.ArgumentParser:
             "openai",
             "ollama",
             "huggingface",
+            "huggingface_peft",
             "anthropic",
             "gemini",
         ),
@@ -221,6 +233,9 @@ def _parser() -> argparse.ArgumentParser:
     initialize.add_argument(
         "--api-key-env",
         help="Credential environment variable (provider-specific default if omitted)",
+    )
+    initialize.add_argument(
+        "--adapter-path", type=Path, help="Local PEFT LoRA adapter directory for huggingface_peft"
     )
     for name in ("validate", "inspect", "skills"):
         command = commands.add_parser(name)
@@ -1095,6 +1110,7 @@ def interactive() -> None:
                     "gemini",
                     "ollama",
                     "huggingface",
+                    "huggingface_peft",
                 ],
                 default="openai_compatible",
             )
@@ -1105,6 +1121,9 @@ def interactive() -> None:
                 args.extend(("--model", model))
             if api_key_env:
                 args.extend(("--api-key-env", api_key_env))
+            if provider == "huggingface_peft":
+                adapter_path = _prompt_ask("Local PEFT adapter directory")
+                args.extend(("--adapter-path", adapter_path))
             _run_legacy_command("init", args[1:])
             if _confirm_prompt("Validate the new agent definition now?", default=True):
                 _run_legacy_command("validate", [output])
@@ -1241,6 +1260,7 @@ def _create_agent_template(args: argparse.Namespace) -> None:
         "openai_compatible": "OPENAI_API_KEY",
         "ollama": "GABBY_OLLAMA_API_KEY",
         "huggingface": "HF_TOKEN",
+        "huggingface_peft": "HF_TOKEN",
         "anthropic": "ANTHROPIC_API_KEY",
         "gemini": "GEMINI_API_KEY",
     }[provider]
@@ -1249,6 +1269,12 @@ def _create_agent_template(args: argparse.Namespace) -> None:
         "model": args.model or default_model,
         "api_key_env": args.api_key_env or default_api_key_env,
     }
+    if provider == "huggingface_peft":
+        if args.adapter_path is None:
+            raise ConfigError("--adapter-path is required with --model-provider huggingface_peft")
+        if not args.model:
+            raise ConfigError("--model is required with --model-provider huggingface_peft")
+        definition["model"]["adapter_path"] = str(args.adapter_path)
     definition["skills"] = []
     definition["tools"] = []
     definition["policies"] = {"allowed_tools": [], "timeout_seconds": 60}
@@ -1379,6 +1405,7 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
                     model_provider=args.model_provider,
                     model=args.model,
                     api_key_env=args.api_key_env,
+                    adapter_path=args.adapter_path,
                     output=temporary,
                 ))
                 temporary.replace(path)

@@ -272,11 +272,12 @@ runner: embedding, reranking, and query-transformation candidate orchestration r
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap/top-k sweeps | Full AutoRAG orchestration across embedding, reranking, and query-transform candidates |
-| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, and read-only adapter inspection/fingerprinting | Adapter loading/merging and model-specific hardware-fit estimation |
+| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, read-only adapter inspection, and local text-only PEFT adapter inference | Adapter merging, tool-calling inference for local adapters, and model-specific hardware-fit estimation |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
-Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
-adapter identifiers to agent YAML; they are rejected. The project goal excludes training a
+`huggingface_peft` loads a trusted local LoRA adapter with its declared base model for text-only
+inference. It requires the optional `finetuning` dependencies and safetensors adapter weights; it
+does not support local tool calls or adapter merging. The project goal excludes training a
 foundation model from scratch or changing its architecture/parameter count. Framework integrations
 should remain optional and replaceable, with evaluation evidence attached to any optimization
 recommendation.

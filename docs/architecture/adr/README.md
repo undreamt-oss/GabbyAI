@@ -78,6 +78,7 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Stable tool error codes](0054-stable-tool-error-codes.md)
 - [Bounded transient model retries](0055-bounded-transient-model-retries.md)
 - [Bounded stateless agent composition](0056-stateless-agent-composition.md)
+- [Optional local Hugging Face PEFT adapter inference](0057-local-peft-adapter-inference.md)
 - [Bounded stateless run requests](0057-bounded-stateless-run-requests.md)
 - [Bounded agent and skill configuration text](0058-bounded-agent-skill-configuration.md)
 - [Portable skill package paths](0059-portable-skill-package-paths.md)
