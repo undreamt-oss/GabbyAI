@@ -148,6 +148,10 @@ from .finetuning_data import (
     load_sft_dataset,
     split_sft_dataset,
 )
+from .finetuning_preflight import (
+    FineTuningPreflightReport,
+    inspect_finetuning_environment,
+)
 from .host_context import HostContext
 from .hybrid import HybridRetriever, RerankingRetriever
 from .indexing import (
@@ -447,6 +451,7 @@ __all__ = [
     "FineTuningConfigError",
     "FineTuningConfigValidationReport",
     "FineTuningJobConfig",
+    "FineTuningPreflightReport",
     "EmbeddingInputFormat",
     "EmbeddingResponseSizeError",
     "GeminiEmbeddingProvider",
@@ -589,6 +594,7 @@ __all__ = [
     "load_sft_dataset",
     "split_sft_dataset",
     "load_finetuning_job_config",
+    "inspect_finetuning_environment",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",
     "SkillTrustPolicy",

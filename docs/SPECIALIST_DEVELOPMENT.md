@@ -132,6 +132,19 @@ digests. It does not resolve or download the model, verify licensing or chat tem
 VRAM, or launch Transformers/TRL training. Check those prerequisites before running a future
 trainer; a valid config is not evidence that a selected model fits the hardware.
 
+Inspect the local environment before preparing a training run:
+
+```sh
+gabby specialist finetune preflight ./specialist/finetuning/training.yaml
+```
+
+Preflight reports installed versions of the local training packages, detected CPU/CUDA/MPS devices,
+CUDA device memory when available, host memory when the operating system exposes it, and free space
+at the configured output directory (or its nearest existing parent). It does not install packages,
+contact a model hub, load model weights, or start training. `model_fit_confirmed` is always false:
+the model's size, architecture, kernels, sequence-length activations, and runtime overhead are not
+known from local hardware inspection alone.
+
 ## Add local knowledge
 
 Index supported text and documentation files into a local SQLite FTS5 store, then connect that store
@@ -213,7 +226,7 @@ candidate orchestration remain future work.
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
-| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, and offline versioned SFT/LoRA/QLoRA config validation | Transformers/PEFT/TRL training jobs, adapter lifecycle, and hardware-aware training |
+| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, and local environment preflight | Transformers/PEFT/TRL training jobs, adapter lifecycle, and model-specific hardware-fit estimation |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
 Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
@@ -230,6 +243,7 @@ recommendation.
 - `gabby specialist dataset fingerprint agent|retrieval|sft PATH`: validate and identify exact dataset bytes.
 - `gabby specialist dataset split sft PATH --output-dir DIR`: create reproducible train/validation JSONL files and a manifest.
 - `gabby specialist finetune validate CONFIG.yaml`: validate an offline SFT/LoRA/QLoRA job config and its datasets.
+- `gabby specialist finetune preflight CONFIG.yaml`: inspect local fine-tuning dependencies and available resources without loading a model or starting training.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
