@@ -118,8 +118,9 @@ dataset, and validate the training configuration:
 gabby specialist finetune validate ./specialist/finetuning/training.yaml
 ```
 
-The config captures model ID/revision, dataset files, output directory, training hyperparameters,
-and PEFT LoRA settings (`r`, `lora_alpha`, `lora_dropout`, and target modules). Change `method` to
+The config captures model ID/revision/dtype, dataset files, output directory, training
+hyperparameters (including optional gradient checkpointing), and PEFT LoRA settings (`r`,
+`lora_alpha`, `lora_dropout`, and target modules). Change `method` to
 `qlora` to opt into 4-bit quantization; its optional `quantization` block supports NF4/FP4, double
 quantization, and compute dtype. Training fields follow common
 [TRL SFTTrainer settings](https://huggingface.co/docs/trl/sft_trainer). See the
@@ -127,10 +128,26 @@ quantization, and compute dtype. Training fields follow common
 [quantization guide](https://huggingface.co/docs/peft/developer_guides/quantization) for
 model-specific details.
 
+To train locally, install the optional framework set and invoke the explicit training command:
+
+```sh
+uv pip install -e '.[finetuning]'
+gabby specialist finetune train ./specialist/finetuning/training.yaml
+```
+
+For QLoRA, install `uv pip install -e '.[qlora]'` instead. The runner loads the existing model,
+applies a PEFT LoRA adapter, evaluates the validation split at each epoch, and saves the adapter,
+tokenizer, metrics, trainer state, dataset fingerprints, and checkpoints under `output_dir`. It
+never uploads to a model hub or enables third-party experiment tracking. A run requires a new
+output directory; existing outputs are not overwritten and checkpoint resume is not yet supported.
+Hub authentication and
+model access follow the local Hugging Face tooling configuration.
+
 Validation is offline: it checks the YAML schema and both SFT datasets, then reports their exact
 digests. It does not resolve or download the model, verify licensing or chat templates, inspect GPU
-VRAM, or launch Transformers/TRL training. Check those prerequisites before running a future
-trainer; a valid config is not evidence that a selected model fits the hardware.
+VRAM, or launch Transformers/TRL training. Preflight reports local resources but cannot establish
+that a specific model will fit; check model access, terms, template compatibility, and hardware
+requirements before starting a run.
 
 Inspect the local environment before preparing a training run:
 
@@ -226,7 +243,7 @@ candidate orchestration remain future work.
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
-| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, and local environment preflight | Transformers/PEFT/TRL training jobs, adapter lifecycle, and model-specific hardware-fit estimation |
+| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, and optional local SFT LoRA/QLoRA training | Checkpoint resume, adapter lifecycle/merging, and model-specific hardware-fit estimation |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
 Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
@@ -244,6 +261,7 @@ recommendation.
 - `gabby specialist dataset split sft PATH --output-dir DIR`: create reproducible train/validation JSONL files and a manifest.
 - `gabby specialist finetune validate CONFIG.yaml`: validate an offline SFT/LoRA/QLoRA job config and its datasets.
 - `gabby specialist finetune preflight CONFIG.yaml`: inspect local fine-tuning dependencies and available resources without loading a model or starting training.
+- `gabby specialist finetune train CONFIG.yaml`: train an SFT LoRA/QLoRA adapter locally using the optional Hugging Face training extras.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a

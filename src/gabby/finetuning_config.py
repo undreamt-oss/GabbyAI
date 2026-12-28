@@ -59,10 +59,11 @@ class FineTuningConfigError(ValueError):
 
 @dataclass(frozen=True)
 class FineTuningJobConfig:
-    """Validated model, dataset, training, and adapter settings for a future trainer."""
+    """Validated model, dataset, training, and adapter settings for an SFT job."""
 
     model_id: str
     model_revision: str | None
+    model_dtype: str
     train_dataset: Path
     validation_dataset: Path
     output_dir: Path
@@ -74,6 +75,7 @@ class FineTuningJobConfig:
     max_length: int
     logging_steps: int
     seed: int
+    gradient_checkpointing: bool
     lora_rank: int
     lora_alpha: int
     lora_dropout: float
@@ -97,7 +99,11 @@ class FineTuningJobConfig:
         }
         result: dict[str, Any] = {
             "version": 1,
-            "model": {"id": self.model_id, "revision": self.model_revision},
+            "model": {
+                "id": self.model_id,
+                "revision": self.model_revision,
+                "dtype": self.model_dtype,
+            },
             "dataset": {
                 "train": str(self.train_dataset),
                 "validation": str(self.validation_dataset),
@@ -112,6 +118,7 @@ class FineTuningJobConfig:
                 "max_length": self.max_length,
                 "logging_steps": self.logging_steps,
                 "seed": self.seed,
+                "gradient_checkpointing": self.gradient_checkpointing,
             },
             "lora": lora,
         }
@@ -173,7 +180,7 @@ def load_finetuning_job_config(path: str | Path) -> FineTuningConfigValidationRe
         raise FineTuningConfigError("Fine-tuning configuration requires version: 1")
 
     model = _mapping(value.get("model"), "model")
-    _reject_unknown(model, "model", frozenset({"id", "revision"}))
+    _reject_unknown(model, "model", frozenset({"id", "revision", "dtype"}))
     model_id = _required_string(model.get("id"), "model.id", max_length=512)
     if model_id.startswith("replace-with-"):
         raise FineTuningConfigError("model.id must be replaced with an existing foundation model")
@@ -183,6 +190,16 @@ def load_finetuning_job_config(path: str | Path) -> FineTuningConfigValidationRe
         if revision_value is not None
         else None
     )
+    model_dtype = model.get("dtype", "auto")
+    if not isinstance(model_dtype, str) or model_dtype not in {
+        "auto",
+        "bfloat16",
+        "float16",
+        "float32",
+    }:
+        raise FineTuningConfigError(
+            "model.dtype must be auto, bfloat16, float16, or float32"
+        )
 
     dataset = _mapping(value.get("dataset"), "dataset")
     _reject_unknown(dataset, "dataset", frozenset({"train", "validation"}))
@@ -211,6 +228,7 @@ def load_finetuning_job_config(path: str | Path) -> FineTuningConfigValidationRe
                 "max_length",
                 "logging_steps",
                 "seed",
+                "gradient_checkpointing",
             }
         ),
     )
@@ -256,6 +274,7 @@ def load_finetuning_job_config(path: str | Path) -> FineTuningConfigValidationRe
     config = FineTuningJobConfig(
         model_id=model_id,
         model_revision=model_revision,
+        model_dtype=model_dtype,
         train_dataset=train_path,
         validation_dataset=validation_path,
         output_dir=output_dir,
@@ -281,6 +300,10 @@ def load_finetuning_job_config(path: str | Path) -> FineTuningConfigValidationRe
             training.get("logging_steps", 10), "training.logging_steps", 1, 1_000_000
         ),
         seed=_integer(training.get("seed", 42), "training.seed", 0, 2**32 - 1),
+        gradient_checkpointing=_boolean(
+            training.get("gradient_checkpointing", method == "qlora"),
+            "training.gradient_checkpointing",
+        ),
         lora_rank=_integer(lora.get("r", 16), "lora.r", 1, 1024),
         lora_alpha=_integer(lora.get("lora_alpha", 32), "lora.lora_alpha", 1, 4096),
         lora_dropout=_dropout(lora.get("lora_dropout", 0.05)),
