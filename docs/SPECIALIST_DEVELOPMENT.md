@@ -52,6 +52,21 @@ The scaffold contains `agent.yaml`, `knowledge/`, example agent and retrieval JS
 `evaluations/`, a `.gitignore` for local state, and a README with next steps. Replace the example
 evaluation rows before treating a report as meaningful evidence.
 
+## Prepare and validate evaluation data
+
+Before running an evaluation, validate each edited JSONL file against the same schema used by the
+evaluation commands:
+
+```sh
+gabby specialist dataset validate agent ./specialist/evaluations/agent.jsonl
+gabby specialist dataset validate retrieval ./specialist/evaluations/retrieval.jsonl
+```
+
+Agent cases need at least one expected output, expected phrase, expected error, tool expectation,
+or structured/verification expectation. Retrieval cases need a query and one or more exact relevant
+source names. Keep datasets version controlled and review them for sensitive data before committing.
+This validates evaluation datasets; Gabby does not currently generate fine-tuning datasets or splits.
+
 ## Add local knowledge
 
 Index supported text and documentation files into a local SQLite FTS5 store, then connect that store
@@ -109,6 +124,7 @@ recommendation.
 
 - `gabby specialist init`: create a specialist-oriented agent definition.
 - `gabby specialist init --project`: scaffold a project directory with evaluation starters.
+- `gabby specialist dataset validate agent|retrieval PATH`: catch malformed evaluation cases early.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge ingest|search|delete|evaluate`: manage and evaluate a local knowledge store.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
