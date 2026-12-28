@@ -1048,6 +1048,11 @@ include FTS5 support for the lexical index.
 
 ## CLI and API
 
+For a guided specialist workflow and a clear map of currently available versus planned knowledge,
+optimization, and fine-tuning integrations, see [specialist development](/SPECIALIST_DEVELOPMENT).
+The CLI also provides `gabby specialist init` as a discoverable alias for creating an agent
+definition.
+
 Run `gabby interactive` for a guided terminal workflow covering agent creation, validation,
 execution, local knowledge ingestion or search, and evaluation. The prompts do not collect
 provider secrets; configure credentials through the environment variable selected by the agent
