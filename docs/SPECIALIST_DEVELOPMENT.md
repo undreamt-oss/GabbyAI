@@ -289,6 +289,30 @@ judgments, with a combined limit of 64 candidates. The selected config and candi
 include evaluation scores and indexing/evaluation timings. It is not the full AutoRAG experiment
 runner: embedding, reranking, and query-transformation candidate orchestration remain future work.
 
+### Run the upstream AutoRAG search-space optimizer
+
+For full embedding/retrieval/reranking/query-expansion search spaces, install the upstream AutoRAG
+CLI separately and prepare its QA/corpus Parquet data and experiment YAML using its
+[setup and configuration guide](https://pypi.org/project/AutoRAG/). Gabby forwards arguments to the
+`autorag` executable without a shell and does not add AutoRAG's framework/deep-learning dependencies
+to the core package:
+
+```sh
+gabby knowledge autorag evaluate \
+  --config ./specialist/autorag.yaml \
+  --qa-data ./specialist/autorag/qa.parquet \
+  --corpus-data ./specialist/autorag/corpus.parquet \
+  --project-dir ./.gabby/autorag/product-docs
+gabby knowledge autorag summary ./.gabby/autorag/product-docs/0/summary.csv
+gabby knowledge autorag extract-best \
+  --trial-path ./.gabby/autorag/product-docs/0 \
+  --output-path ./specialist/rag-selected.yaml
+```
+
+AutoRAG owns the candidate search and its metrics/configuration. `summary` converts a bounded
+`summary.csv` into JSON without changing metric values. Keep the selected config and its evaluation
+artifacts with the specialist version; use a separate project directory for independent runs.
+
 ## Version and package a specialist
 
 `gabby specialist init --project` now creates a `specialist.yaml` manifest alongside the agent,
@@ -319,7 +343,7 @@ publisher; do not treat an unsigned archive as trusted provenance.
 | Goal area | Available today | Not yet supplied as a first-party workflow |
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, named independent SQLite FTS5 knowledge bases, per-base LlamaIndex sentence chunking, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed lifecycle for remote/vector-store knowledge bases |
-| RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap/top-k sweeps | Full AutoRAG orchestration across embedding, reranking, and query-transform candidates |
+| RAG optimization | Retrieval and embedding evaluation, measured local chunk-size/overlap/top-k sweeps, and an optional upstream AutoRAG CLI bridge for configured search-space evaluation and best-config export | A unified Gabby-native search-space schema across local and remote providers |
 | Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training with checkpoint resume, read-only adapter inspection, and local text-only PEFT adapter inference | Adapter merging, tool-calling inference for local adapters, and model-specific hardware-fit estimation |
 | Packaging | Versioned specialist manifests and checksummed `.gabsp` archives for one agent/model plus external knowledge/evaluation references; signed skill packages | Runtime package resolution, provider initialization from packaged references, and publisher authentication for specialist archives |
 
@@ -348,6 +372,8 @@ recommendation.
   local knowledge store and compare measured chunking and retrieval-depth candidates.
 - `gabby knowledge base init|list|show|ingest|status|search|delete|evaluate|forget`: manage independent,
   named local knowledge bases without tying them to a model provider.
+- `gabby knowledge autorag evaluate|summary|extract-best`: run upstream AutoRAG optimization,
+  inspect its bounded summary, and export the selected pipeline config.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
 - `gabby evaluate`: run end-to-end agent regression cases.
 - `gabby skill`: package and manage reusable signed skills.

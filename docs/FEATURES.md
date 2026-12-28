@@ -193,6 +193,9 @@ the [bundle source directory](https://github.com/undreamt-oss/gabby/tree/main/bu
 - **AutoRAG retrieval:** the optional `AutoRAGRetriever` uses AutoRAG's model-free MCP search for
   broader file formats and configured connected sources. Tenant-specific AutoRAG endpoints and
   indexes remain host-managed; see [runtime integrations](INTEGRATIONS.md#autorag-knowledge-retrieval).
+- **RAG optimization:** local chunking/top-k sweeps are available without external model calls.
+  An optional CLI bridge runs the upstream AutoRAG search-space evaluator, exports its selected
+  config, and reads its bounded summary without adding its dependencies to Gabby's core install.
 - **Evaluation:** the CLI and Python APIs support agent regression datasets, retrieval ranking
   evaluation (precision, recall, reciprocal rank, and nDCG), and embedding evaluation. These tools
   report measured behavior for the supplied dataset; they do not certify a model or production
@@ -287,7 +290,8 @@ The `gabby` command provides:
 
 - Agent initialization, validation, inspection, skill listing, local execution, and HTTP serving.
   `gabby init` includes generic, research, data-analysis, and customer-support templates.
-- Knowledge ingestion, deletion, search, named-base lifecycle, and retrieval evaluation.
+- Knowledge ingestion, deletion, search, named-base lifecycle, retrieval evaluation, local
+  optimization, and optional upstream AutoRAG experiment commands.
 - Skill initialization, packaging, installation, signing, verification, inspection, audit,
   uninstall, remote search, version listing, signed fetch, and static catalog generation.
 - Agent regression evaluation and embedding evaluation.

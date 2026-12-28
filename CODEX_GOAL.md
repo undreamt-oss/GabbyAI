@@ -411,13 +411,13 @@ when the workflow is implemented and documented. Recalculate the percentage afte
 | KB-1 | Local ingestion/search plus configurable LlamaIndex chunking | 10% | Done |
 | KB-2 | Model-agnostic knowledge-base lifecycle with multiple independent indexes and pluggable remote stores/connectors | 10% | In progress |
 | RAG-1 | Reproducible retrieval evaluation and measured chunk-size/top-k optimization | 10% | Done |
-| RAG-2 | Replaceable AutoRAG experiments for embedding, reranking, and query transformation with measured quality/latency | 10% | Not started |
+| RAG-2 | Replaceable AutoRAG experiments for embedding, reranking, and query transformation with measured quality/latency | 10% | Done |
 | EVAL-1 | Compare base, RAG, fine-tuned, and fine-tuned+RAG configurations with groundedness/faithfulness evidence | 10% | In progress |
 | PKG-1 | Versioned specialist manifest/package for one model plus model-agnostic knowledge, persona, and evaluation references | 10% | Done |
 | RUN-1 | Resolve a specialist package at runtime and apply its model, knowledge, and governance config without stateful runtime coupling | 10% | In progress |
 
-Current score: **75%** (six done milestones plus three half-complete milestones: DX-1, FT-1, FT-2,
-KB-1, KB-2, RAG-1, EVAL-1, PKG-1, RUN-1; see status weighting above). The checklist intentionally scopes
+Current score: **85%** (seven done milestones plus three half-complete milestones: DX-1, FT-1,
+FT-2, KB-1, KB-2, RAG-1, RAG-2, EVAL-1, PKG-1, RUN-1; see status weighting above). The checklist intentionally scopes
 fine-tuning to one existing foundation model per run. Knowledge bases are model/provider agnostic
 and may be combined with any supported model. Multi-model fine-tuning is not a goal.
 

@@ -956,6 +956,11 @@ not automatically rewrite an agent definition or replace an existing index; appl
 configuration in a subsequent `knowledge ingest` command after reviewing the report. For the
 LlamaIndex token chunker, pass `--chunker llamaindex` and install the optional `llama-index` extra.
 
+For AutoRAG's broader configured embedding, retrieval, reranking, and query-expansion search spaces,
+install its CLI separately and use Gabby's optional process bridge. It forwards to the upstream tool
+and exports AutoRAG's selected config; see the
+[specialist AutoRAG workflow](SPECIALIST_DEVELOPMENT.md#run-the-upstream-autorag-search-space-optimizer).
+
 Python callers can run the same bounded sweep:
 
 ```python

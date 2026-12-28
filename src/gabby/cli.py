@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import stat
 import sys
 import unicodedata
@@ -38,6 +39,7 @@ from rich.prompt import Confirm, Prompt
 
 from ._file_security import opened_file_matches_path
 from .agent import Agent
+from .autorag_cli import autorag_evaluate_arguments, autorag_extract_arguments, read_autorag_summary
 from .config import (
     AgentDefinition,
     ConfigError,
@@ -367,6 +369,34 @@ def _parser() -> argparse.ArgumentParser:
     knowledge_base_search.add_argument(
         "--catalog-dir", type=Path, default=Path("./.gabby/knowledge-bases")
     )
+    knowledge_autorag = knowledge_actions.add_parser(
+        "autorag", help="Run the optional upstream AutoRAG pipeline optimizer"
+    )
+    knowledge_autorag_actions = knowledge_autorag.add_subparsers(
+        dest="autorag_action", required=True
+    )
+    knowledge_autorag_evaluate = knowledge_autorag_actions.add_parser(
+        "evaluate", help="Run an AutoRAG search-space evaluation in an output project directory"
+    )
+    knowledge_autorag_evaluate.add_argument("--config", required=True, type=Path)
+    knowledge_autorag_evaluate.add_argument("--qa-data", required=True, type=Path)
+    knowledge_autorag_evaluate.add_argument("--corpus-data", required=True, type=Path)
+    knowledge_autorag_evaluate.add_argument("--project-dir", required=True, type=Path)
+    knowledge_autorag_evaluate.add_argument(
+        "--executable", default="autorag", help="Upstream AutoRAG CLI executable (default: autorag)"
+    )
+    knowledge_autorag_extract = knowledge_autorag_actions.add_parser(
+        "extract-best", help="Export the best pipeline from an AutoRAG trial"
+    )
+    knowledge_autorag_extract.add_argument("--trial-path", required=True, type=Path)
+    knowledge_autorag_extract.add_argument("--output-path", required=True, type=Path)
+    knowledge_autorag_extract.add_argument(
+        "--executable", default="autorag", help="Upstream AutoRAG CLI executable (default: autorag)"
+    )
+    knowledge_autorag_summary = knowledge_autorag_actions.add_parser(
+        "summary", help="Print a bounded AutoRAG summary.csv as JSON"
+    )
+    knowledge_autorag_summary.add_argument("summary_csv", type=Path)
     ingest = knowledge_actions.add_parser("ingest", help="Index supported files below a directory")
     ingest.add_argument("root", type=Path, help="Directory containing knowledge sources")
     ingest.add_argument(
@@ -1742,6 +1772,8 @@ def _load_trusted_skill_keys(entries: list[str]) -> dict[str, bytes]:
 
 async def _run_knowledge_command(args: argparse.Namespace) -> int:
     """Run one bounded knowledge inspection, ingestion, cleanup, search, or evaluation operation."""
+    if args.knowledge_action == "autorag":
+        return await _run_autorag_command(args)
     if args.knowledge_action == "base":
         return await _run_knowledge_base_command(args)
 
@@ -1921,6 +1953,55 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
         )
     )
     return 0
+
+
+async def _run_autorag_command(args: argparse.Namespace) -> int:
+    """Bridge AutoRAG evaluation/export commands without importing its optional dependency tree."""
+    if args.autorag_action == "summary":
+        print(
+            json.dumps(
+                read_autorag_summary(args.summary_csv),
+                ensure_ascii=True,
+                sort_keys=True,
+                indent=2,
+            )
+        )
+        return 0
+    if args.autorag_action == "evaluate":
+        arguments = autorag_evaluate_arguments(
+            config=args.config,
+            qa_data=args.qa_data,
+            corpus_data=args.corpus_data,
+            project_dir=args.project_dir,
+        )
+        output = args.project_dir.expanduser().resolve(strict=False)
+    else:
+        arguments = autorag_extract_arguments(
+            trial_path=args.trial_path, output_path=args.output_path
+        )
+        output = args.output_path.expanduser().resolve(strict=False)
+    executable = str(args.executable)
+    if not executable.strip():
+        raise ConfigError("--executable must be a non-empty command name or path")
+    if shutil.which(executable) is None:
+        raise ConfigError(
+            f"AutoRAG executable {executable!r} was not found; install AutoRAG in a compatible "
+            "environment or pass its executable path"
+        )
+    try:
+        if args.autorag_action == "evaluate":
+            output.mkdir(parents=True, exist_ok=True)
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+        process = await asyncio.create_subprocess_exec(executable, *arguments)
+        exit_code = await process.wait()
+    except OSError as exc:
+        raise ConfigError(f"could not start AutoRAG: {exc}") from None
+    if exit_code == 0:
+        if args.autorag_action == "extract-best" and (output.is_symlink() or not output.is_file()):
+            raise ConfigError("AutoRAG exited successfully without creating the requested config")
+        print(f"AutoRAG {args.autorag_action} completed: {output}")
+    return exit_code
 
 
 async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
