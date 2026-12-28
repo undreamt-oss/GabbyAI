@@ -135,6 +135,7 @@ from .execution import (
     ExecutionVersionConflict,
 )
 from .execution_sqlite import SQLiteCheckpointStore
+from .finetuning_data import SFTDatasetError, SFTDatasetValidationReport, load_sft_dataset
 from .host_context import HostContext
 from .hybrid import HybridRetriever, RerankingRetriever
 from .indexing import (
@@ -428,6 +429,8 @@ __all__ = [
     "EmbeddingEvaluationCase",
     "EmbeddingEvaluationError",
     "EmbeddingEvaluationReport",
+    "SFTDatasetError",
+    "SFTDatasetValidationReport",
     "EmbeddingInputFormat",
     "EmbeddingResponseSizeError",
     "GeminiEmbeddingProvider",
@@ -567,6 +570,7 @@ __all__ = [
     "evaluate_retriever",
     "optimize_chunking",
     "load_retrieval_evaluation_dataset",
+    "load_sft_dataset",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",
     "SkillTrustPolicy",
