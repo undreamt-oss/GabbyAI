@@ -33,7 +33,8 @@ pip install gabby-ai
 
 The distribution is named `gabby-ai`, while Python code imports `gabby` and the CLI command is
 `gabby`. Install optional features with extras, such as `pip install "gabby-ai[server,auth]"`
-for the HTTP server and JWT authentication.
+for the HTTP server and JWT authentication. Install `gabby-ai[llama-index]` to use the optional
+LlamaIndex `SentenceSplitter` adapter for sentence-aware, token-bounded ingestion chunks.
 
 For local development inside the repository, install the locked contributor environment instead:
 
@@ -884,6 +885,26 @@ await ingestor.ingest_directory(metadata={"collection": "product-docs"})
 agent = Agent.from_file("agent.yaml", retriever=knowledge)
 ```
 
+The default paragraph chunker remains dependency-free. Install the `llama-index` extra to use
+LlamaIndex's sentence-aware splitter through the same Gabby ingestion and store interfaces:
+
+```python
+from gabby import FileIngestor, LlamaIndexSentenceChunker, SQLiteFTS5Store
+
+knowledge = SQLiteFTS5Store("./.gabby/knowledge.db")
+ingestor = FileIngestor(
+    knowledge,
+    root="./docs",
+    chunker=LlamaIndexSentenceChunker(chunk_size=512, chunk_overlap=64),
+)
+await ingestor.ingest_directory()
+```
+
+`chunk_size` and `chunk_overlap` are token counts for the LlamaIndex chunker. This adapter only
+replaces chunking: Gabby continues to own bounded file ingestion, source replacement, retrieval,
+and the selected knowledge store. Other LlamaIndex readers and vector-store integrations remain
+independently selectable and are not installed by this extra.
+
 `FileIngestor` handles UTF-8 `.txt`, `.log`, `.md`, and `.markdown` files below an explicit root.
 Markdown is indexed as source text with its markup preserved. Inputs, extracted text, directory file
 count, and total directory bytes are bounded. Each source is replaced atomically when reingested;
@@ -1578,7 +1599,10 @@ based on representative labeled data.
 
 `gabby knowledge ingest` indexes supported files under one directory into the persistent SQLite
 FTS5 store, replacing each file's prior source atomically. Its output is one JSON report with source
-and chunk counts. `gabby knowledge search` returns matching text, source IDs, and metadata as JSON;
+and chunk counts plus the selected chunking strategy and parameters. Use `--chunker llamaindex`
+after installing `gabby-ai[llama-index]`; `--chunk-size` and `--chunk-overlap` use tokens for that
+strategy and characters for the default `paragraph` strategy. `gabby knowledge search` returns
+matching text, source IDs, and metadata as JSON;
 the default result limit is five and the maximum is 100. The ingestion root is explicit and the
 database path is application-owned. `gabby knowledge delete ROOT SOURCE --database DB` removes
 that relative source's indexed chunks, even if the file has already been removed. It applies the

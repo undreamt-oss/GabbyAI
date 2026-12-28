@@ -56,7 +56,7 @@ from .embeddings import (
     OpenAICompatibleEmbeddingProvider,
 )
 from .evaluation import evaluate_agent, load_evaluation_dataset
-from .ingestion import FileIngestor
+from .ingestion import FileIngestor, LlamaIndexSentenceChunker, ParagraphChunker
 from .knowledge import MAX_RETRIEVAL_DOCUMENTS, InMemoryBM25Retriever, Retriever, SQLiteFTS5Store
 from .retrieval_evaluation import evaluate_retriever, load_retrieval_evaluation_dataset
 from .server import (
@@ -185,6 +185,22 @@ def _parser() -> argparse.ArgumentParser:
         help="SQLite FTS5 database path (default: ./.gabby/knowledge.db)",
     )
     ingest.add_argument("--metadata", help="JSON object attached to every indexed chunk")
+    ingest.add_argument(
+        "--chunker",
+        choices=("paragraph", "llamaindex"),
+        default="paragraph",
+        help="Chunking strategy (default: paragraph; llamaindex requires the optional extra)",
+    )
+    ingest.add_argument(
+        "--chunk-size",
+        type=int,
+        help="Maximum chunk size (characters for paragraph, tokens for llamaindex)",
+    )
+    ingest.add_argument(
+        "--chunk-overlap",
+        type=int,
+        help="Chunk overlap (characters for paragraph, tokens for llamaindex)",
+    )
     status = knowledge_actions.add_parser(
         "status", help="Show document and source counts in a local knowledge store"
     )
@@ -1330,6 +1346,27 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
     """Run one bounded knowledge inspection, ingestion, cleanup, search, or evaluation operation."""
     if args.knowledge_action == "ingest":
         store = SQLiteFTS5Store(args.database)
+        if args.chunker == "llamaindex":
+            chunk_size = 1024 if args.chunk_size is None else args.chunk_size
+            chunk_overlap = 200 if args.chunk_overlap is None else args.chunk_overlap
+            chunker = LlamaIndexSentenceChunker(
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+            )
+            chunking = {
+                "strategy": "llamaindex_sentence",
+                "chunk_size_tokens": chunk_size,
+                "chunk_overlap_tokens": chunk_overlap,
+            }
+        else:
+            chunk_size = 2000 if args.chunk_size is None else args.chunk_size
+            chunk_overlap = 160 if args.chunk_overlap is None else args.chunk_overlap
+            chunker = ParagraphChunker(max_chars=chunk_size, overlap_chars=chunk_overlap)
+            chunking = {
+                "strategy": "paragraph",
+                "chunk_size_chars": chunk_size,
+                "chunk_overlap_chars": chunk_overlap,
+            }
         metadata = None
         if args.metadata is not None:
             if len(args.metadata.encode("utf-8")) > 64 * 1024:
@@ -1340,13 +1377,16 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
                 raise ConfigError("--metadata must contain one valid JSON object") from None
             if not isinstance(metadata, dict):
                 raise ConfigError("--metadata must decode to a JSON object")
-        report = await FileIngestor(store, args.root).ingest_directory(metadata=metadata)
+        report = await FileIngestor(store, args.root, chunker=chunker).ingest_directory(
+            metadata=metadata
+        )
         print(
             json.dumps(
                 {
                     "source_count": report.source_count,
                     "document_count": report.document_count,
                     "sources": report.sources,
+                    "chunking": chunking,
                 },
                 ensure_ascii=True,
                 sort_keys=True,
