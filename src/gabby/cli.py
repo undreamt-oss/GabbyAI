@@ -108,6 +108,11 @@ def _parser() -> argparse.ArgumentParser:
     specialist_init.add_argument(
         "--api-key-env", help="Credential environment variable (provider-specific default if omitted)"
     )
+    specialist_init.add_argument(
+        "--project",
+        action="store_true",
+        help="Create a non-overwriting project scaffold instead of one YAML file",
+    )
     initialize = commands.add_parser("init", help="Create a starter stateless agent definition")
     initialize.add_argument(
         "output", nargs="?", type=Path, default=Path("agent.yaml"), help="Output YAML path"
@@ -497,6 +502,9 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             _create_agent_template(args)
             return 0
         if args.command == "specialist":
+            if args.project:
+                _create_specialist_project(args)
+                return 0
             args.command = "init"
             _create_agent_template(args)
             return 0
@@ -1054,6 +1062,56 @@ def _create_agent_template(args: argparse.Namespace) -> None:
     print(
         "Next: edit the definition, add host-registered tools or skills, then run gabby validate."
     )
+
+
+def _create_specialist_project(args: argparse.Namespace) -> None:
+    """Create a minimal, non-overwriting specialist development project."""
+    destination = args.output.expanduser()
+    files = {
+        "agent.yaml": "agent",
+        "evaluations/agent.jsonl": '{"id":"replace-me","input":"Ask a representative question","expected_contains":["expected phrase"]}\n',
+        "evaluations/retrieval.jsonl": '{"id":"replace-me","query":"Ask a retrieval question","relevant_sources":["relative/source.md"]}\n',
+        "knowledge/.gitkeep": "",
+        ".gitignore": ".gabby/\n.env\n.venv/\n__pycache__/\n",
+        "README.md": (
+            "# Specialist project\n\n"
+            "1. Configure the model in `agent.yaml`; keep credentials in environment variables.\n"
+            "2. Add supported source files under `knowledge/`.\n"
+            "3. Index them with `gabby knowledge ingest ./knowledge --database ./.gabby/knowledge.db`.\n"
+            "4. Edit the JSONL evaluation examples, then run retrieval and agent evaluation.\n\n"
+            "This scaffold uses current Gabby features. It does not create a trained model, run "
+            "AutoRAG, or package fine-tuning adapters.\n"
+        ),
+    }
+    if destination.exists():
+        raise ConfigError(f"Project path already exists; refusing to overwrite: {destination}")
+    try:
+        destination.mkdir(parents=True)
+        (destination / "evaluations").mkdir()
+        for relative, content in files.items():
+            path = destination / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if content == "agent":
+                # Reuse the canonical non-overwriting YAML generator in a private staging file.
+                temporary = destination / ".agent-template.yaml"
+                _create_agent_template(argparse.Namespace(
+                    template=args.template,
+                    model_provider=args.model_provider,
+                    model=args.model,
+                    api_key_env=args.api_key_env,
+                    output=temporary,
+                ))
+                temporary.replace(path)
+            else:
+                path.write_text(content, encoding="utf-8", newline="\n")
+    except Exception:
+        # This directory was just created by the command; don't leave a partial scaffold behind.
+        import shutil
+
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
+    print(f"Created specialist project at {destination}")
+    print("Next: edit agent.yaml, add knowledge sources, and replace evaluation examples.")
 
 
 def _create_skill_template(args: argparse.Namespace) -> None:
