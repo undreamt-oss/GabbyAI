@@ -83,6 +83,7 @@ to the agent's `knowledge` configuration:
 ```sh
 gabby knowledge ingest ./specialist/knowledge \
   --database ./.gabby/specialist.db
+gabby knowledge status --database ./.gabby/specialist.db
 gabby validate ./specialist/agent.yaml \
   --knowledge-db ./.gabby/specialist.db
 gabby run ./specialist/agent.yaml "Answer using the indexed material" \
@@ -90,7 +91,9 @@ gabby run ./specialist/agent.yaml "Answer using the indexed material" \
 ```
 
 Supported ingestion formats, bounds, metadata, and retrieval behavior are documented in the
-[knowledge guide](README_GUIDE.md#knowledge-and-retrieval). SQLite is a local single-host option.
+[knowledge guide](README_GUIDE.md#knowledge-and-retrieval). `knowledge status` prints
+machine-readable totals and per-source document and generation counts; it does not modify the
+index. SQLite is a local single-host option.
 For embeddings or external vector databases, use the documented provider and store interfaces.
 Gabby does not require retraining a model to add knowledge.
 
@@ -150,7 +153,8 @@ recommendation.
 - `gabby specialist dataset fingerprint agent|retrieval PATH`: validate and identify exact dataset bytes.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
-- `gabby knowledge ingest|search|delete|evaluate`: manage and evaluate a local knowledge store.
+- `gabby knowledge status|ingest|search|delete|evaluate`: inspect, manage, and evaluate a local
+  knowledge store.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
 - `gabby evaluate`: run end-to-end agent regression cases.
 - `gabby skill`: package and manage reusable signed skills.
