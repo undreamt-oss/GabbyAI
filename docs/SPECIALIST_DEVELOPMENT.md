@@ -49,9 +49,9 @@ gabby specialist init ./specialist \
 ```
 
 The scaffold contains `agent.yaml`, `knowledge/`, example agent and retrieval JSONL datasets under
-`evaluations/`, a `.gitignore` for local state, and a README with next steps. Replace the example
-evaluation rows before treating a report as meaningful evidence. The generated README includes
-commands to index, inspect, search, and evaluate the local knowledge store.
+`evaluations/`, an SFT example under `finetuning/`, a `.gitignore` for local state, and a README
+with next steps. Replace the example rows before treating a report as meaningful evidence. The
+generated README includes commands to index, inspect, search, evaluate, and validate SFT data.
 
 ## Prepare and validate evaluation data
 
@@ -75,6 +75,28 @@ gabby specialist dataset fingerprint agent ./specialist/evaluations/agent.jsonl
 
 Record the reported SHA-256 together with the model identifier, provider configuration, and
 evaluation command. Reformatting JSONL changes the digest even if the parsed cases remain equivalent.
+
+## Prepare conversational SFT data
+
+The dataset validator accepts bounded JSONL conversations in the
+[Hugging Face TRL conversational SFT format](https://huggingface.co/docs/trl/en/dataset_formats).
+Each row may have a unique `id` and must contain a `messages` array with an optional leading system
+message, alternating user/assistant messages, and a final assistant response:
+
+```jsonl
+{"id":"refund-example","messages":[{"role":"system","content":"Answer using the policy."},{"role":"user","content":"When will my refund arrive?"},{"role":"assistant","content":"Most refunds arrive within five business days."}]}
+```
+
+Validate the schema and fingerprint the exact file bytes before recording a dataset revision:
+
+```sh
+gabby specialist dataset validate sft ./specialist/finetuning/sft.jsonl
+gabby specialist dataset fingerprint sft ./specialist/finetuning/sft.jsonl
+```
+
+This first slice validates ordinary text conversations and reports example/message counts and a
+SHA-256 digest. It does not tokenize examples, check model chat-template compatibility, split data,
+or start a training job. Tool-call and multimodal datasets are not accepted by this schema.
 
 ## Add local knowledge
 
@@ -157,7 +179,7 @@ candidate orchestration remain future work.
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
-| Fine-tuning | Host-configured inference with existing supported providers | Transformers/PEFT/TRL training jobs, dataset preparation/versioning, adapter lifecycle, and hardware-aware training |
+| Fine-tuning | Host-configured inference and bounded conversational SFT dataset validation/fingerprinting | Transformers/PEFT/TRL training jobs, data splitting/version management, adapter lifecycle, and hardware-aware training |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
 Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
@@ -170,8 +192,8 @@ recommendation.
 
 - `gabby specialist init`: create a specialist-oriented agent definition.
 - `gabby specialist init --project`: scaffold a project directory with evaluation starters.
-- `gabby specialist dataset validate agent|retrieval PATH`: catch malformed evaluation cases early.
-- `gabby specialist dataset fingerprint agent|retrieval PATH`: validate and identify exact dataset bytes.
+- `gabby specialist dataset validate agent|retrieval|sft PATH`: validate evaluation or conversational SFT data.
+- `gabby specialist dataset fingerprint agent|retrieval|sft PATH`: validate and identify exact dataset bytes.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a

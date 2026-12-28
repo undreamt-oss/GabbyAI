@@ -56,7 +56,13 @@ from .embeddings import (
     OpenAICompatibleEmbeddingProvider,
 )
 from .evaluation import evaluate_agent, load_evaluation_dataset
-from .ingestion import FileIngestor, LlamaIndexSentenceChunker, ParagraphChunker
+from .finetuning_data import load_sft_dataset
+from .ingestion import (
+    FileIngestor,
+    LlamaIndexSentenceChunker,
+    ParagraphChunker,
+    TextChunker,
+)
 from .knowledge import MAX_RETRIEVAL_DOCUMENTS, InMemoryBM25Retriever, Retriever, SQLiteFTS5Store
 from .optimization import optimize_chunking
 from .retrieval_evaluation import evaluate_retriever, load_retrieval_evaluation_dataset
@@ -89,18 +95,18 @@ def _parser() -> argparse.ArgumentParser:
     )
     specialist_actions = specialist.add_subparsers(dest="specialist_action", required=True)
     specialist_dataset = specialist_actions.add_parser(
-        "dataset", help="Validate specialist evaluation datasets"
+        "dataset", help="Validate and fingerprint specialist datasets"
     )
     dataset_actions = specialist_dataset.add_subparsers(dest="dataset_action", required=True)
     dataset_validate = dataset_actions.add_parser(
-        "validate", help="Validate a JSONL agent or retrieval evaluation dataset"
+        "validate", help="Validate a JSONL agent, retrieval, or conversational SFT dataset"
     )
-    dataset_validate.add_argument("kind", choices=("agent", "retrieval"))
+    dataset_validate.add_argument("kind", choices=("agent", "retrieval", "sft"))
     dataset_validate.add_argument("path", type=Path)
     dataset_fingerprint = dataset_actions.add_parser(
         "fingerprint", help="Validate a dataset and print its content SHA-256"
     )
-    dataset_fingerprint.add_argument("kind", choices=("agent", "retrieval"))
+    dataset_fingerprint.add_argument("kind", choices=("agent", "retrieval", "sft"))
     dataset_fingerprint.add_argument("path", type=Path)
     specialist_doctor = specialist_actions.add_parser(
         "doctor", help="Check a specialist definition and local provider prerequisites"
@@ -1165,6 +1171,12 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             '{"id":"replace-me","query":"Ask a retrieval question",'
             '"relevant_sources":["relative/source.md"]}\n'
         ),
+        "finetuning/sft.jsonl": (
+            '{"id":"replace-me","messages":['
+            '{"role":"system","content":"Be concise and accurate."},'
+            '{"role":"user","content":"Ask a representative question."},'
+            '{"role":"assistant","content":"Write the desired response."}]}\n'
+        ),
         "knowledge/.gitkeep": "",
         ".gitignore": ".gabby/\n.env\n.venv/\n__pycache__/\n",
         "README.md": (
@@ -1194,6 +1206,16 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "gabby evaluate ./agent.yaml --dataset ./evaluations/agent.jsonl "
             "--knowledge-db ./.gabby/knowledge.db\n"
             "```\n\n"
+            "## Prepare fine-tuning data\n\n"
+            "Replace the example in `finetuning/sft.jsonl` with conversational SFT examples, "
+            "then validate and fingerprint the exact bytes:\n\n"
+            "```sh\n"
+            "gabby specialist dataset validate sft ./finetuning/sft.jsonl\n"
+            "gabby specialist dataset fingerprint sft ./finetuning/sft.jsonl\n"
+            "```\n\n"
+            "This validates ordinary system/user/assistant conversations only; tool-call and "
+            "multimodal training data are not supported. "
+            "Gabby does not yet launch training jobs.\n\n"
             "This scaffold uses current Gabby features. It does not create a trained model, run "
             "AutoRAG, or package fine-tuning adapters. The SQLite index is local development "
             "state and is excluded from version control.\n"
@@ -1234,26 +1256,34 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
 
 
 def _validate_specialist_dataset(args: argparse.Namespace) -> None:
-    """Validate one bounded evaluation dataset using Gabby's runtime schema."""
+    """Validate one bounded evaluation or supervised fine-tuning dataset."""
     if args.kind == "agent":
-        cases = load_evaluation_dataset(args.path)
+        case_count = len(load_evaluation_dataset(args.path))
+        print(f"Valid agent evaluation dataset: {case_count} cases ({args.path})")
+    elif args.kind == "retrieval":
+        case_count = len(load_retrieval_evaluation_dataset(args.path))
+        print(f"Valid retrieval evaluation dataset: {case_count} cases ({args.path})")
     else:
-        cases = load_retrieval_evaluation_dataset(args.path)
-    print(f"Valid {args.kind} evaluation dataset: {len(cases)} cases ({args.path})")
+        report = load_sft_dataset(args.path)
+        print(
+            f"Valid SFT dataset: {report.example_count} conversations, "
+            f"{report.message_count} messages ({args.path})"
+        )
 
 
 def _fingerprint_specialist_dataset(args: argparse.Namespace) -> None:
     """Validate and fingerprint exact dataset bytes for reproducible experiment records."""
     if args.kind == "agent":
-        cases = load_evaluation_dataset(args.path)
+        case_count = len(load_evaluation_dataset(args.path))
+        digest = hashlib.sha256(args.path.read_bytes()).hexdigest()
+    elif args.kind == "retrieval":
+        case_count = len(load_retrieval_evaluation_dataset(args.path))
+        digest = hashlib.sha256(args.path.read_bytes()).hexdigest()
     else:
-        cases = load_retrieval_evaluation_dataset(args.path)
-    try:
-        payload = args.path.read_bytes()
-    except OSError as exc:
-        raise ConfigError(f"Unable to read dataset {args.path}: {exc}") from None
-    digest = hashlib.sha256(payload).hexdigest()
-    print(f"Valid {args.kind} evaluation dataset: {len(cases)} cases")
+        report = load_sft_dataset(args.path)
+        case_count = report.example_count
+        digest = report.sha256
+    print(f"Valid {args.kind} dataset: {case_count} examples")
     print(f"sha256:{digest}  {args.path}")
 
 
@@ -1379,6 +1409,7 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
     """Run one bounded knowledge inspection, ingestion, cleanup, search, or evaluation operation."""
     if args.knowledge_action == "ingest":
         store = SQLiteFTS5Store(args.database)
+        chunker: TextChunker
         if args.chunker == "llamaindex":
             chunk_size = 1024 if args.chunk_size is None else args.chunk_size
             chunk_overlap = 200 if args.chunk_overlap is None else args.chunk_overlap
@@ -1413,15 +1444,15 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
                 raise ConfigError("--metadata must contain one valid JSON object") from None
             if not isinstance(metadata, dict):
                 raise ConfigError("--metadata must decode to a JSON object")
-        report = await FileIngestor(store, args.root, chunker=chunker).ingest_directory(
+        ingestion_report = await FileIngestor(store, args.root, chunker=chunker).ingest_directory(
             metadata=metadata
         )
         print(
             json.dumps(
                 {
-                    "source_count": report.source_count,
-                    "document_count": report.document_count,
-                    "sources": report.sources,
+                    "source_count": ingestion_report.source_count,
+                    "document_count": ingestion_report.document_count,
+                    "sources": ingestion_report.sources,
                     "chunking": chunking,
                 },
                 ensure_ascii=True,
@@ -1487,7 +1518,7 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
     if args.knowledge_action == "optimize":
         cases = load_retrieval_evaluation_dataset(args.dataset)
         try:
-            report = await optimize_chunking(
+            optimization_report = await optimize_chunking(
                 args.root,
                 cases,
                 strategy=args.chunker,
@@ -1497,7 +1528,7 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
         except ImportError as exc:
             raise ConfigError(str(exc)) from None
         output = json.dumps(
-            report.as_dict(),
+            optimization_report.as_dict(),
             ensure_ascii=True,
             sort_keys=True,
             indent=2,
@@ -1512,7 +1543,11 @@ async def _run_knowledge_command(args: argparse.Namespace) -> int:
             except OSError:
                 raise ConfigError(f"Unable to write optimization report: {path}") from None
         print(output, end="")
-        return 0 if report.selected.passed_count == report.selected.case_count else 1
+        return (
+            0
+            if optimization_report.selected.passed_count == optimization_report.selected.case_count
+            else 1
+        )
 
     if isinstance(args.limit, bool) or not 1 <= args.limit <= MAX_RETRIEVAL_DOCUMENTS:
         raise ConfigError(f"--limit must be from 1 through {MAX_RETRIEVAL_DOCUMENTS}")
