@@ -95,6 +95,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     dataset_validate.add_argument("kind", choices=("agent", "retrieval"))
     dataset_validate.add_argument("path", type=Path)
+    specialist_doctor = specialist_actions.add_parser(
+        "doctor", help="Check a specialist definition and local provider prerequisites"
+    )
+    specialist_doctor.add_argument("agent", type=Path)
     specialist_init = specialist_actions.add_parser(
         "init", help="Create a specialist agent definition (alias for gabby init)"
     )
@@ -511,6 +515,8 @@ def _legacy_main(argv: list[str] | None = None) -> int:
             _create_agent_template(args)
             return 0
         if args.command == "specialist":
+            if args.specialist_action == "doctor":
+                return _specialist_doctor(args.agent)
             if args.specialist_action == "dataset":
                 _validate_specialist_dataset(args)
                 return 0
@@ -1133,6 +1139,32 @@ def _validate_specialist_dataset(args: argparse.Namespace) -> None:
     else:
         cases = load_retrieval_evaluation_dataset(args.path)
     print(f"Valid {args.kind} evaluation dataset: {len(cases)} cases ({args.path})")
+
+
+def _specialist_doctor(path: Path) -> int:
+    """Check local specialist configuration without contacting a provider."""
+    definition = load_agent(path)
+    model = definition.model
+    provider = model.get("provider", "openai_compatible")
+    model_id = model.get("model", "")
+    credential_name = model.get("api_key_env")
+    print(f"Agent: {definition.name}")
+    print(f"Provider: {provider}")
+    print(f"Model: {model_id or '(not configured)'}")
+    ready = True
+    if not isinstance(model_id, str) or not model_id or model_id.startswith("replace-with-"):
+        print("Next: set a real model identifier in the agent definition.")
+        ready = False
+    if isinstance(credential_name, str):
+        if os.environ.get(credential_name):
+            print(f"Credential: {credential_name} is set (value hidden)")
+        else:
+            print(f"Credential: {credential_name} is not set")
+            ready = False
+    else:
+        print("Credential: no environment variable is configured")
+    print("This is a local configuration check; it does not contact the provider or verify access.")
+    return 0 if ready else 1
 
 
 def _create_skill_template(args: argparse.Namespace) -> None:

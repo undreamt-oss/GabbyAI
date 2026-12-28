@@ -86,6 +86,20 @@ Supported ingestion formats, bounds, metadata, and retrieval behavior are docume
 For embeddings or external vector databases, use the documented provider and store interfaces.
 Gabby does not require retraining a model to add knowledge.
 
+## Check local readiness
+
+Run a local configuration check before a model call:
+
+```sh
+gabby specialist doctor ./specialist/agent.yaml
+```
+
+The command reports the configured provider and model, checks whether the configured credential
+environment variable is present without displaying its value, and returns a nonzero status when
+the model identifier is still a starter placeholder or the configured credential is unset. It does
+not make a network request, prove that the key is accepted, or check model license, provider quota,
+hardware, or remote service health.
+
 ## Evaluate changes
 
 Keep representative requests in a version-controlled JSONL dataset, run retrieval evaluation for
@@ -125,6 +139,7 @@ recommendation.
 - `gabby specialist init`: create a specialist-oriented agent definition.
 - `gabby specialist init --project`: scaffold a project directory with evaluation starters.
 - `gabby specialist dataset validate agent|retrieval PATH`: catch malformed evaluation cases early.
+- `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge ingest|search|delete|evaluate`: manage and evaluate a local knowledge store.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
