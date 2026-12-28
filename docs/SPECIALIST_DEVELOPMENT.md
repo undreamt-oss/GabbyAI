@@ -140,8 +140,20 @@ applies a PEFT LoRA adapter, evaluates the validation split at each epoch, and s
 tokenizer, metrics, trainer state, dataset fingerprints, and checkpoints under `output_dir`. It
 never uploads to a model hub or enables third-party experiment tracking. A run requires a new
 output directory; existing outputs are not overwritten and checkpoint resume is not yet supported.
-Hub authentication and
-model access follow the local Hugging Face tooling configuration.
+Hub authentication and model access follow the local Hugging Face tooling configuration.
+
+Inspect a finished adapter without loading the base model or reading tensor contents:
+
+```sh
+gabby specialist adapter inspect ./specialist/finetuning/output
+```
+
+The report checks the local PEFT LoRA config and presence of one supported weight file, fingerprints
+the weight bytes, and checks recorded training provenance against the PEFT base-model metadata when
+available. It does not deserialize `.bin` weights, load a model, verify licensing, or prove that
+the adapter works with a particular base-model checkout. PEFT artifacts contain adapter weights
+and config rather than the full foundation model; keep the recorded base model available when
+using an adapter. See the [PEFT checkpoint format](https://huggingface.co/docs/peft/main/en/developer_guides/checkpoint).
 
 Validation is offline: it checks the YAML schema and both SFT datasets, then reports their exact
 digests. It does not resolve or download the model, verify licensing or chat templates, inspect GPU
@@ -243,7 +255,7 @@ candidate orchestration remain future work.
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
-| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, and optional local SFT LoRA/QLoRA training | Checkpoint resume, adapter lifecycle/merging, and model-specific hardware-fit estimation |
+| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, versioned SFT/LoRA/QLoRA config validation, local environment preflight, optional local SFT LoRA/QLoRA training, and read-only adapter inspection/fingerprinting | Checkpoint resume, adapter loading/merging, and model-specific hardware-fit estimation |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
 Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
@@ -262,6 +274,7 @@ recommendation.
 - `gabby specialist finetune validate CONFIG.yaml`: validate an offline SFT/LoRA/QLoRA job config and its datasets.
 - `gabby specialist finetune preflight CONFIG.yaml`: inspect local fine-tuning dependencies and available resources without loading a model or starting training.
 - `gabby specialist finetune train CONFIG.yaml`: train an SFT LoRA/QLoRA adapter locally using the optional Hugging Face training extras.
+- `gabby specialist adapter inspect DIR`: inspect and fingerprint a local PEFT LoRA adapter bundle without loading model weights.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
