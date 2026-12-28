@@ -56,6 +56,7 @@ from .embeddings import (
     OpenAICompatibleEmbeddingProvider,
 )
 from .evaluation import evaluate_agent, load_evaluation_dataset
+from .finetuning_config import load_finetuning_job_config
 from .finetuning_data import load_sft_dataset, split_sft_dataset
 from .ingestion import (
     FileIngestor,
@@ -125,6 +126,16 @@ def _parser() -> argparse.ArgumentParser:
     dataset_split.add_argument(
         "--seed", type=int, default=42, help="Reproducible split seed (default: 42)"
     )
+    specialist_finetune = specialist_actions.add_parser(
+        "finetune", help="Validate a declarative fine-tuning job configuration"
+    )
+    finetune_actions = specialist_finetune.add_subparsers(
+        dest="finetune_action", required=True
+    )
+    finetune_validate = finetune_actions.add_parser(
+        "validate", help="Validate an SFT, LoRA, or QLoRA YAML configuration offline"
+    )
+    finetune_validate.add_argument("config", type=Path)
     specialist_doctor = specialist_actions.add_parser(
         "doctor", help="Check a specialist definition and local provider prerequisites"
     )
@@ -607,13 +618,24 @@ def _legacy_main(argv: list[str] | None = None) -> int:
         if args.command == "specialist":
             if args.specialist_action == "doctor":
                 return _specialist_doctor(args.agent)
+            if args.specialist_action == "finetune":
+                validation_report = load_finetuning_job_config(args.config)
+                print(
+                    json.dumps(
+                        validation_report.as_dict(),
+                        ensure_ascii=True,
+                        sort_keys=True,
+                        indent=2,
+                    )
+                )
+                return 0
             if args.specialist_action == "dataset":
                 if args.dataset_action == "validate":
                     _validate_specialist_dataset(args)
                 elif args.dataset_action == "fingerprint":
                     _fingerprint_specialist_dataset(args)
                 else:
-                    report = split_sft_dataset(
+                    split_report = split_sft_dataset(
                         args.path,
                         args.output_dir,
                         validation_fraction=args.validation_fraction,
@@ -621,7 +643,7 @@ def _legacy_main(argv: list[str] | None = None) -> int:
                     )
                     print(
                         json.dumps(
-                            {"output_dir": str(args.output_dir), **report.as_dict()},
+                            {"output_dir": str(args.output_dir), **split_report.as_dict()},
                             ensure_ascii=True,
                             sort_keys=True,
                             separators=(",", ":"),
@@ -1209,8 +1231,31 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             '{"role":"user","content":"Ask a representative question."},'
             '{"role":"assistant","content":"Write the desired response."}]}\n'
         ),
+        "finetuning/training.yaml": (
+            "version: 1\n"
+            "model:\n"
+            "  id: replace-with-hf-model-id\n"
+            "dataset:\n"
+            "  train: ./split/train.jsonl\n"
+            "  validation: ./split/validation.jsonl\n"
+            "method: lora\n"
+            "output_dir: ./output\n"
+            "training:\n"
+            "  num_train_epochs: 3\n"
+            "  per_device_train_batch_size: 1\n"
+            "  gradient_accumulation_steps: 8\n"
+            "  learning_rate: 0.0002\n"
+            "  max_length: 2048\n"
+            "  logging_steps: 10\n"
+            "  seed: 42\n"
+            "lora:\n"
+            "  r: 16\n"
+            "  lora_alpha: 32\n"
+            "  lora_dropout: 0.05\n"
+            "  target_modules: all-linear\n"
+        ),
         "knowledge/.gitkeep": "",
-        ".gitignore": ".gabby/\n.env\n.venv/\n__pycache__/\n",
+        ".gitignore": ".gabby/\n.env\n.venv/\n__pycache__/\n/finetuning/output/\n",
         "README.md": (
             "# Specialist project\n\n"
             "## Configure\n\n"
@@ -1240,18 +1285,22 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "```\n\n"
             "## Prepare fine-tuning data\n\n"
             "Replace the example in `finetuning/sft.jsonl` with conversational SFT examples, "
-            "then validate and fingerprint the exact bytes:\n\n"
+            "then validate and fingerprint the exact bytes. Replace the model ID placeholder in "
+            "`finetuning/training.yaml`; validate the config after splitting the dataset:\n\n"
             "```sh\n"
             "gabby specialist dataset validate sft ./finetuning/sft.jsonl\n"
             "gabby specialist dataset fingerprint sft ./finetuning/sft.jsonl\n"
             "gabby specialist dataset split sft ./finetuning/sft.jsonl "
             "--output-dir ./finetuning/split --validation-fraction 0.1 --seed 42\n"
+            "gabby specialist finetune validate ./finetuning/training.yaml\n"
             "```\n\n"
+            "Training output is ignored by Git.\n\n"
             "This validates ordinary system/user/assistant conversations only; tool-call and "
             "multimodal training data are not supported. "
             "Gabby does not yet launch training jobs.\n\n"
-            "This scaffold uses current Gabby features. It does not create a trained model, run "
-            "AutoRAG, or package fine-tuning adapters. The SQLite index is local development "
+            "This validates a declarative training configuration but does not launch a trainer. "
+            "The scaffold does not create a trained model, run AutoRAG, or package fine-tuning "
+            "adapters. The SQLite index is local development "
             "state and is excluded from version control.\n"
         ),
     }

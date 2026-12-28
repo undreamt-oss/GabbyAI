@@ -135,6 +135,12 @@ from .execution import (
     ExecutionVersionConflict,
 )
 from .execution_sqlite import SQLiteCheckpointStore
+from .finetuning_config import (
+    FineTuningConfigError,
+    FineTuningConfigValidationReport,
+    FineTuningJobConfig,
+    load_finetuning_job_config,
+)
 from .finetuning_data import (
     SFTDatasetError,
     SFTDatasetSplitReport,
@@ -438,6 +444,9 @@ __all__ = [
     "SFTDatasetError",
     "SFTDatasetSplitReport",
     "SFTDatasetValidationReport",
+    "FineTuningConfigError",
+    "FineTuningConfigValidationReport",
+    "FineTuningJobConfig",
     "EmbeddingInputFormat",
     "EmbeddingResponseSizeError",
     "GeminiEmbeddingProvider",
@@ -579,6 +588,7 @@ __all__ = [
     "load_retrieval_evaluation_dataset",
     "load_sft_dataset",
     "split_sft_dataset",
+    "load_finetuning_job_config",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",
     "SkillTrustPolicy",

@@ -108,6 +108,30 @@ These commands validate and split ordinary text conversations. They do not token
 check model chat-template compatibility, or start a training job. Tool-call and multimodal datasets
 are not accepted by this schema.
 
+## Describe an SFT/LoRA job
+
+The generated project includes `finetuning/training.yaml`, a version-1 declarative config with a
+LoRA starter and paths to the split datasets. Replace the foundation model placeholder, split the
+dataset, and validate the training configuration:
+
+```sh
+gabby specialist finetune validate ./specialist/finetuning/training.yaml
+```
+
+The config captures model ID/revision, dataset files, output directory, training hyperparameters,
+and PEFT LoRA settings (`r`, `lora_alpha`, `lora_dropout`, and target modules). Change `method` to
+`qlora` to opt into 4-bit quantization; its optional `quantization` block supports NF4/FP4, double
+quantization, and compute dtype. Training fields follow common
+[TRL SFTTrainer settings](https://huggingface.co/docs/trl/sft_trainer). See the
+[PEFT LoRA configuration](https://huggingface.co/docs/peft/package_reference/lora) and
+[quantization guide](https://huggingface.co/docs/peft/developer_guides/quantization) for
+model-specific details.
+
+Validation is offline: it checks the YAML schema and both SFT datasets, then reports their exact
+digests. It does not resolve or download the model, verify licensing or chat templates, inspect GPU
+VRAM, or launch Transformers/TRL training. Check those prerequisites before running a future
+trainer; a valid config is not evidence that a selected model fits the hardware.
+
 ## Add local knowledge
 
 Index supported text and documentation files into a local SQLite FTS5 store, then connect that store
@@ -189,7 +213,7 @@ candidate orchestration remain future work.
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
 | RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
-| Fine-tuning | Host-configured inference, bounded conversational SFT validation/fingerprinting, and deterministic train/validation splits | Transformers/PEFT/TRL training jobs, adapter lifecycle, and hardware-aware training |
+| Fine-tuning | Host-configured inference, bounded SFT validation/fingerprinting and splits, and offline versioned SFT/LoRA/QLoRA config validation | Transformers/PEFT/TRL training jobs, adapter lifecycle, and hardware-aware training |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
 Fine-tuned adapter loading is intentionally not part of the current runtime contract. Do not add
@@ -205,6 +229,7 @@ recommendation.
 - `gabby specialist dataset validate agent|retrieval|sft PATH`: validate evaluation or conversational SFT data.
 - `gabby specialist dataset fingerprint agent|retrieval|sft PATH`: validate and identify exact dataset bytes.
 - `gabby specialist dataset split sft PATH --output-dir DIR`: create reproducible train/validation JSONL files and a manifest.
+- `gabby specialist finetune validate CONFIG.yaml`: validate an offline SFT/LoRA/QLoRA job config and its datasets.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
 - `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
