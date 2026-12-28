@@ -134,12 +134,29 @@ Evaluation results are evidence for the tested dataset and configuration, not a 
 general answer quality, faithfulness, or production readiness. Compare runs using the same dataset
 and record provider/model revisions and configuration alongside the results.
 
+Use a labeled retrieval dataset to compare chunking candidates in isolated temporary indexes. This
+does not alter the active SQLite database; review the report and apply its selected sizes when you
+next ingest the knowledge sources:
+
+```sh
+gabby knowledge optimize ./specialist/knowledge \
+  --dataset ./specialist/evaluations/retrieval.jsonl \
+  --chunker paragraph \
+  --chunk-sizes 256 512 1024 \
+  --chunk-overlaps 0 64 \
+  --output ./.gabby/chunk-optimization.json
+```
+
+This first-party sweep measures chunking configurations against the supplied judgments. It is not
+the full AutoRAG experiment runner: embedding, reranking, query-transformation, and context-selection
+candidate orchestration remain future work.
+
 ## Current support and planned integrations
 
 | Goal area | Available today | Not yet supplied as a first-party workflow |
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, SQLite FTS5 retrieval, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed multi-knowledge-base lifecycle |
-| RAG optimization | Retrieval and embedding evaluation primitives | AutoRAG experiment orchestration, candidate search, comparative reports, and export |
+| RAG optimization | Retrieval and embedding evaluation, plus measured local chunk-size/overlap sweeps | Full AutoRAG orchestration across embeddings, reranking, query transforms, and context selection |
 | Fine-tuning | Host-configured inference with existing supported providers | Transformers/PEFT/TRL training jobs, dataset preparation/versioning, adapter lifecycle, and hardware-aware training |
 | Packaging | Agent YAML and signed skill packages | A versioned specialist bundle that joins model, adapter, knowledge, evaluation, and compatibility metadata |
 
@@ -157,8 +174,8 @@ recommendation.
 - `gabby specialist dataset fingerprint agent|retrieval PATH`: validate and identify exact dataset bytes.
 - `gabby specialist doctor AGENT.yaml`: check local model configuration and credential presence.
 - `gabby validate` and `gabby inspect`: check configuration and resolved resources.
-- `gabby knowledge status|ingest|search|delete|evaluate`: inspect, manage, and evaluate a local
-  knowledge store.
+- `gabby knowledge status|ingest|search|delete|evaluate|optimize`: inspect, manage, and evaluate a
+  local knowledge store and compare chunking candidates.
 - `gabby embeddings evaluate`: evaluate configured embedding behavior on a dataset.
 - `gabby evaluate`: run end-to-end agent regression cases.
 - `gabby skill`: package and manage reusable signed skills.
