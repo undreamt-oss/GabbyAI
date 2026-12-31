@@ -44,12 +44,16 @@ def python_files() -> list[Path]:
 
 def markdown_files() -> list[Path]:
     """Return Git-tracked project Markdown files covered by the checks."""
-    tracked = subprocess.run(
-        ["git", "ls-files", "-z", "--", "*.md"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-    ).stdout.decode("utf-8").split("\0")
+    tracked = (
+        subprocess.run(
+            ["git", "ls-files", "-z", "--", "*.md"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode("utf-8")
+        .split("\0")
+    )
     return sorted(
         ROOT / relative
         for name in tracked
