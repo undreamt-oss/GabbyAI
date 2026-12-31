@@ -48,9 +48,19 @@ jobs:
       - if: runner.os == 'Windows'
         run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --extra windows-sandbox --python '${{ matrix.python-version }}'
       - if: runner.os == 'Linux'
-        run: uv run --no-sync pytest --cov=gabby --cov-report=term-missing
+        run: uv run --no-sync pytest tests --cov=gabby --cov-report=term-missing --cov-report=json:coverage.json --junitxml=pytest-results.xml
+      - if: runner.os == 'Linux'
+        run: uv run --no-sync python scripts/check_coverage.py coverage.json
       - if: runner.os != 'Linux'
-        run: uv run --no-sync pytest
+        run: uv run --no-sync pytest tests --junitxml=pytest-results.xml
+      - name: Upload platform test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pytest-results-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: pytest-results.xml
+          if-no-files-found: error
+          retention-days: 14
 
   sandbox-live:
     runs-on: ubuntu-24.04
@@ -80,6 +90,9 @@ jobs:
   deployment-container:
     uses: ./.github/workflows/container-validation.yml
 
+  client-sdks:
+    uses: ./.github/workflows/client-sdk-validation.yml
+
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -97,16 +110,20 @@ jobs:
       - run: python -m pip install uv==0.13.5
       - run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --extra windows-sandbox --python '${{ matrix.python-version }}'
       - run: uv lock --check
+      - name: Verify checked-in SDKs match their templates
+        if: matrix.python-version == '3.11'
+        run: |
+          uv run --no-sync python scripts/generate_client_sdks.py
+          git diff --exit-code -- sdks/typescript sdks/go sdks/rust
       - run: uv run --no-sync ruff check src tests scripts examples
       - run: uv run --no-sync ruff format --check src tests scripts examples
       - run: uv run --no-sync mypy --python-version '${{ matrix.python-version }}' src/gabby tests scripts examples
       - run: uv run --no-sync python scripts/check_license_headers.py
       - run: uv run --no-sync python scripts/check_workflows.py
-      - run: uv run --no-sync python scripts/check_scorecard.py
       - run: uv run --no-sync python scripts/check_documentation.py
       - run: uv run --no-sync pytest
       - run: uv build --out-dir dist
       - run: uv run --no-sync python scripts/check_package.py dist
-      - run: python -m pip install --no-deps --target "$RUNNER_TEMP/gabby-wheel" dist/*.whl
+      - run: python -m pip install --target "$RUNNER_TEMP/gabby-wheel" dist/*.whl
       - run: PYTHONPATH="$RUNNER_TEMP/gabby-wheel" python -c 'import gabby; assert all(hasattr(gabby, name) for name in ("AgentDefinition", "SkillDefinition", "ModelResponse"))'
       - run: uv run --no-sync pip-audit --skip-editable --progress-spinner off

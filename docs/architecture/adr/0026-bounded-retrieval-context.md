@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -23,7 +22,7 @@ Copyright 2026-present Gabby Contributors.
 
 The runtime passed `knowledge.top_k` to an injected retriever but trusted it to honor the requested
 count and accepted arbitrary document sizes. The provider request limit eventually rejected an
-oversized serialized request, after Gabby had already joined retrieval text into another large
+oversized serialized request, after GabbyAI had already joined retrieval text into another large
 string. A misbehaving retriever could therefore cause avoidable memory growth during context
 construction.
 

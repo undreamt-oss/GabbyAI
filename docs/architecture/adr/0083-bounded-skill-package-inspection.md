@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -52,7 +51,7 @@ does not retain an installation.
 - **Treat a present signature as trusted without a host key:** rejected because the archive cannot
   establish its own publisher identity.
 - **Inspect only the ZIP manifest:** rejected because the embedded skill definition must also pass
-  Gabby's structural and path validation before its claims are useful.
+  GabbyAI's structural and path validation before its claims are useful.
 
 ## Compatibility and evidence
 

@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -41,7 +40,7 @@ byte cap does not bound aggregate buffered bodies.
 
 ## Consequences
 
-Concurrent request bodies cannot accumulate without bound inside Gabby's middleware. Capacity
+Concurrent request bodies cannot accumulate without bound inside GabbyAI's middleware. Capacity
 includes body reception, authentication, execution, and response streaming, so slow uploads consume
 an execution slot until the body arrives or times out. This makes the limit meaningful before
 request memory is allocated and keeps the existing CLI and `create_app` capacity setting as the

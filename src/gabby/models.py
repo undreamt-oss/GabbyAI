@@ -22,7 +22,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
-from inspect import signature
+from inspect import Parameter, signature
 from itertools import chain
 from typing import Any, ClassVar, Protocol
 from urllib.parse import quote
@@ -64,7 +64,11 @@ class ModelStreamDelta:
 
 
 class StreamingModelProvider(Protocol):
-    """Optional model-provider interface for incremental response deltas."""
+    """Optional streaming interface for incremental response deltas.
+
+    Providers may also accept `top_p` and `seed`; the runtime checks these optional capabilities
+    when either setting is configured.
+    """
 
     name: str
 
@@ -82,7 +86,11 @@ class StreamingModelProvider(Protocol):
 
 
 class ModelProvider(Protocol):
-    """Asynchronous model interface shared by every reasoning backend."""
+    """Asynchronous model interface shared by every reasoning backend.
+
+    Providers may also accept `top_p` and `seed`; the runtime checks these optional capabilities
+    when either setting is configured.
+    """
 
     name: str
 
@@ -132,9 +140,12 @@ def ensure_model_request_size(
     tools: list[dict[str, Any]],
     model: str,
     temperature: float | None,
+    top_p: float | None = None,
+    seed: int | None = None,
     max_bytes: int,
     streaming: bool = False,
     supports_tool_choice: bool = True,
+    response_format: Mapping[str, Any] | None = None,
 ) -> None:
     """Reject an oversized canonical provider request without building its full JSON body."""
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
@@ -148,6 +159,12 @@ def ensure_model_request_size(
             payload["tool_choice"] = "auto"
     if temperature is not None:
         payload["temperature"] = temperature
+    if top_p is not None:
+        payload["top_p"] = top_p
+    if seed is not None:
+        payload["seed"] = seed
+    if response_format is not None:
+        payload["response_format"] = response_format
 
     encoder = json.JSONEncoder(
         ensure_ascii=False,
@@ -175,6 +192,18 @@ def _method_accepts_keyword(method: Any, name: str) -> bool:
     except (TypeError, ValueError):
         return False
     return any(parameter.name == name for parameter in parameters)
+
+
+def _method_accepts_configured_keyword(method: Any, name: str) -> bool:
+    """Check whether a provider explicitly or variadically accepts a configured setting."""
+    try:
+        parameters = signature(method).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == name or parameter.kind is Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
 
 
 def ensure_model_response_size(response: ModelResponse, *, max_bytes: int) -> None:
@@ -238,8 +267,11 @@ async def complete_with_response_limit(
     tools: list[dict[str, Any]],
     model: str,
     temperature: float | None,
+    top_p: float | None = None,
+    seed: int | None = None,
     timeout_seconds: float,
     max_response_bytes: int,
+    response_format: Mapping[str, Any] | None = None,
 ) -> ModelResponse:
     """Call a provider with its native response cap when supported, then validate its result."""
     complete = provider.complete
@@ -250,8 +282,15 @@ async def complete_with_response_limit(
         "temperature": temperature,
         "timeout_seconds": timeout_seconds,
     }
+    for setting, value in (("top_p", top_p), ("seed", seed)):
+        if value is not None:
+            if not _method_accepts_configured_keyword(complete, setting):
+                raise ModelError(f"Model provider does not support configured model.{setting}")
+            kwargs[setting] = value
     if _method_accepts_keyword(complete, "max_response_bytes"):
         kwargs["max_response_bytes"] = max_response_bytes
+    if response_format is not None and _method_accepts_keyword(complete, "response_format"):
+        kwargs["response_format"] = response_format
     response = await complete(**kwargs)
     if not isinstance(response, ModelResponse):
         raise ModelError("Model provider returned an invalid response object")
@@ -266,6 +305,8 @@ async def stream_with_response_limit(
     tools: list[dict[str, Any]],
     model: str,
     temperature: float | None,
+    top_p: float | None = None,
+    seed: int | None = None,
     timeout_seconds: float,
     max_response_bytes: int,
 ) -> AsyncIterator[ModelStreamDelta]:
@@ -279,6 +320,13 @@ async def stream_with_response_limit(
         "temperature": temperature,
         "timeout_seconds": timeout_seconds,
     }
+    for setting, value in (("top_p", top_p), ("seed", seed)):
+        if value is not None:
+            if not _method_accepts_configured_keyword(stream, setting):
+                raise ModelError(
+                    f"Streaming model provider does not support configured model.{setting}"
+                )
+            kwargs[setting] = value
     if _method_accepts_keyword(stream, "max_response_bytes"):
         kwargs["max_response_bytes"] = max_response_bytes
     used_bytes = 0
@@ -439,8 +487,11 @@ class OpenAICompatibleProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int = DEFAULT_MAX_MODEL_RESPONSE_BYTES,
+        response_format: Mapping[str, Any] | None = None,
     ) -> ModelResponse:
         """Request and validate a non-streamed chat completion."""
         _validate_response_limit(max_response_bytes)
@@ -452,6 +503,12 @@ class OpenAICompatibleProvider:
                 payload["tool_choice"] = "auto"
         if temperature is not None:
             payload["temperature"] = temperature
+        if top_p is not None:
+            payload["top_p"] = top_p
+        if seed is not None:
+            payload["seed"] = seed
+        if response_format is not None:
+            payload["response_format"] = response_format
         headers = {"Content-Type": "application/json", **self.extra_headers}
         if key:
             headers["Authorization"] = f"Bearer {key}"
@@ -517,6 +574,8 @@ class OpenAICompatibleProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int = DEFAULT_MAX_MODEL_RESPONSE_BYTES,
     ) -> AsyncIterator[ModelStreamDelta]:
@@ -530,6 +589,10 @@ class OpenAICompatibleProvider:
                 payload["tool_choice"] = "auto"
         if temperature is not None:
             payload["temperature"] = temperature
+        if top_p is not None:
+            payload["top_p"] = top_p
+        if seed is not None:
+            payload["seed"] = seed
         headers = {
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
@@ -644,7 +707,7 @@ class OpenAICompatibleProvider:
 
 
 def _anthropic_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """Translate Gabby's OpenAI-shaped internal messages to Anthropic Messages input."""
+    """Translate GabbyAI's OpenAI-shaped internal messages to Anthropic Messages input."""
     system_parts: list[str] = []
     converted: list[dict[str, Any]] = []
     pending_results: list[dict[str, Any]] = []
@@ -737,7 +800,7 @@ def _anthropic_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 @dataclass
 class AnthropicProvider:
-    """Native Anthropic Messages API adapter with normalized Gabby tool calls."""
+    """Native Anthropic Messages API adapter with normalized GabbyAI tool calls."""
 
     api_key: str | None = None
     base_url: str = "https://api.anthropic.com/v1"
@@ -777,6 +840,7 @@ class AnthropicProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None,
+        top_p: float | None = None,
         streaming: bool,
     ) -> tuple[dict[str, Any], dict[str, str]]:
         system, converted_messages = _anthropic_messages(messages)
@@ -791,6 +855,8 @@ class AnthropicProvider:
             payload["tools"] = _anthropic_tools(tools)
         if temperature is not None:
             payload["temperature"] = temperature
+        if top_p is not None:
+            payload["top_p"] = top_p
         if streaming:
             payload["stream"] = True
         try:
@@ -825,13 +891,22 @@ class AnthropicProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int = DEFAULT_MAX_MODEL_RESPONSE_BYTES,
     ) -> ModelResponse:
         """Request one Anthropic Messages completion and normalize content/tool use."""
         _validate_response_limit(max_response_bytes)
+        if seed is not None:
+            raise ModelError("Anthropic Messages API does not support model.seed")
         payload, headers = self._request(
-            messages=messages, tools=tools, model=model, temperature=temperature, streaming=False
+            messages=messages,
+            tools=tools,
+            model=model,
+            temperature=temperature,
+            top_p=top_p,
+            streaming=False,
         )
         client = self._client
         if client is None or client.is_closed:
@@ -907,13 +982,22 @@ class AnthropicProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int = DEFAULT_MAX_MODEL_RESPONSE_BYTES,
     ) -> AsyncIterator[ModelStreamDelta]:
         """Stream Anthropic text and tool-use events as provider-neutral deltas."""
         _validate_response_limit(max_response_bytes)
+        if seed is not None:
+            raise ModelError("Anthropic Messages API does not support model.seed")
         payload, headers = self._request(
-            messages=messages, tools=tools, model=model, temperature=temperature, streaming=True
+            messages=messages,
+            tools=tools,
+            model=model,
+            temperature=temperature,
+            top_p=top_p,
+            streaming=True,
         )
         client = self._client
         if client is None or client.is_closed:
@@ -1039,7 +1123,7 @@ class AnthropicProvider:
 def _gemini_request_messages(
     messages: list[dict[str, Any]],
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """Convert Gabby's OpenAI-shaped messages into Gemini GenerateContent contents."""
+    """Convert GabbyAI's OpenAI-shaped messages into Gemini GenerateContent contents."""
     system_parts: list[str] = []
     contents: list[dict[str, Any]] = []
     pending_tool_results: list[dict[str, Any]] = []
@@ -1318,6 +1402,8 @@ class GeminiProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None,
+        top_p: float | None = None,
+        seed: int | None = None,
         streaming: bool,
     ) -> tuple[dict[str, Any], dict[str, str], str]:
         if not isinstance(model, str) or not model or len(model) > 512:
@@ -1333,6 +1419,10 @@ class GeminiProvider:
             payload["tools"] = _gemini_tools(tools)
         if temperature is not None:
             payload["generationConfig"]["temperature"] = temperature
+        if top_p is not None:
+            payload["generationConfig"]["topP"] = top_p
+        if seed is not None:
+            payload["generationConfig"]["seed"] = seed
         try:
             size = 0
             encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -1362,6 +1452,8 @@ class GeminiProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int = DEFAULT_MAX_MODEL_RESPONSE_BYTES,
     ) -> ModelResponse:
@@ -1372,6 +1464,8 @@ class GeminiProvider:
             tools=tools,
             model=model,
             temperature=temperature,
+            top_p=top_p,
+            seed=seed,
             streaming=False,
         )
         client = self._client
@@ -1422,6 +1516,8 @@ class GeminiProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int = DEFAULT_MAX_MODEL_RESPONSE_BYTES,
     ) -> AsyncIterator[ModelStreamDelta]:
@@ -1432,6 +1528,8 @@ class GeminiProvider:
             tools=tools,
             model=model,
             temperature=temperature,
+            top_p=top_p,
+            seed=seed,
             streaming=True,
         )
         headers["Accept"] = "text/event-stream"

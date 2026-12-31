@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -37,7 +36,7 @@ could also be copied before the model request-size guard ran.
   `RunRequest` values use the 4 MiB default.
 - Reject malformed or oversized request data before skill selection, retrieval, tracing callbacks,
   or provider calls. Preserve `None` as the only shorthand for an empty mapping in `Agent` methods.
-- Keep the snapshot request-local. Gabby does not persist context or memory after the run.
+- Keep the snapshot request-local. GabbyAI does not persist context or memory after the run.
 
 ## Consequences
 

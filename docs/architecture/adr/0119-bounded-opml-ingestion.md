@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -22,7 +21,7 @@ Copyright 2026-present Gabby Contributors.
 ## Context
 
 Research agents can ingest RSS, Atom, and JSON Feed publications. OPML is a common XML outline
-format for exchanging subscription lists and nested directories. Gabby should index those source
+format for exchanging subscription lists and nested directories. GabbyAI should index those source
 lists without performing network requests as a side effect of ingestion.
 
 ## Decision

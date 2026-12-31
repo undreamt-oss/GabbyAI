@@ -62,8 +62,19 @@ def test_kubernetes_example_keeps_single_tenant_service_isolated_and_bounded() -
         container
     )
     env = {item["name"]: item for item in container["env"]}
-    assert set(env) == {"GABBY_API_TOKEN", "HF_TOKEN"}
+    agent_config = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "examples" / "hosted-agent.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert set(env) == {"GABBY_API_TOKEN", agent_config["model"]["api_key_env"]}
     assert all("secretKeyRef" in item["valueFrom"] for item in env.values())
+    compose = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "deploy" / "compose.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert agent_config["model"]["api_key_env"] in compose["services"]["gabby"]["environment"]
 
     service = manifests["Service"]
     assert service["spec"]["type"] == "ClusterIP"

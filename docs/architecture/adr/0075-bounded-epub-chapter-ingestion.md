@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -35,7 +34,7 @@ would add avoidable risk and resource use.
 - Read only the package metadata and spine chapters, in spine order, without writing archive members
   to disk. Use the existing visible-HTML tokenizer to omit executable and non-visible subtrees.
 - Return one `ParsedPage` per spine item and use its one-based reading-order chapter ordinal as
-  `page_number` metadata. The field is a chapter citation for EPUB sources; Gabby does not interpret
+  `page_number` metadata. The field is a chapter citation for EPUB sources; GabbyAI does not interpret
   it as a printed page number.
 - Reject encrypted archives, unsafe or duplicate member paths, remote or escaping package
   references, unsupported spine items, invalid encodings, DTD/entity declarations, and malformed
@@ -67,5 +66,5 @@ process isolation or a hard CPU deadline.
 This is an additive pre-1.0 API feature. Tests cover spine-order extraction, visible-text handling,
 chapter citations, ingestion into SQLite FTS5, malformed and unsafe references, entity rejection,
 and archive, chapter, and output bounds. See [ADR 0032](0032-pluggable-page-aware-file-ingestion.md),
-the [file-ingestion guide](../../../README.md#knowledge-retrieval), and the
+the [file-ingestion guide](../../README_GUIDE.md#knowledge-retrieval), and the
 [extension contract](../../EXTENSIONS.md).

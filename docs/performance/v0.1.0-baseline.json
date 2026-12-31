@@ -1,0 +1,87 @@
+{
+  "environment": {
+    "concurrency": 8,
+    "cpu_count": 12,
+    "implementation": "CPython",
+    "iterations": 30,
+    "model": "deterministic in-process mock; no network or inference",
+    "platform": "Linux-7.2.15+kali-amd64-x86_64-with-glibc2.43",
+    "processor": "",
+    "python": "3.14.10 (main, Oct 26 2026, 15:12:11) [GCC 16.2.0]",
+    "warmup_iterations": 5
+  },
+  "limitations": [
+    "Sandbox startup uses a mock adapter; daemon, image pull, and engine are excluded.",
+    "SSE TTFE uses in-process ASGI; sockets, proxies, and network buffering are excluded.",
+    "Memory is Python heap peak via tracemalloc; native allocations and RSS are excluded.",
+    "Tool dispatch uses one host handler and two low-latency mock model round trips."
+  ],
+  "results": {
+    "agent_construction_warm": {
+      "mean_ms": 0.05297543296668057,
+      "memory_delta_bytes": 8503,
+      "p50_ms": 0.048139499995158985,
+      "p95_ms": 0.05376144945330452,
+      "samples": 30,
+      "throughput_ops_s": 18876.674413004985
+    },
+    "cold_process_start_import_and_agent_construction": {
+      "mean_ms": 351.8611212997712,
+      "memory_delta_bytes": null,
+      "p50_ms": 346.6775110009621,
+      "p95_ms": 375.80719530087663,
+      "samples": 20,
+      "throughput_ops_s": 2.842030390587089
+    },
+    "concurrent_runs_memory": {
+      "completed_runs": 8,
+      "concurrency": 8,
+      "peak_delta_per_concurrent_run_bytes": 11884,
+      "python_heap_peak_delta_bytes": 95074,
+      "python_heap_retained_delta_bytes": 72335,
+      "throughput_runs_s": 949.459330576284,
+      "wall_ms": 8.425847998296376
+    },
+    "retrieval_1000_documents_filter_10_percent": {
+      "mean_ms": 0.31841773306950927,
+      "memory_delta_bytes": 6054,
+      "p50_ms": 0.31510550070379395,
+      "p95_ms": 0.3377337014171644,
+      "samples": 30,
+      "throughput_ops_s": 3140.528608002194
+    },
+    "sandbox_startup_mock_adapter_no_engine_or_image_io": {
+      "mean_ms": 0.006000400026096031,
+      "memory_delta_bytes": 3462,
+      "p50_ms": 0.005955000233370811,
+      "p95_ms": 0.006582848982361611,
+      "samples": 30,
+      "throughput_ops_s": 166655.55557145382
+    },
+    "skill_resolution_warm": {
+      "mean_ms": 0.08418933333208165,
+      "memory_delta_bytes": 10152,
+      "p50_ms": 0.0794749994383892,
+      "p95_ms": 0.0844421017973218,
+      "samples": 30,
+      "throughput_ops_s": 11877.989294148914
+    },
+    "sse_in_process_asgi_time_to_first_body_event": {
+      "mean_ms": 0.8295351661217865,
+      "memory_delta_bytes": 66654,
+      "p50_ms": 0.7928844988782657,
+      "p95_ms": 1.0520137502680882,
+      "samples": 30,
+      "throughput_ops_s": 1205.4944031790294
+    },
+    "tool_dispatch_one_host_tool_and_two_mock_model_round_trips": {
+      "mean_ms": 0.5307746998975441,
+      "memory_delta_bytes": 40729,
+      "p50_ms": 0.506248501551454,
+      "p95_ms": 0.6925229497937835,
+      "samples": 30,
+      "throughput_ops_s": 1884.0385575895589
+    }
+  },
+  "version": "v0.1.0"
+}

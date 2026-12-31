@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -43,7 +42,7 @@ typed failure behavior.
   cancellation; synchronous host callbacks must cooperate with the provided cancellation token,
   and an uncooperative callback may continue in its worker after the agent request ends.
 - Checkers and their storage must provide the consistency promised by the deployment. Polling is
-  process-local; Gabby does not create distributed revocation propagation guarantees.
+  process-local; GabbyAI does not create distributed revocation propagation guarantees.
 
 ## Consequences
 

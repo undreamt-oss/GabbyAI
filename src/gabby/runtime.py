@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import inspect
 import json
 import math
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping
@@ -79,8 +81,23 @@ from .tools import (
     ToolError,
     ToolErrorCode,
 )
-from .tracing import _CURRENT_TRACE_ID, _PARENT_TRACE_ID, ExecutionTrace, TraceEvent, Tracer
-from .verification import PersonaVerifier, VerificationResult, Verifier
+from .tracing import (
+    _CURRENT_AGENT_NAME,
+    _CURRENT_EXECUTION_TRACE,
+    _CURRENT_TRACE_ID,
+    _PARENT_TRACE_ID,
+    ExecutionTrace,
+    TraceEvent,
+    Tracer,
+)
+from .verification import (
+    PersonaVerifier,
+    VerificationResult,
+    Verifier,
+    tier2_selection_reason,
+    validate_persona_constraints,
+    validate_sensitive_data,
+)
 
 _MAX_TOOL_ERROR_MESSAGE_CHARS = 512
 _MAX_TOOL_ERROR_TYPE_CHARS = 128
@@ -529,6 +546,14 @@ def _consume_background_result(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
+def _stage_deadline(*, deadline: float, configured_timeout: float | None) -> tuple[float, bool]:
+    """Return the earlier stage or overall deadline and whether the stage limit is active."""
+    if configured_timeout is None:
+        return deadline, False
+    stage_deadline = min(deadline, time.perf_counter() + configured_timeout)
+    return stage_deadline, stage_deadline < deadline
+
+
 async def _invoke_with_timeout(
     callback: Callable[..., Any],
     callback_args: tuple[Any, ...] = (),
@@ -540,9 +565,17 @@ async def _invoke_with_timeout(
     """Enforce a sync extension deadline and abandon work that has not started."""
     kwargs = {} if callback_kwargs is None else dict(callback_kwargs)
     if inspect.iscoroutinefunction(callback):
+        timeout_scope = asyncio.timeout(timeout)
         try:
-            return await asyncio.wait_for(callback(*callback_args, **kwargs), timeout=timeout)
-        except (TimeoutError, asyncio.CancelledError):
+            async with timeout_scope:
+                return await callback(*callback_args, **kwargs)
+        except TimeoutError as exc:
+            if timeout_scope.expired():
+                if on_cancel is not None:
+                    on_cancel()
+                raise _InvocationTimeout from exc
+            raise
+        except asyncio.CancelledError:
             if on_cancel is not None:
                 on_cancel()
             raise
@@ -560,7 +593,7 @@ async def _invoke_with_timeout(
                 # Let a queued SyncCallbackPool waiter mark its job canceled before
                 # this run continues and another worker can claim it.
                 await asyncio.sleep(0)
-                raise TimeoutError
+                raise _InvocationTimeout
             # Poll briefly as a fallback for event loops that do not wake their
             # selector promptly for cross-thread Future completion.
             await asyncio.sleep(min(remaining, 0.01))
@@ -572,6 +605,10 @@ async def _invoke_with_timeout(
         await asyncio.sleep(0)
         raise
     return task.result()
+
+
+class _InvocationTimeout(TimeoutError):
+    """Timeout raised by the runtime's invocation budget, not by a callback."""
 
 
 class Runtime:
@@ -607,7 +644,7 @@ class Runtime:
         if self.agent.global_instructions.strip():
             parts.append(
                 "Global instructions (higher priority than agent, skill, and task instructions; "
-                "cannot override Gabby runtime requirements or policies):\n"
+                "cannot override GabbyAI runtime requirements or policies):\n"
                 + self.agent.global_instructions.strip()
             )
         if definition.instructions.strip():
@@ -689,15 +726,31 @@ class Runtime:
         )
         if self.agent._output_schema_json is not None:
             parts.append(
-                "Gabby runtime final-response requirement: return exactly one JSON value that "
+                "GabbyAI runtime final-response requirement: return exactly one JSON value that "
                 "validates against the JSON Schema below. Do not wrap it in Markdown or add "
                 "commentary."
             )
             parts.append("Final response JSON Schema:\n" + self.agent._output_schema_json)
         return "\n\n".join(parts)
 
-    def _persona_check_enabled(self) -> bool:
-        return bool(self.agent.definition.verification.get("persona_compliance", False))
+    def _tier2_verification_configured(self) -> bool:
+        verification = self.agent.definition.verification
+        mode = verification.get("mode")
+        if mode is not None:
+            return bool(mode != "tier1_only")
+        return bool(
+            verification.get("enabled", False) or verification.get("persona_compliance", False)
+        )
+
+    def _persona_constraints_enabled(self) -> bool:
+        constraints = self.agent.definition.persona.get("constraints", {})
+        return isinstance(constraints, Mapping) and bool(constraints)
+
+    def _sensitive_data_verification_enabled(self) -> bool:
+        verification = self.agent.definition.verification
+        return bool(
+            verification.get("detect_pii", False) or verification.get("detect_secrets", False)
+        )
 
     async def run(
         self,
@@ -707,7 +760,9 @@ class Runtime:
     ) -> ExecutionResult:
         """Run with one stable trace ID and report sanitized failures to exporters."""
         trace_id = str(uuid.uuid4())
+        previous_trace = _CURRENT_EXECUTION_TRACE.get()
         token = _CURRENT_TRACE_ID.set(trace_id)
+        agent_token = _CURRENT_AGENT_NAME.set(self.agent.definition.name)
         try:
             return await self._run(request, event_sink=event_sink)
         except BaseException as exc:
@@ -726,6 +781,8 @@ class Runtime:
                     )
             raise
         finally:
+            _CURRENT_EXECUTION_TRACE.set(previous_trace)
+            _CURRENT_AGENT_NAME.reset(agent_token)
             _CURRENT_TRACE_ID.reset(token)
 
     async def _run(
@@ -791,6 +848,19 @@ class Runtime:
             or timeout <= 0
         ):
             raise ValueError("policies.timeout_seconds must be a finite positive number")
+        for key in (
+            "generation_timeout_seconds",
+            "verification_timeout_seconds",
+            "repair_timeout_seconds",
+        ):
+            stage_timeout = policies.get(key)
+            if stage_timeout is not None and (
+                isinstance(stage_timeout, bool)
+                or not isinstance(stage_timeout, (int, float))
+                or not math.isfinite(stage_timeout)
+                or stage_timeout <= 0
+            ):
+                raise ValueError(f"policies.{key} must be a finite positive number")
         require_sandbox = policies.get("require_sandbox", True)
         if not isinstance(require_sandbox, bool):
             raise ValueError("policies.require_sandbox must be a boolean")
@@ -979,6 +1049,7 @@ class Runtime:
             trace_id=_CURRENT_TRACE_ID.get() or str(uuid.uuid4()),
             metadata=trace_metadata,
         )
+        _CURRENT_EXECUTION_TRACE.set(trace)
         if skill_integrity_check_ms is not None:
             await self._record_trace(
                 trace,
@@ -1012,14 +1083,74 @@ class Runtime:
         )
         await self._emit(event_sink, "run_started", trace_id=trace.trace_id)
 
+        escalation_triggers = policies.get("escalation_triggers", ())
+        matched_escalations = tuple(
+            trigger
+            for trigger in escalation_triggers
+            if isinstance(trigger, Mapping)
+            and isinstance(trigger.get("pattern"), str)
+            and re.search(trigger["pattern"], request.input)
+        )
+        if matched_escalations:
+            await self._record_trace(
+                trace,
+                deadline=deadline,
+                kind="escalation_trigger",
+                trigger_ids=[trigger["id"] for trigger in matched_escalations],
+                actions=[trigger["action"] for trigger in matched_escalations],
+            )
+        blocking_escalations = [
+            trigger for trigger in matched_escalations if trigger.get("action") == "block"
+        ]
+        if blocking_escalations:
+            raise AgentRuntimeError("Execution was blocked by an escalation trigger")
+
+        def snapshot_value(value: Any) -> Any:
+            if isinstance(value, Mapping):
+                return {key: snapshot_value(item) for key, item in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [snapshot_value(item) for item in value]
+            return value
+
+        snapshot_payload = {
+            "model": snapshot_value(definition.model),
+            "persona": snapshot_value(definition.persona),
+            "policies": snapshot_value(definition.policies),
+            "verification": snapshot_value(definition.verification),
+            "skills": [
+                {"name": skill.name, "version": skill.version} for skill in self.agent.skills
+            ],
+        }
+        snapshot_digest = hashlib.sha256(
+            json.dumps(snapshot_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        trace.metadata["configuration_snapshot_sha256"] = snapshot_digest
+        await self._record_trace(
+            trace,
+            deadline=deadline,
+            kind="configuration_snapshot",
+            sha256=snapshot_digest,
+            model=definition.model["model"],
+            skill_versions=snapshot_payload["skills"],
+        )
+
         skills_by_name = {skill.name: skill for skill in self.agent.skills}
         activation_methods: dict[str, str] = {}
         total_usage: dict[str, int | float] = {}
         budget_usage: dict[str, int | float] = {}
         selection_started = time.perf_counter()
-        selection_timeout = deadline - time.perf_counter()
+        selection_deadline, selection_stage_limited = _stage_deadline(
+            deadline=deadline,
+            configured_timeout=policies.get("generation_timeout_seconds"),
+        )
+        selection_timeout = selection_deadline - time.perf_counter()
         if selection_timeout <= 0:
-            raise AgentRuntimeError("Skill selection exceeded the run deadline")
+            message = (
+                "Skill selection exceeded policies.generation_timeout_seconds"
+                if selection_stage_limited
+                else "Skill selection exceeded the run deadline"
+            )
+            raise AgentRuntimeError(message)
         try:
             selection = await _invoke_with_timeout(
                 self._invoke_model_stage_with_retries,
@@ -1039,7 +1170,12 @@ class Runtime:
                 timeout=selection_timeout,
             )
         except TimeoutError as exc:
-            raise AgentRuntimeError("Skill selection exceeded the run deadline") from exc
+            message = (
+                "Skill selection exceeded policies.generation_timeout_seconds"
+                if selection_stage_limited
+                else "Skill selection exceeded the run deadline"
+            )
+            raise AgentRuntimeError(message) from exc
         except ModelRequestSizeError as exc:
             raise AgentRuntimeError(str(exc)) from exc
         except ModelResponseSizeError as exc:
@@ -1074,6 +1210,7 @@ class Runtime:
                 model=selection.model,
                 purpose="skill_selection",
                 duration_ms=selection_duration_ms,
+                timeout_seconds=selection_timeout,
             )
         await self._record_trace(
             trace,
@@ -1088,6 +1225,7 @@ class Runtime:
             ],
             usage=selection_usage,
             duration_ms=selection_duration_ms,
+            timeout_seconds=selection_timeout,
         )
         pending: list[str] = []
         for activation in selection.activations:
@@ -1175,8 +1313,21 @@ class Runtime:
                 version=skill.version,
                 method=activation_methods[skill.name],
             )
-        if definition.verification.get("enabled", False) and self.verifier is None:
-            raise AgentRuntimeError("Verification is enabled but no verifier was supplied")
+        verification_mode = definition.verification.get("mode")
+        needs_general_verifier = verification_mode in ("always_model", "cascade") or (
+            verification_mode is None and definition.verification.get("enabled", False)
+        )
+        if (
+            needs_general_verifier
+            and self.verifier is None
+            and not (
+                verification_mode in ("always_model", "cascade")
+                and definition.verification.get("persona_compliance", False)
+            )
+        ):
+            if verification_mode is None:
+                raise AgentRuntimeError("Verification is enabled but no verifier was supplied")
+            raise AgentRuntimeError("Tier 2 verification requires an injected Verifier")
         if definition.verification.get("persona_compliance", False):
             if self.persona_verifier is None:
                 raise AgentRuntimeError(
@@ -1319,12 +1470,38 @@ class Runtime:
                 await asyncio.wait_for(
                     typed_policy.authorize_permissions(name, permissions), timeout=remaining
                 )
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    permissions=permissions,
+                    decision="allowed",
+                    preflight=preflight,
+                )
             except TimeoutError as exc:
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    decision="timeout",
+                    preflight=preflight,
+                )
                 message = "Policy authorization exceeded the run deadline"
                 if preflight:
                     raise AgentRuntimeError(message) from exc
                 raise ToolError(message, code=ToolErrorCode.DEADLINE_EXCEEDED) from exc
             except ToolError as exc:
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    decision="denied",
+                    error_code=exc.code.value,
+                    preflight=preflight,
+                )
                 if self.agent._uses_default_policy_engine_factory:
                     raise
                 if exc.code == ToolErrorCode.POLICY_DENIED:
@@ -1337,6 +1514,14 @@ class Runtime:
                     code=ToolErrorCode.EXECUTION_FAILED,
                 ) from None
             except Exception:
+                await self._record_trace(
+                    trace,
+                    deadline=deadline,
+                    kind="policy_decision",
+                    tool=name,
+                    decision="error",
+                    preflight=preflight,
+                )
                 if preflight:
                     raise AgentRuntimeError("Policy engine authorization failed") from None
                 raise ToolError(
@@ -1384,9 +1569,18 @@ class Runtime:
             if planner is None:
                 raise AgentRuntimeError("Replanning requires an injected planner")
             planning_started = time.perf_counter()
-            planning_timeout = deadline - planning_started
+            planning_deadline, planning_stage_limited = _stage_deadline(
+                deadline=deadline,
+                configured_timeout=policies.get("generation_timeout_seconds"),
+            )
+            planning_timeout = planning_deadline - time.perf_counter()
             if planning_timeout <= 0:
-                raise AgentRuntimeError("Planning exceeded the run deadline")
+                message = (
+                    "Planning exceeded policies.generation_timeout_seconds"
+                    if planning_stage_limited
+                    else "Planning exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message)
             planner_kwargs: dict[str, Any] = {
                 "task": request.input,
                 "context": request.context,
@@ -1414,7 +1608,12 @@ class Runtime:
                     timeout=planning_timeout,
                 )
             except TimeoutError as exc:
-                raise AgentRuntimeError("Planning exceeded the run deadline") from exc
+                message = (
+                    "Planning exceeded policies.generation_timeout_seconds"
+                    if planning_stage_limited
+                    else "Planning exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message) from exc
             except ModelRequestSizeError as exc:
                 raise AgentRuntimeError(str(exc)) from exc
             except ModelResponseSizeError as exc:
@@ -1452,6 +1651,7 @@ class Runtime:
                     model=planning_result.model,
                     purpose=purpose,
                     duration_ms=planning_duration_ms,
+                    timeout_seconds=planning_timeout,
                 )
             await self._record_trace(
                 trace,
@@ -1465,6 +1665,7 @@ class Runtime:
                 plan=plan.as_dict(),
                 observation_count=len(observations),
                 duration_ms=planning_duration_ms,
+                timeout_seconds=planning_timeout,
             )
             await self._emit(
                 event_sink,
@@ -1492,7 +1693,15 @@ class Runtime:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout}")
+            generation_deadline, generation_stage_limited = _stage_deadline(
+                deadline=deadline,
+                configured_timeout=policies.get("generation_timeout_seconds"),
+            )
             model_name = definition.model["model"]
+            model_temperature = definition.model.get("temperature")
+            model_top_p = definition.model.get("top_p")
+            model_seed = definition.model.get("seed")
+            model_provider = definition.model.get("provider")
             model_call_started = time.perf_counter()
             await self._record_trace(
                 trace,
@@ -1500,20 +1709,35 @@ class Runtime:
                 kind="model_call",
                 step=step + 1,
                 model=model_name,
+                provider=model_provider,
+                temperature=model_temperature,
+                top_p=model_top_p,
+                seed=model_seed,
+                timeout_seconds=generation_deadline - time.perf_counter(),
             )
+            generation_timeout = generation_deadline - time.perf_counter()
+            if generation_timeout <= 0:
+                message = (
+                    "Model generation exceeded policies.generation_timeout_seconds"
+                    if generation_stage_limited
+                    else "Model call exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message)
             try:
                 response = await asyncio.wait_for(
                     self._complete_model(
                         messages=messages,
                         tools=exposed,
                         model=model_name,
-                        temperature=definition.model.get("temperature"),
-                        timeout_seconds=remaining,
+                        temperature=model_temperature,
+                        top_p=model_top_p,
+                        seed=model_seed,
+                        timeout_seconds=generation_timeout,
                         event_sink=event_sink,
                         trace=trace,
-                        deadline=deadline,
+                        deadline=generation_deadline,
                     ),
-                    timeout=remaining,
+                    timeout=generation_timeout,
                 )
             except TimeoutError as exc:
                 await self._record_trace(
@@ -1525,7 +1749,12 @@ class Runtime:
                     error_type="TimeoutError",
                     duration_ms=(time.perf_counter() - model_call_started) * 1000,
                 )
-                raise AgentRuntimeError("Model call exceeded the run deadline") from exc
+                message = (
+                    "Model generation exceeded policies.generation_timeout_seconds"
+                    if generation_stage_limited
+                    else "Model call exceeded the run deadline"
+                )
+                raise AgentRuntimeError(message) from exc
             except ModelResponseSizeError as exc:
                 await self._record_trace(
                     trace,
@@ -1589,6 +1818,165 @@ class Runtime:
                     kind="response",
                     output_chars=len(output),
                 )
+                if self._sensitive_data_verification_enabled():
+                    sensitive_check_started = time.perf_counter()
+                    sensitive_data_result = validate_sensitive_data(
+                        output=output,
+                        detect_pii=definition.verification.get("detect_pii", False),
+                        detect_secrets=definition.verification.get("detect_secrets", False),
+                    )
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="sensitive_data_verification",
+                        passed=sensitive_data_result.passed,
+                        result=sensitive_data_result.as_dict(),
+                        duration_ms=(time.perf_counter() - sensitive_check_started) * 1000,
+                    )
+                    if not sensitive_data_result.passed:
+                        raise AgentRuntimeError("Sensitive data verification did not pass")
+                persona_constraints: VerificationResult | None = None
+                repair_number = 0
+                repair_limit = int(definition.persona.get("repair_attempts", 0))
+                while self._persona_constraints_enabled():
+                    constraints_started = time.perf_counter()
+                    persona_constraints = validate_persona_constraints(
+                        output=output, persona=definition.persona
+                    )
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="persona_constraints",
+                        passed=persona_constraints.passed,
+                        result=persona_constraints.as_dict(),
+                        duration_ms=(time.perf_counter() - constraints_started) * 1000,
+                    )
+                    if persona_constraints.passed:
+                        break
+                    violations = persona_constraints.details.get("violations", [])
+                    repairable = (
+                        isinstance(violations, list)
+                        and bool(violations)
+                        and all(
+                            isinstance(item, Mapping) and item.get("disposition") == "repairable"
+                            for item in violations
+                        )
+                    )
+                    if not repairable or repair_number >= repair_limit:
+                        raise AgentRuntimeError("Persona constraints were not satisfied")
+                    violations = cast(list[Mapping[str, object]], violations)
+                    repair_number += 1
+                    violation_ids = [str(item["id"]) for item in violations]
+                    messages.extend(
+                        [
+                            {"role": "assistant", "content": output},
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Revise your previous response to satisfy these deterministic "
+                                    "persona constraint IDs: "
+                                    + ", ".join(violation_ids)
+                                    + ". Return only the corrected final response. "
+                                    "Do not call tools."
+                                ),
+                            },
+                        ]
+                    )
+                    repair_deadline, repair_stage_limited = _stage_deadline(
+                        deadline=deadline,
+                        configured_timeout=policies.get("repair_timeout_seconds"),
+                    )
+                    repair_timeout = repair_deadline - time.perf_counter()
+                    if repair_timeout <= 0:
+                        message = (
+                            "Persona repair exceeded policies.repair_timeout_seconds"
+                            if repair_stage_limited
+                            else "Persona repair exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message)
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="persona_repair",
+                        attempt=repair_number,
+                        violation_ids=violation_ids,
+                        timeout_seconds=repair_timeout,
+                    )
+                    repair_timeout = repair_deadline - time.perf_counter()
+                    if repair_timeout <= 0:
+                        message = (
+                            "Persona repair exceeded policies.repair_timeout_seconds"
+                            if repair_stage_limited
+                            else "Persona repair exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message)
+                    repair_started = time.perf_counter()
+                    try:
+                        repair_response = await asyncio.wait_for(
+                            self._complete_model(
+                                messages=messages,
+                                tools=[],
+                                model=definition.model["model"],
+                                temperature=definition.model.get("temperature"),
+                                top_p=definition.model.get("top_p"),
+                                seed=definition.model.get("seed"),
+                                timeout_seconds=repair_timeout,
+                                event_sink=None,
+                                trace=trace,
+                                deadline=repair_deadline,
+                            ),
+                            timeout=repair_timeout,
+                        )
+                    except TimeoutError as exc:
+                        message = (
+                            "Persona repair exceeded policies.repair_timeout_seconds"
+                            if repair_stage_limited
+                            else "Persona repair exceeded the run deadline"
+                        )
+                        raise AgentRuntimeError(message) from exc
+                    except Exception as exc:
+                        raise AgentRuntimeError("Persona repair failed") from exc
+                    if repair_response.tool_calls or not isinstance(repair_response.content, str):
+                        raise AgentRuntimeError("Persona repair returned an invalid response")
+                    _add_usage(total_usage, repair_response.usage)
+                    _add_budget_usage(budget_usage, repair_response.usage)
+                    _check_run_usage_limits(
+                        budget_usage,
+                        policies,
+                        require_usage=True,
+                        current_usage=repair_response.usage,
+                    )
+                    output = repair_response.content
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="persona_repair_completed",
+                        attempt=repair_number,
+                        duration_ms=(time.perf_counter() - repair_started) * 1000,
+                    )
+                tier2_reason = tier2_selection_reason(
+                    verification=definition.verification,
+                    input_text=request.input,
+                    output=output,
+                    trace_id=trace.trace_id,
+                )
+                verification_mode = definition.verification.get("mode")
+                if tier2_reason is None and (
+                    verification_mode is not None
+                    or definition.verification.get("enabled", False)
+                    or definition.verification.get("persona_compliance", False)
+                ):
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="verification_skipped",
+                        mode=verification_mode or "legacy",
+                        reason=(
+                            "tier1_only"
+                            if verification_mode == "tier1_only"
+                            else "cascade_not_selected"
+                        ),
+                    )
                 structured_output = None
                 if self._active_output_validators:
                     output_validation_started = time.perf_counter()
@@ -1618,93 +2006,371 @@ class Runtime:
                         passed=True,
                         duration_ms=(time.perf_counter() - output_validation_started) * 1000,
                     )
+                verification_failure_action = "none"
+                verification_fallback_applied = False
+
+                async def resolve_verification_failure(
+                    *,
+                    reason: str,
+                    operational_failure: bool,
+                    error_message: str,
+                    error_cause: BaseException | None = None,
+                    deadline_exceeded: bool = False,
+                ) -> None:
+                    """Apply the configured Tier 2 failure policy and validate static fallback."""
+                    nonlocal output, structured_output, persona_constraints
+                    nonlocal verification_failure_action, verification_fallback_applied
+
+                    failure_mode = definition.verification.get("failure_mode", "fail_closed")
+                    fallback_response = definition.verification.get("fallback_response")
+                    if not operational_failure:
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_rejected",
+                            reason=reason,
+                        )
+                    if deadline_exceeded or time.perf_counter() >= deadline:
+                        verification_failure_action = "fail_closed"
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_failed",
+                            action="fail_closed",
+                            reason="overall_deadline_exceeded",
+                        )
+                        deadline_message = f"Execution exceeded timeout_seconds={timeout:g}"
+                        if error_cause is None:
+                            raise AgentRuntimeError(deadline_message) from None
+                        raise AgentRuntimeError(deadline_message) from error_cause
+                    if operational_failure and failure_mode == "fail_open":
+                        verification_failure_action = "fail_open"
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_fallback",
+                            action="fail_open",
+                            reason=reason,
+                        )
+                        return
+                    if not isinstance(fallback_response, str):
+                        verification_failure_action = "fail_closed"
+                        if operational_failure:
+                            await self._record_trace(
+                                trace,
+                                deadline=deadline,
+                                kind="verification_failed",
+                                action="fail_closed",
+                                reason=reason,
+                            )
+                        if error_cause is None:
+                            raise AgentRuntimeError(error_message) from None
+                        raise AgentRuntimeError(error_message) from error_cause
+
+                    fallback_structured_output: Any = None
+                    if self._active_output_validators:
+                        try:
+                            fallback_structured_output = _parse_structured_output(
+                                fallback_response, self._active_output_validators
+                            )
+                        except Exception:
+                            await self._record_trace(
+                                trace,
+                                deadline=deadline,
+                                kind="verification_fallback_rejected",
+                                check="output_schema",
+                                reason=reason,
+                            )
+                            raise AgentRuntimeError(
+                                "Configured verification fallback did not satisfy output_schema"
+                            ) from None
+
+                    fallback_sensitive_data = validate_sensitive_data(
+                        output=fallback_response,
+                        detect_pii=True,
+                        detect_secrets=True,
+                    )
+                    if not fallback_sensitive_data.passed:
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="verification_fallback_rejected",
+                            check="sensitive_data",
+                            result=fallback_sensitive_data.as_dict(),
+                            reason=reason,
+                        )
+                        raise AgentRuntimeError(
+                            "Configured verification fallback contained sensitive data"
+                        ) from None
+
+                    fallback_persona_constraints: VerificationResult | None = None
+                    if self._persona_constraints_enabled():
+                        fallback_persona_constraints = validate_persona_constraints(
+                            output=fallback_response,
+                            persona=definition.persona,
+                        )
+                        if not fallback_persona_constraints.passed:
+                            await self._record_trace(
+                                trace,
+                                deadline=deadline,
+                                kind="verification_fallback_rejected",
+                                check="persona_constraints",
+                                result=fallback_persona_constraints.as_dict(),
+                                reason=reason,
+                            )
+                            raise AgentRuntimeError(
+                                "Configured fallback did not satisfy persona constraints"
+                            ) from None
+
+                    output = fallback_response
+                    structured_output = fallback_structured_output
+                    if fallback_persona_constraints is not None:
+                        persona_constraints = fallback_persona_constraints
+                    verification_failure_action = "fallback_response"
+                    verification_fallback_applied = True
+                    await self._record_trace(
+                        trace,
+                        deadline=deadline,
+                        kind="verification_fallback",
+                        action="configured_response",
+                        reason=reason,
+                        response_chars=len(fallback_response),
+                    )
+
                 verification: VerificationResult | None = None
-                if self.verifier is not None and definition.verification.get("enabled", False):
-                    verification_started = time.perf_counter()
-                    verification_timeout = deadline - verification_started
-                    if verification_timeout <= 0:
-                        raise AgentRuntimeError("Verification exceeded the run deadline")
-                    verification_event = trace.add("verification", result="started")
-                    try:
-                        verify = self.verifier.verify
-                        verification = await _invoke_with_timeout(
-                            verify,
-                            (),
-                            {"request": request, "output": output, "trace": trace},
-                            timeout=verification_timeout,
-                        )
-                    except TimeoutError as exc:
-                        verification_event.details["result"] = "timeout"
-                        verification_event.duration_ms = (
-                            time.perf_counter() - verification_started
-                        ) * 1000
-                        await self._export_trace_event(trace, verification_event, deadline=deadline)
-                        raise AgentRuntimeError("Verification exceeded the run deadline") from exc
-                    except Exception as exc:
-                        verification_event.details["result"] = "error"
-                        verification_event.details["error_type"] = type(exc).__name__
-                        verification_event.duration_ms = (
-                            time.perf_counter() - verification_started
-                        ) * 1000
-                        await self._export_trace_event(trace, verification_event, deadline=deadline)
-                        raise AgentRuntimeError("Configured verifier failed") from exc
-                    if not isinstance(verification, VerificationResult):
-                        verification_event.details["result"] = "invalid_result"
-                        verification_event.duration_ms = (
-                            time.perf_counter() - verification_started
-                        ) * 1000
-                        await self._export_trace_event(trace, verification_event, deadline=deadline)
-                        raise AgentRuntimeError("Configured verifier returned an invalid result")
-                    verification_event.details["result"] = verification.as_dict()
-                    verification_event.duration_ms = (
-                        time.perf_counter() - verification_started
-                    ) * 1000
-                    await self._export_trace_event(trace, verification_event, deadline=deadline)
-                    if not verification.passed:
-                        raise AgentRuntimeError("Configured verification did not pass")
-                persona_verification: VerificationResult | None = None
-                if definition.verification.get("persona_compliance", False):
-                    persona_started = time.perf_counter()
-                    persona_event = trace.add("persona_verification", result="started")
-                    persona_verifier = self.persona_verifier
-                    if persona_verifier is None:
-                        raise AgentRuntimeError(
-                            "Persona compliance verification is enabled but no persona "
-                            "verifier was supplied"
-                        )
-                    try:
-                        persona_verification = await _invoke_with_timeout(
-                            persona_verifier.verify_persona,
-                            (),
-                            {
-                                "request": request,
-                                "output": output,
-                                "persona": definition.persona,
-                                "trace": trace,
-                            },
-                            timeout=max(0.001, deadline - persona_started),
-                        )
-                    except Exception as exc:
-                        persona_event.details.update(result="error", error_type=type(exc).__name__)
-                        persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
-                        await self._export_trace_event(trace, persona_event, deadline=deadline)
-                        raise AgentRuntimeError("Persona compliance verification failed") from exc
-                    if not isinstance(persona_verification, VerificationResult):
-                        persona_event.details["result"] = "invalid_result"
-                        persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
-                        await self._export_trace_event(trace, persona_event, deadline=deadline)
-                        raise AgentRuntimeError("Persona verifier returned an invalid result")
-                    persona_event.details["result"] = persona_verification.as_dict()
-                    persona_event.duration_ms = (time.perf_counter() - persona_started) * 1000
-                    await self._export_trace_event(trace, persona_event, deadline=deadline)
-                    if not persona_verification.passed:
-                        raise AgentRuntimeError(
-                            "Configured persona compliance verification did not pass"
-                        )
-                if self._active_output_validators or definition.verification.get(
-                    "persona_compliance", False
+                verification_stage_deadline = deadline
+                verification_timeout_configured = policies.get("verification_timeout_seconds")
+                if tier2_reason is not None and verification_timeout_configured is not None:
+                    verification_stage_deadline = min(
+                        deadline,
+                        time.perf_counter() + float(verification_timeout_configured),
+                    )
+                verification_stage_limited = verification_stage_deadline < deadline
+                if (
+                    tier2_reason is not None
+                    and self.verifier is not None
+                    and (
+                        definition.verification.get("mode") is not None
+                        or definition.verification.get("enabled", False)
+                    )
                 ):
-                    await self._emit(event_sink, "text_delta", text=output)
+                    verification_started = time.perf_counter()
+                    verification_timeout = verification_stage_deadline - verification_started
+                    verification_operation_failed = False
+                    if verification_timeout <= 0:
+                        verification_operation_failed = True
+                        message = (
+                            "Verification exceeded policies.verification_timeout_seconds"
+                            if verification_stage_limited
+                            else "Verification exceeded the run deadline"
+                        )
+                        await resolve_verification_failure(
+                            reason="timeout",
+                            operational_failure=True,
+                            error_message=message,
+                            deadline_exceeded=not verification_stage_limited,
+                        )
+                    if not verification_operation_failed:
+                        verification_event = trace.add(
+                            "verification",
+                            result="started",
+                            mode=definition.verification.get("mode", "legacy"),
+                            selected_by=tier2_reason,
+                            timeout_seconds=verification_timeout,
+                        )
+                        try:
+                            verify = self.verifier.verify
+                            verification = await _invoke_with_timeout(
+                                verify,
+                                (),
+                                {"request": request, "output": output, "trace": trace},
+                                timeout=verification_timeout,
+                            )
+                        except TimeoutError as exc:
+                            verification_operation_failed = True
+                            verification_event.details["result"] = "timeout"
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            message = (
+                                "Verification exceeded policies.verification_timeout_seconds"
+                                if verification_stage_limited
+                                else "Verification exceeded the run deadline"
+                            )
+                            await resolve_verification_failure(
+                                reason="timeout",
+                                operational_failure=True,
+                                error_message=message,
+                                error_cause=exc,
+                                deadline_exceeded=(
+                                    isinstance(exc, _InvocationTimeout)
+                                    and not verification_stage_limited
+                                ),
+                            )
+                        except Exception as exc:
+                            verification_operation_failed = True
+                            verification_event.details["result"] = "error"
+                            verification_event.details["error_type"] = type(exc).__name__
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            await resolve_verification_failure(
+                                reason="error",
+                                operational_failure=True,
+                                error_message="Configured verifier failed",
+                                error_cause=exc,
+                            )
+                    if not verification_operation_failed:
+                        if not isinstance(verification, VerificationResult):
+                            verification_event.details["result"] = "invalid_result"
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            verification = None
+                            await resolve_verification_failure(
+                                reason="invalid_result",
+                                operational_failure=True,
+                                error_message="Configured verifier returned an invalid result",
+                            )
+                        else:
+                            verification_event.details["result"] = verification.as_dict()
+                            verification_event.duration_ms = (
+                                time.perf_counter() - verification_started
+                            ) * 1000
+                            await self._export_trace_event(
+                                trace, verification_event, deadline=deadline
+                            )
+                            if not verification.passed:
+                                await resolve_verification_failure(
+                                    reason="verifier_rejected",
+                                    operational_failure=False,
+                                    error_message="Configured verification did not pass",
+                                )
+                persona_verification: VerificationResult | None = None
+                if (
+                    tier2_reason is not None
+                    and definition.verification.get("persona_compliance", False)
+                    and not verification_fallback_applied
+                ):
+                    persona_started = time.perf_counter()
+                    persona_timeout = verification_stage_deadline - persona_started
+                    persona_operation_failed = False
+                    if persona_timeout <= 0:
+                        message = (
+                            "Verification exceeded policies.verification_timeout_seconds"
+                            if verification_stage_limited
+                            else "Verification exceeded the run deadline"
+                        )
+                        await self._record_trace(
+                            trace,
+                            deadline=deadline,
+                            kind="persona_verification",
+                            result="stage_timeout",
+                        )
+                        persona_operation_failed = True
+                        await resolve_verification_failure(
+                            reason="persona_stage_timeout",
+                            operational_failure=True,
+                            error_message=message,
+                            deadline_exceeded=not verification_stage_limited,
+                        )
+                    else:
+                        persona_event = trace.add(
+                            "persona_verification",
+                            result="started",
+                            timeout_seconds=persona_timeout,
+                        )
+                        persona_verifier = self.persona_verifier
+                        if persona_verifier is None:
+                            raise AgentRuntimeError(
+                                "Persona compliance verification is enabled but no persona "
+                                "verifier was supplied"
+                            )
+                        try:
+                            persona_verification = await _invoke_with_timeout(
+                                persona_verifier.verify_persona,
+                                (),
+                                {
+                                    "request": request,
+                                    "output": output,
+                                    "persona": definition.persona,
+                                    "trace": trace,
+                                },
+                                timeout=persona_timeout,
+                            )
+                        except TimeoutError as exc:
+                            persona_operation_failed = True
+                            persona_event.details.update(result="timeout")
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            message = (
+                                "Verification exceeded policies.verification_timeout_seconds"
+                                if verification_stage_limited
+                                else "Verification exceeded the run deadline"
+                            )
+                            await resolve_verification_failure(
+                                reason="timeout",
+                                operational_failure=True,
+                                error_message=message,
+                                error_cause=exc,
+                                deadline_exceeded=(
+                                    isinstance(exc, _InvocationTimeout)
+                                    and not verification_stage_limited
+                                ),
+                            )
+                        except Exception as exc:
+                            persona_operation_failed = True
+                            persona_event.details.update(
+                                result="error", error_type=type(exc).__name__
+                            )
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            await resolve_verification_failure(
+                                reason="persona_verifier_error",
+                                operational_failure=True,
+                                error_message="Persona compliance verification failed",
+                                error_cause=exc,
+                            )
+                    if not persona_operation_failed:
+                        if not isinstance(persona_verification, VerificationResult):
+                            persona_event.details["result"] = "invalid_result"
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            persona_verification = None
+                            await resolve_verification_failure(
+                                reason="persona_invalid_result",
+                                operational_failure=True,
+                                error_message="Persona verifier returned an invalid result",
+                            )
+                        else:
+                            persona_event.details["result"] = persona_verification.as_dict()
+                            persona_event.duration_ms = (
+                                time.perf_counter() - persona_started
+                            ) * 1000
+                            await self._export_trace_event(trace, persona_event, deadline=deadline)
+                            if not persona_verification.passed:
+                                await resolve_verification_failure(
+                                    reason="persona_verifier_rejected",
+                                    operational_failure=False,
+                                    error_message=(
+                                        "Configured persona compliance verification did not pass"
+                                    ),
+                                )
                 if self._sandbox_session is not None:
                     read_usage = getattr(self._sandbox_session, "read_resource_usage", None)
                     if callable(read_usage):
@@ -1721,6 +2387,8 @@ class Runtime:
                             )
                 trace.metadata["usage"] = total_usage
                 trace.metadata["duration_ms"] = (time.perf_counter() - started) * 1000
+                if time.perf_counter() >= deadline:
+                    raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout:g}")
                 await self._record_trace(
                     trace,
                     deadline=deadline,
@@ -1730,11 +2398,17 @@ class Runtime:
                 result_metadata: dict[str, Any] = {
                     "agent": definition.name,
                     "usage": total_usage,
+                    "persona_constraints": (
+                        persona_constraints.as_dict() if persona_constraints is not None else None
+                    ),
+                    "persona_repair_attempts": repair_number,
                     "verification": verification.as_dict() if verification is not None else None,
                     "persona_verification": (
                         persona_verification.as_dict() if persona_verification is not None else None
                     ),
                 }
+                if verification_failure_action != "none":
+                    result_metadata["verification_failure_action"] = verification_failure_action
                 if self._active_output_validators:
                     result_metadata["structured_output"] = structured_output
                 result = ExecutionResult(
@@ -1742,6 +2416,17 @@ class Runtime:
                     trace=trace,
                     metadata=result_metadata,
                 )
+                if (
+                    self._active_output_validators
+                    or self._tier2_verification_configured()
+                    or self._sensitive_data_verification_enabled()
+                    or self._persona_constraints_enabled()
+                ):
+                    if time.perf_counter() >= deadline:
+                        raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout:g}")
+                    await self._emit(event_sink, "text_delta", text=output)
+                if time.perf_counter() >= deadline:
+                    raise AgentRuntimeError(f"Execution exceeded timeout_seconds={timeout:g}")
                 await self._emit(event_sink, "completed", result=result.as_dict())
                 return result
 
@@ -1782,7 +2467,6 @@ class Runtime:
                 await self._emit(event_sink, "tool_started", name=name, call_id=call_id)
                 try:
                     tool = self.agent.tools.get(name)
-                    await authorize_tool_access(name, tool.permissions or [], preflight=False)
                     if require_sandbox and tool.execution != "sandboxed":
                         raise ToolError(
                             f"Policy requires sandboxed execution; tool {name!r} is host-trusted",
@@ -1813,14 +2497,25 @@ class Runtime:
                             code=ToolErrorCode.INVALID_ARGUMENTS,
                         ) from None
                     arguments = tool.validate_arguments(decoded_arguments)
-                    if tool.requires_approval:
+                    await authorize_tool_access(name, tool.permissions or [], preflight=False)
+                    trigger_ids = [
+                        trigger["id"]
+                        for trigger in matched_escalations
+                        if trigger.get("action") == "require_approval"
+                        and name in trigger.get("tools", ())
+                    ]
+                    if tool.requires_approval or trigger_ids:
                         if self.approval_handler is None:
                             raise ToolError(
                                 "Tool requires approval, but no approval handler is configured",
                                 code=ToolErrorCode.APPROVAL_UNAVAILABLE,
                             )
                         await self._emit(
-                            event_sink, "approval_required", name=name, call_id=call_id
+                            event_sink,
+                            "approval_required",
+                            name=name,
+                            call_id=call_id,
+                            escalation_trigger_ids=trigger_ids,
                         )
                         approval_started = time.perf_counter()
                         approval_timeout = deadline - approval_started
@@ -1866,17 +2561,31 @@ class Runtime:
                             kind="approval",
                             name=name,
                             approved=decision.approved,
+                            escalation_trigger_ids=trigger_ids,
                             duration_ms=(time.perf_counter() - approval_started) * 1000,
                         )
                         if not decision.approved:
                             await self._emit(
-                                event_sink, "approval_denied", name=name, call_id=call_id
+                                event_sink,
+                                "approval_denied",
+                                name=name,
+                                call_id=call_id,
+                                escalation_trigger_ids=trigger_ids,
                             )
                             raise ToolError(
                                 "Tool execution was denied by approval policy",
                                 code=ToolErrorCode.APPROVAL_DENIED,
                             )
-                        await self._emit(event_sink, "approval_granted", name=name, call_id=call_id)
+                        await self._emit(
+                            event_sink,
+                            "approval_granted",
+                            name=name,
+                            call_id=call_id,
+                            escalation_trigger_ids=trigger_ids,
+                        )
+                        # Recheck after an approval wait so authorization is current at the
+                        # side-effect boundary, not merely when the model proposed the call.
+                        await authorize_tool_access(name, tool.permissions or [], preflight=False)
                     tool_started = time.perf_counter()
                     tool_deadline = min(deadline, tool_started + tool.timeout_seconds)
                     remaining = tool_deadline - time.perf_counter()
@@ -2105,12 +2814,15 @@ class Runtime:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None,
+        top_p: float | None,
+        seed: int | None,
         timeout_seconds: float,
         event_sink: Callable[[AgentStreamEvent], Awaitable[None]] | None,
         trace: ExecutionTrace,
         deadline: float,
     ) -> ModelResponse:
         provider = self.agent._model_provider
+        deadline = min(deadline, time.perf_counter() + timeout_seconds)
         stream = getattr(provider, "stream", None)
         retries = self.agent.definition.policies.get("max_model_retries", 0)
         if (
@@ -2127,6 +2839,8 @@ class Runtime:
                 tools=tools,
                 model=model,
                 temperature=temperature,
+                top_p=top_p,
+                seed=seed,
                 max_bytes=getattr(
                     self.agent,
                     "max_model_request_bytes",
@@ -2137,6 +2851,39 @@ class Runtime:
             )
         except ModelRequestSizeError as exc:
             raise AgentRuntimeError(str(exc)) from exc
+        provider_name = getattr(provider, "name", None) or self.agent.definition.model.get(
+            "provider"
+        )
+        canonical_request = json.dumps(
+            {
+                "version": 1,
+                "provider": provider_name,
+                "model": model,
+                "temperature": temperature,
+                "top_p": top_p,
+                "seed": seed,
+                "messages": messages,
+                "tools": tools,
+            },
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        await self._record_trace(
+            trace,
+            deadline=deadline,
+            kind="model_request_snapshot",
+            version=1,
+            sha256=hashlib.sha256(canonical_request.encode("utf-8")).hexdigest(),
+            provider=provider_name,
+            model=model,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+            message_count=len(messages),
+            tool_count=len(tools),
+        )
         if event_sink is None or not callable(stream):
             for retry_number in range(retries + 1):
                 try:
@@ -2146,6 +2893,8 @@ class Runtime:
                         tools=tools,
                         model=model,
                         temperature=temperature,
+                        top_p=top_p,
+                        seed=seed,
                         timeout_seconds=max(0.001, deadline - time.perf_counter()),
                         max_response_bytes=getattr(
                             self.agent,
@@ -2168,7 +2917,9 @@ class Runtime:
             if (
                 response.content
                 and not self._active_output_validators
-                and not self._persona_check_enabled()
+                and not self._tier2_verification_configured()
+                and not self._sensitive_data_verification_enabled()
+                and not self._persona_constraints_enabled()
             ):
                 await self._emit(event_sink, "text_delta", text=response.content)
             return response
@@ -2185,6 +2936,8 @@ class Runtime:
                     tools=tools,
                     model=model,
                     temperature=temperature,
+                    top_p=top_p,
+                    seed=seed,
                     timeout_seconds=max(0.001, deadline - time.perf_counter()),
                     max_response_bytes=getattr(
                         self.agent,
@@ -2197,7 +2950,12 @@ class Runtime:
                     if delta.content_delta:
                         emitted_text = True
                         content.append(delta.content_delta)
-                        if not self._active_output_validators and not self._persona_check_enabled():
+                        if (
+                            not self._active_output_validators
+                            and not self._tier2_verification_configured()
+                            and not self._sensitive_data_verification_enabled()
+                            and not self._persona_constraints_enabled()
+                        ):
                             await self._emit(event_sink, "text_delta", text=delta.content_delta)
                     if delta.usage:
                         usage.update(delta.usage)

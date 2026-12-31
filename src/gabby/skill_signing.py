@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Detached Ed25519 signatures for portable Gabby skill packages."""
+"""Detached Ed25519 signatures for portable GabbyAI skill packages."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ._file_security import opened_file_matches_path
 from .skill_packages import (
     _MAX_PACKAGE_ARCHIVE_BYTES,
     _PACKAGE_MANIFEST,
@@ -54,7 +55,7 @@ def sign_skill_package(
 ) -> Path:
     """Sign an archive digest using a raw Ed25519 private key and write a detached sidecar.
 
-    Cryptographic support is optional. Install ``gabby-agent-runtime[skill-signing]`` to use it.
+    Cryptographic support is optional. Install ``gabby-ai[skill-signing]`` to use it.
     The private key is used in memory only and is never serialized into the signature document.
     """
     _validate_key_id(key_id)
@@ -64,9 +65,7 @@ def sign_skill_package(
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     except ImportError:
-        raise SkillPackageError(
-            "Install gabby-agent-runtime[skill-signing] to sign skill packages"
-        ) from None
+        raise SkillPackageError("Install gabby-ai[skill-signing] to sign skill packages") from None
     try:
         signer = Ed25519PrivateKey.from_private_bytes(private_key)
         digest = _hash_file(archive_path)
@@ -183,7 +182,7 @@ def _verify_skill_package_signature_details(
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     except ImportError:
         raise SkillPackageError(
-            "Install gabby-agent-runtime[skill-signing] to verify skill signatures"
+            "Install gabby-ai[skill-signing] to verify skill signatures"
         ) from None
     try:
         verifier = Ed25519PublicKey.from_public_bytes(public_key)
@@ -220,10 +219,8 @@ def _read_bounded_signature_file(path: Path) -> bytes:
     with os.fdopen(descriptor, "rb") as handle:
         opened_metadata = os.fstat(handle.fileno())
         if (
-            not stat.S_ISREG(opened_metadata.st_mode)
+            not opened_file_matches_path(metadata, opened_metadata)
             or opened_metadata.st_size > _MAX_SIGNATURE_BYTES
-            or opened_metadata.st_dev != metadata.st_dev
-            or opened_metadata.st_ino != metadata.st_ino
         ):
             raise SkillPackageError("Skill signature file changed while it was opened")
         encoded = handle.read(_MAX_SIGNATURE_BYTES + 1)
@@ -358,7 +355,7 @@ def _verify_content_signature(
         )
     except ImportError:
         raise SkillPackageError(
-            "Install gabby-agent-runtime[skill-signing] to verify skill signatures"
+            "Install gabby-ai[skill-signing] to verify skill signatures"
         ) from None
     except (InvalidSignature, ValueError, binascii.Error):
         raise SkillPackageError("Skill package signature verification failed") from None

@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -19,8 +18,8 @@ Copyright 2026-present Gabby Contributors.
 - Status: superseded
 - Date: 2026-10-03
 
-The previously accepted model adapter loading capability has been removed. Gabby does not train
-models, modify model weights, or load model adapters. A host configures an agent's requested
-character through instructions and optional context; these guide model output but do not guarantee
-behavior. Runtime policies enforce tool access and execution boundaries. See
-[ADR 0121](0121-runtime-specialization-boundary.md).
+The previously accepted model adapter loading capability has been removed. GabbyAI does not train
+models, modify model weights, or load model adapters. A host configures an agent's role and response
+style through instructions and optional context. GabbyAI carries that context into model requests and
+enforces runtime policies on tool access and execution. Optional verifiers can reject outputs that
+fail configured checks. See [ADR 0121](0121-runtime-specialization-boundary.md).

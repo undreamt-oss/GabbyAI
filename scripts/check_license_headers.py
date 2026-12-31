@@ -12,47 +12,37 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Check ordered Apache license headers on files that support comments."""
+"""Check ordered Apache license headers on maintained source and documentation files."""
 
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDED_DIRS = {
-    ".git",
-    ".venv",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".mypy_cache",
-    "build",
-    "dist",
-    "target",
-    "__pycache__",
-}
 HASH_SUFFIXES = {
     ".py",
-    ".sh",
-    ".bash",
-    ".zsh",
-    ".toml",
     ".yaml",
     ".yml",
-    ".lock",
+    ".toml",
     ".conf",
-    ".ini",
-    ".cfg",
-    ".gitignore",
+    ".sh",
+    ".bash",
+}
+HASH_FILENAMES = {
+    "Dockerfile",
     ".dockerignore",
     ".editorconfig",
-    ".txt",
+    ".gitignore",
+    "CODEOWNERS",
+    "post_compile",
 }
 SLASH_SUFFIXES = {
     ".go",
-    ".mod",
     ".rs",
     ".js",
+    ".mjs",
     ".ts",
     ".tsx",
     ".jsx",
@@ -60,8 +50,6 @@ SLASH_SUFFIXES = {
     ".c",
     ".h",
 }
-SUPPORTED_NAMES = {"Dockerfile", "CODEOWNERS"}
-HASH_NAMES = {".gitignore", ".dockerignore", ".editorconfig"}
 COPYRIGHT = "Copyright 2026-present Gabby Contributors."
 LICENSE_TEXT = (
     'Licensed under the Apache License, Version 2.0 (the "License");',
@@ -78,47 +66,70 @@ LICENSE_TEXT = (
 )
 NON_COMMENTABLE_EXCEPTIONS = (
     "LICENSE contains the license text and does not receive a recursive header",
-    "JSON and tsconfig files do not support comments",
+    "JSON, JSONL, and lockfiles do not support portable comments",
     "src/gabby/py.typed must remain empty for PEP 561",
-    ".python-version accepts a version value, not a comment header",
-    "Task.txt is an external audit checklist and is deliberately excluded",
+    "binary and generated build artifacts are excluded",
+    "Procfile process declarations and empty workspace marker files are excluded",
 )
 
 
-def header_for(path: Path) -> tuple[list[str], str] | None:
-    """Return the exact comment block and syntax marker for one supported file."""
-    if path.suffix == ".md":
-        return ["<!--", *LICENSE_TEXT, "", COPYRIGHT, "-->"], "html"
-    if path.name in SUPPORTED_NAMES | HASH_NAMES or path.suffix in HASH_SUFFIXES:
-        marker = "#"
+def header_for(path: Path) -> list[str] | None:
+    """Return the exact comment block for one supported file format."""
+    if path.suffix in HASH_SUFFIXES or path.name in HASH_FILENAMES:
+        return [
+            *(f"# {line}" if line else "#" for line in LICENSE_TEXT),
+            "#",
+            f"# {COPYRIGHT}",
+        ]
     elif path.suffix in SLASH_SUFFIXES:
-        marker = "//"
+        return [
+            *(f"// {line}" if line else "//" for line in LICENSE_TEXT),
+            "//",
+            f"// {COPYRIGHT}",
+        ]
     elif path.suffix == ".sql":
-        marker = "--"
+        return [
+            *(f"-- {line}" if line else "--" for line in LICENSE_TEXT),
+            "--",
+            f"-- {COPYRIGHT}",
+        ]
+    elif path.suffix in {".md", ".mdx"}:
+        return ["<!--", *LICENSE_TEXT, COPYRIGHT, "-->"]
+    elif path.suffix == ".css":
+        return [
+            "/*",
+            *(f" * {line}" if line else " *" for line in LICENSE_TEXT),
+            f" * {COPYRIGHT}",
+            " */",
+        ]
+    elif path.name == "Makefile":
+        return [
+            *(f"# {line}" if line else "#" for line in LICENSE_TEXT),
+            "#",
+            f"# {COPYRIGHT}",
+        ]
     else:
         return None
-    return [
-        *(f"{marker} {line}" if line else marker for line in LICENSE_TEXT),
-        marker,
-        f"{marker} {COPYRIGHT}",
-    ], marker
 
 
 def eligible_paths() -> list[Path]:
-    """Find maintainable source, documentation, and configuration files."""
+    """Find Git-tracked files covered by the repository's header policy."""
+    tracked = (
+        subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True)
+        .stdout.decode("utf-8")
+        .split("\0")
+    )
     result: list[Path] = []
-    for path in ROOT.rglob("*"):
-        if not path.is_file():
+    for relative_name in tracked:
+        if not relative_name:
             continue
-        relative = path.relative_to(ROOT)
-        if any(part in EXCLUDED_DIRS or part.endswith(".egg-info") for part in relative.parts):
-            continue
+        relative = Path(relative_name)
+        path = ROOT / relative
         if relative.as_posix() in {
             "LICENSE",
-            "Task.txt",
-            ".python-version",
             "src/gabby/py.typed",
-        }:
+            ".github/PULL_REQUEST_TEMPLATE.md",
+        } or relative.as_posix().startswith(".github/ISSUE_TEMPLATE/"):
             continue
         if header_for(path) is not None:
             result.append(path)
@@ -126,20 +137,25 @@ def eligible_paths() -> list[Path]:
 
 
 def content_start(lines: list[str], path: Path) -> int:
-    """Skip interpreter and encoding directives that must precede a Python header."""
-    if path.suffix != ".py":
+    """Skip required directives or Markdown front matter before a file header."""
+    if path.suffix in {".md", ".mdx"} and lines and lines[0].strip() == "---":
+        for index, line in enumerate(lines[1:], start=1):
+            if line.strip() == "---":
+                return index + 1
+        return 0
+    if path.suffix not in {".py", ".sh", ".bash"} and path.name != "post_compile":
         return 0
     start = 1 if lines and lines[0].startswith("#!") else 0
-    for index, line in enumerate(lines[:2]):
-        if re.match(r"#.*coding[:=]\s*[-\w.]+", line):
-            start = max(start, index + 1)
+    if path.suffix == ".py":
+        for index, line in enumerate(lines[:2]):
+            if re.match(r"#.*coding[:=]\s*[-\w.]+", line):
+                start = max(start, index + 1)
     return start
 
 
 def validate(path: Path) -> str | None:
-    expected = header_for(path)
-    assert expected is not None
-    expected_lines, style = expected
+    expected_lines = header_for(path)
+    assert expected_lines is not None
     lines = path.read_text(encoding="utf-8").splitlines()
     start = content_start(lines, path)
     actual = lines[start : start + len(expected_lines)]
@@ -148,8 +164,6 @@ def validate(path: Path) -> str | None:
     separator = start + len(expected_lines)
     if separator >= len(lines) or lines[separator] != "":
         return "header must be followed by one blank line"
-    if style != "html" and expected_lines[-2].strip() != style:
-        return "header must include an empty comment line between license and copyright"
     return None
 
 
@@ -163,7 +177,10 @@ def main() -> int:
         for path, error in failures:
             print(f"{path.relative_to(ROOT)}: {error}")
         return 1
-    print(f"All {len(eligible_paths())} commentable project files have ordered Apache-2.0 headers.")
+    print(
+        f"All {len(eligible_paths())} maintained source, test, configuration, and Markdown files "
+        "have ordered Apache-2.0 headers."
+    )
     for exception in NON_COMMENTABLE_EXCEPTIONS:
         print(f"Excluded by file-format contract: {exception}.")
     return 0

@@ -17,11 +17,14 @@
 from __future__ import annotations
 
 import inspect
+import io
 from collections.abc import AsyncIterator, Sequence
-from typing import Any
+from dataclasses import replace
+from typing import Any, cast
 
 from .config import DEFAULT_MAX_MODEL_REQUEST_BYTES, DEFAULT_MAX_MODEL_RESPONSE_BYTES
 from .models import (
+    ModelError,
     ModelRequestSizeError,
     ModelResponse,
     ModelResponseSizeError,
@@ -30,7 +33,106 @@ from .models import (
     ensure_model_request_size,
     ensure_model_response_size,
 )
-from .payload_filters import PayloadFilter
+from .payload_filters import DefaultPayloadFilter, PayloadFilter
+
+_PHONE_RUN_CHARS = frozenset(" .()-")
+_SAFE_CUT_DELIMITERS = frozenset(",;:!?，。！？、")
+
+
+class _DefaultStreamRedactor:
+    """Keep a trailing candidate intact until its complete sensitive value can be checked."""
+
+    def __init__(self, payload_filter: DefaultPayloadFilter, *, purpose: str) -> None:
+        self._payload_filter = payload_filter
+        self._purpose = purpose
+        self._pending = io.StringIO()
+        self._pending_length = 0
+        self._safe_boundary = 0
+        self._phone_start: int | None = None
+        self._phone_hold_start: int | None = None
+        self._plus_start: int | None = None
+        self._plus_hold_start: int | None = None
+        self._previous_char: str | None = None
+
+    def feed(self, content: str) -> str:
+        """Redact and return the prefix that cannot join a sensitive pattern in a later delta."""
+        if not content:
+            return ""
+        base = self._pending_length
+        self._pending.write(content)
+        for offset, char in enumerate(content, start=base):
+            if self._phone_start is not None:
+                if char.isdigit() or char in _PHONE_RUN_CHARS:
+                    pass
+                else:
+                    if self._phone_hold_start is not None:
+                        self._safe_boundary = min(self._safe_boundary, self._phone_hold_start)
+                    self._phone_start = None
+                    self._phone_hold_start = None
+            if self._phone_start is None:
+                if self._plus_start is not None:
+                    if char.isdigit():
+                        self._phone_start = self._plus_start
+                        self._phone_hold_start = self._plus_hold_start
+                    self._plus_start = None
+                    self._plus_hold_start = None
+                if self._phone_start is None:
+                    previous_is_word = self._previous_char is not None and (
+                        self._previous_char.isalnum() or self._previous_char == "_"
+                    )
+                    if char == "+" and not previous_is_word:
+                        self._plus_start = offset
+                        self._plus_hold_start = self._safe_boundary
+                    elif char.isdigit() and not previous_is_word:
+                        self._phone_start = offset
+                        self._phone_hold_start = self._safe_boundary
+            if char.isspace() or char in _SAFE_CUT_DELIMITERS:
+                self._safe_boundary = offset + 1
+            self._previous_char = char
+
+        self._pending_length += len(content)
+        boundary = self._safe_boundary
+        if self._phone_start is not None and self._phone_hold_start is not None:
+            boundary = min(boundary, self._phone_hold_start)
+        if boundary == 0:
+            return ""
+        pending = self._pending.getvalue()
+        prefix = pending[:boundary]
+        remainder = pending[boundary:]
+        self._pending = io.StringIO()
+        self._pending.write(remainder)
+        self._pending_length = len(remainder)
+        self._safe_boundary = max(0, self._safe_boundary - boundary)
+        if self._phone_start is not None:
+            self._phone_start -= boundary
+        if self._phone_hold_start is not None:
+            self._phone_hold_start -= boundary
+        if self._plus_start is not None:
+            self._plus_start -= boundary
+        if self._plus_hold_start is not None:
+            self._plus_hold_start -= boundary
+        return self._redact(prefix)
+
+    def finish(self) -> str:
+        """Redact the final candidate when the provider stream has ended successfully."""
+        pending = self._pending.getvalue()
+        self._pending = io.StringIO()
+        self._pending_length = 0
+        self._safe_boundary = 0
+        self._phone_start = None
+        self._phone_hold_start = None
+        self._plus_start = None
+        self._plus_hold_start = None
+        return self._redact(pending)
+
+    def _redact(self, content: str) -> str:
+        filtered = self._payload_filter.filter_stream_delta(
+            content_delta=content,
+            purpose=self._purpose,
+        )
+        if not isinstance(filtered, str):
+            raise TypeError("DefaultPayloadFilter.filter_stream_delta() must return str")
+        return filtered
 
 
 async def _apply_filters_request(
@@ -74,8 +176,10 @@ async def _apply_filters_response(
 class FilteredModelProvider:
     """Transparent provider wrapper that filters every request and response payload.
 
-    Streaming calls are buffered while filters run so no text or partial tool arguments escape
-    before response filters approve the complete model response.
+    The built-in default filter retains unresolved trailing text candidates across provider deltas
+    and buffers structured responses, so common sensitive patterns split across chunks are
+    redacted before they escape. Custom response filters are buffered until the complete response
+    is available so no unapproved text or partial tool arguments escape before validation.
     """
 
     def __init__(
@@ -101,8 +205,11 @@ class FilteredModelProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> ModelResponse:
         filtered_messages, filtered_tools = await _apply_filters_request(
             self._filters,
@@ -116,7 +223,10 @@ class FilteredModelProvider:
             tools=filtered_tools,
             model=model,
             temperature=temperature,
+            top_p=top_p,
+            seed=seed,
             streaming=False,
+            response_format=response_format,
         )
         method = self._provider.complete
         kwargs: dict[str, Any] = {
@@ -126,8 +236,15 @@ class FilteredModelProvider:
             "temperature": temperature,
             "timeout_seconds": timeout_seconds,
         }
+        for setting, value in (("top_p", top_p), ("seed", seed)):
+            if value is not None:
+                if not _accepts_configured_keyword(method, setting):
+                    raise ModelError(f"Model provider does not support configured model.{setting}")
+                kwargs[setting] = value
         if max_response_bytes is not None and _accepts_keyword(method, "max_response_bytes"):
             kwargs["max_response_bytes"] = max_response_bytes
+        if response_format is not None and _accepts_keyword(method, "response_format"):
+            kwargs["response_format"] = response_format
         response = await method(**kwargs)
         if not isinstance(response, ModelResponse):
             raise TypeError("model provider returned an invalid response object")
@@ -151,6 +268,8 @@ class FilteredModelProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
         timeout_seconds: float = 120,
         max_response_bytes: int | None = None,
     ) -> AsyncIterator[ModelStreamDelta]:
@@ -160,6 +279,8 @@ class FilteredModelProvider:
                 tools=tools,
                 model=model,
                 temperature=temperature,
+                top_p=top_p,
+                seed=seed,
                 timeout_seconds=timeout_seconds,
                 max_response_bytes=max_response_bytes,
             )
@@ -188,6 +309,8 @@ class FilteredModelProvider:
             tools=filtered_tools,
             model=model,
             temperature=temperature,
+            top_p=top_p,
+            seed=seed,
             streaming=True,
         )
         method = self._provider.stream
@@ -198,6 +321,13 @@ class FilteredModelProvider:
             "temperature": temperature,
             "timeout_seconds": timeout_seconds,
         }
+        for setting, value in (("top_p", top_p), ("seed", seed)):
+            if value is not None:
+                if not _accepts_configured_keyword(method, setting):
+                    raise ModelError(
+                        f"Streaming model provider does not support configured model.{setting}"
+                    )
+                kwargs[setting] = value
         if max_response_bytes is not None and _accepts_keyword(method, "max_response_bytes"):
             kwargs["max_response_bytes"] = max_response_bytes
         response_limit = (
@@ -205,8 +335,56 @@ class FilteredModelProvider:
             if max_response_bytes is not None
             else DEFAULT_MAX_MODEL_RESPONSE_BYTES
         )
+        stream_default_filter = (
+            len(self._filters) == 1 and type(self._filters[0]) is DefaultPayloadFilter
+        )
+        default_redactor = (
+            _DefaultStreamRedactor(
+                cast(DefaultPayloadFilter, self._filters[0]), purpose=self._purpose
+            )
+            if stream_default_filter
+            else None
+        )
         deltas: list[ModelStreamDelta] = []
+        default_stream_mode = "probing"
+        default_stream_probe = ""
         used_bytes = 0
+        emitted_bytes = 0
+
+        def checked_delta(delta: ModelStreamDelta) -> ModelStreamDelta:
+            nonlocal emitted_bytes
+            emitted_bytes += _stream_delta_bytes(delta, response_limit)
+            if emitted_bytes > response_limit:
+                raise ModelResponseSizeError(
+                    f"Model response exceeded max_model_response_bytes={response_limit}"
+                )
+            return delta
+
+        def redact_delta(
+            delta: ModelStreamDelta,
+            *,
+            finish: bool = False,
+        ) -> ModelStreamDelta | None:
+            assert default_redactor is not None
+            content = default_redactor.feed(delta.content_delta or "")
+            if finish:
+                content += default_redactor.finish()
+            filtered = replace(delta, content_delta=content or None)
+            if filtered.content_delta is None and all(
+                value is None
+                for value in (
+                    filtered.tool_call_index,
+                    filtered.tool_call_id,
+                    filtered.tool_name_delta,
+                    filtered.tool_arguments_delta,
+                    filtered.provider_metadata,
+                    filtered.usage,
+                    filtered.finish_reason,
+                )
+            ):
+                return None
+            return filtered
+
         async for delta in method(**kwargs):
             if not isinstance(delta, ModelStreamDelta):
                 raise TypeError("model provider returned a malformed stream delta")
@@ -219,7 +397,58 @@ class FilteredModelProvider:
                 raise ModelResponseSizeError(
                     f"Model response exceeded max_model_response_bytes={response_limit}"
                 )
-            deltas.append(delta)
+            if stream_default_filter:
+                if default_stream_mode == "json":
+                    deltas.append(delta)
+                    continue
+                if default_stream_mode == "probing":
+                    deltas.append(delta)
+                    if delta.content_delta is None:
+                        continue
+                    default_stream_probe += delta.content_delta
+                    first_content = default_stream_probe.lstrip()
+                    if not first_content:
+                        continue
+                    if first_content[0] in '{["-0123456789':
+                        default_stream_mode = "json"
+                        continue
+                    default_stream_mode = "text"
+                    buffered, deltas = deltas, []
+                    for buffered_delta in buffered:
+                        filtered_delta = redact_delta(
+                            buffered_delta,
+                            finish=buffered_delta.finish_reason is not None,
+                        )
+                        if filtered_delta is not None:
+                            yield checked_delta(filtered_delta)
+                    continue
+                filtered_delta = redact_delta(delta, finish=delta.finish_reason is not None)
+                if filtered_delta is not None:
+                    yield checked_delta(filtered_delta)
+            elif self._filters:
+                deltas.append(delta)
+            else:
+                # With no filters there is nothing to approve at end-of-stream. Forward each
+                # bounded delta so retries and client cancellation retain their stream semantics.
+                yield delta
+        if not self._filters:
+            return
+        if stream_default_filter and default_stream_mode != "json":
+            if default_stream_mode == "probing":
+                # Empty or whitespace-only output still goes through default redaction.
+                buffered, deltas = deltas, []
+                for buffered_delta in buffered:
+                    filtered_delta = redact_delta(
+                        buffered_delta,
+                        finish=buffered_delta.finish_reason is not None,
+                    )
+                    if filtered_delta is not None:
+                        yield checked_delta(filtered_delta)
+            assert default_redactor is not None
+            trailing = default_redactor.finish()
+            if trailing:
+                yield checked_delta(ModelStreamDelta(content_delta=trailing))
+            return
         response = await _apply_filters_response(
             self._filters, response=_response_from_deltas(deltas), purpose=self._purpose
         )
@@ -261,7 +490,10 @@ class FilteredModelProvider:
         tools: list[dict[str, Any]],
         model: str,
         temperature: float | None,
+        top_p: float | None = None,
+        seed: int | None = None,
         streaming: bool,
+        response_format: dict[str, Any] | None = None,
     ) -> None:
         try:
             ensure_model_request_size(
@@ -269,9 +501,12 @@ class FilteredModelProvider:
                 tools=tools,
                 model=model,
                 temperature=temperature,
+                top_p=top_p,
+                seed=seed,
                 max_bytes=self._max_request_bytes,
                 streaming=streaming,
                 supports_tool_choice=bool(getattr(self._provider, "supports_tool_choice", True)),
+                response_format=response_format,
             )
         except ModelRequestSizeError as exc:
             raise ValueError(
@@ -285,6 +520,17 @@ def _accepts_keyword(method: Any, name: str) -> bool:
     except (TypeError, ValueError):
         return False
     return any(parameter.name == name for parameter in parameters)
+
+
+def _accepts_configured_keyword(method: Any, name: str) -> bool:
+    try:
+        parameters = inspect.signature(method).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == name or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
 
 
 def _stream_delta_bytes(delta: ModelStreamDelta, max_bytes: int) -> int:

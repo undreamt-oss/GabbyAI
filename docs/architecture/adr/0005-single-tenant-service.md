@@ -10,26 +10,25 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
-# ADR 0005: One tenant per Gabby service instance
+# ADR 0005: One tenant per GabbyAI service instance
 
 **Status:** Accepted by the project architect.  
 **Date:** 2026-09-29.
 
 ## Context
 
-Gabby serves agent execution through an ASGI app. Authentication identifies the caller, but the
+GabbyAI serves agent execution through an ASGI app. Authentication identifies the caller, but the
 current runtime does not scope model clients, retrievers, traces, secrets, policies, or sandboxes by
 tenant. Adding a shared-process tenant registry before those resources have an isolation contract
 could let one tenant's data or credentials cross into another tenant's run.
 
 ## Decision
 
-- A Gabby service instance serves one tenant and one configured agent.
-- Deployments isolate tenants by running separate Gabby service instances and supplying separate
+- A GabbyAI service instance serves one tenant and one configured agent.
+- Deployments isolate tenants by running separate GabbyAI service instances and supplying separate
   credentials, resource handles, configuration, and storage for each instance.
 - `Principal.subject` identifies a caller inside that service. It does not select a tenant or grant
   per-agent/tool authorization by itself.
@@ -42,3 +41,7 @@ The existing `create_app(agent, ...)` shape matches the initial tenant model. De
 multiple tenants must route requests to separately configured service instances. Authentication
 alone does not provide tenant authorization or isolation; hosted deployments remain responsible for
 service routing and instance separation.
+
+The optional fixed-route extension in [ADR 0131](0131-fixed-tenant-model-routes.md) permits an
+embedded host to serve several verified tenant routes in one process. It retains the requirement
+that host-owned tools, retrieval, credentials, storage, and traces enforce their own tenant boundary.

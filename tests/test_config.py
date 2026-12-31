@@ -72,6 +72,160 @@ def test_load_agent_accepts_structured_persona_fields(tmp_path: Path) -> None:
     assert definition.persona["forbidden_behaviors"] == ["Never request a full card number"]
 
 
+def test_validate_agent_accepts_bounded_escalation_triggers() -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai", "model": "small"},
+        policies={
+            "escalation_triggers": [
+                {"id": "compromise", "pattern": "(?i)account compromise", "action": "block"},
+                {
+                    "id": "sensitive-send",
+                    "pattern": "(?i)sensitive report",
+                    "action": "require_approval",
+                    "tools": ["send_report"],
+                },
+            ]
+        },
+    )
+
+    validate_agent_definition(definition)
+
+
+def test_validate_agent_rejects_unscoped_escalation_approval() -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai", "model": "small"},
+        policies={
+            "escalation_triggers": [
+                {"id": "sensitive", "pattern": "sensitive", "action": "require_approval"}
+            ]
+        },
+    )
+
+    with pytest.raises(ConfigError, match="requires at least one tool"):
+        validate_agent_definition(definition)
+
+
+def test_load_agent_accepts_versioned_persona_guidance_and_constraints(tmp_path: Path) -> None:
+    source = tmp_path / "agent.yaml"
+    source.write_text(
+        "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+        "persona:\n  version: 1\n  guidance:\n    role: Support assistant\n"
+        "    responsibilities: [Resolve account questions]\n"
+        "  constraints:\n    forbidden_patterns:\n"
+        "      - id: no-passwords\n        pattern: '(?i)password\\s*[:=]'\n"
+        "        severity: critical\n        disposition: blocking\n"
+        "    required_markers: ['Reference:']\n    max_words: 200\n",
+        encoding="utf-8",
+    )
+
+    definition = load_agent(source)
+    validate_agent_definition(definition)
+    assert definition.persona["version"] == 1
+
+
+@pytest.mark.parametrize(
+    "verification",
+    [
+        {"mode": "tier1_only"},
+        {"mode": "always_model"},
+        {
+            "mode": "cascade",
+            "cascade_risk_patterns": [{"id": "sensitive-request", "pattern": "(?i)account"}],
+        },
+        {"mode": "cascade", "cascade_sample_rate": 1.0},
+        {"detect_pii": True, "detect_secrets": True},
+        {"mode": "always_model", "failure_mode": "fail_open"},
+        {"mode": "always_model", "fallback_response": "Service unavailable"},
+    ],
+)
+def test_validate_agent_accepts_verification_modes(verification: dict[str, object]) -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai_compatible", "model": "small"},
+        verification=verification,
+    )
+
+    validate_agent_definition(definition)
+
+
+def test_validate_agent_accepts_stage_timeout_policies() -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai_compatible", "model": "small"},
+        policies={
+            "generation_timeout_seconds": 30,
+            "verification_timeout_seconds": 10.5,
+            "repair_timeout_seconds": 5,
+        },
+    )
+
+    validate_agent_definition(definition)
+
+
+@pytest.mark.parametrize(
+    "verification",
+    [
+        {"mode": "unknown"},
+        {"mode": "cascade"},
+        {"mode": "tier1_only", "enabled": True},
+        {"mode": "cascade", "cascade_sample_rate": 1.1},
+        {
+            "mode": "cascade",
+            "cascade_risk_patterns": [{"id": "bad", "pattern": "("}],
+        },
+        {
+            "mode": "always_model",
+            "cascade_sample_rate": 0.5,
+        },
+        {"detect_pii": "true"},
+        {"detect_secrets": 1},
+        {"mode": "always_model", "failure_mode": "open"},
+        {"mode": "always_model", "fallback_response": "  "},
+        {"mode": "tier1_only", "failure_mode": "fail_open"},
+        {"fallback_response": "Service unavailable"},
+    ],
+)
+def test_validate_agent_rejects_invalid_verification_modes(
+    verification: dict[str, object],
+) -> None:
+    definition = AgentDefinition(
+        name="helper",
+        model={"provider": "openai_compatible", "model": "small"},
+        verification=verification,
+    )
+
+    with pytest.raises(ConfigError):
+        validate_agent_definition(definition)
+
+
+@pytest.mark.parametrize(
+    "persona_yaml",
+    [
+        "version: 2\n  guidance: {}\n",
+        "version: 1\n  guidance:\n    extra: value\n",
+        "version: 1\n  constraints:\n    max_words: 0\n",
+        "version: 1\n  constraints:\n    forbidden_patterns:\n"
+        "      - id: bad\n        pattern: '['\n",
+        "version: 1\n  constraints:\n    forbidden_patterns:\n"
+        "      - id: nested\n        pattern: '(a+)+'\n",
+        "version: 1\n  constraints:\n    forbidden_patterns:\n"
+        "      - id: critical\n        pattern: secret\n"
+        "        severity: critical\n        disposition: repairable\n",
+        "version: 1\n  guidance: {}\n  role: legacy role\n",
+    ],
+)
+def test_load_agent_rejects_invalid_versioned_persona(tmp_path: Path, persona_yaml: str) -> None:
+    source = tmp_path / "agent.yaml"
+    source.write_text(
+        "name: helper\nmodel:\n  provider: openai\n  model: x\npersona:\n  " + persona_yaml,
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError):
+        load_agent(source)
+
+
 def test_load_agent_accepts_allowlisted_mcp_servers(tmp_path: Path) -> None:
     source = tmp_path / "agent.yaml"
     source.write_text(
@@ -303,6 +457,21 @@ def test_skill_schemas_reject_invalid_and_remote_references(
             "policies.timeout_seconds.*finite positive",
         ),
         (
+            "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+            "policies:\n  generation_timeout_seconds: 0\n",
+            "policies.generation_timeout_seconds.*finite positive",
+        ),
+        (
+            "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+            "policies:\n  verification_timeout_seconds: .inf\n",
+            "policies.verification_timeout_seconds.*finite positive",
+        ),
+        (
+            "name: helper\nmodel:\n  provider: openai\n  model: x\n"
+            "policies:\n  repair_timeout_seconds: true\n",
+            "policies.repair_timeout_seconds.*finite positive",
+        ),
+        (
             "name: helper\nmodel:\n  provider: openai\n  model: x\nknowledge:\n  top_k: false\n",
             "knowledge.top_k.*1 through 100",
         ),
@@ -512,7 +681,7 @@ def test_model_credentials_and_malformed_urls_are_rejected(model: dict[str, obje
 
 @pytest.mark.parametrize("field", ["adapter_id", "adapter_revision"])
 def test_removed_model_adapter_settings_fail_clearly(field: str) -> None:
-    with pytest.raises(ConfigError, match="does not load or apply model adapters"):
+    with pytest.raises(ConfigError, match="are unsupported"):
         validate_model_credentials({"provider": "huggingface", field: "legacy-value"})
 
 
@@ -521,6 +690,27 @@ def test_model_credentials_allow_safe_environment_names_and_custom_http_transpor
         {"api_key_env": "GABBY_MODEL_KEY", "base_url": "http://custom.internal/model"},
         provider="custom_provider",
     )
+
+
+@pytest.mark.parametrize("top_p", [True, -0.1, 1.1, float("nan"), float("inf"), "0.5"])
+def test_model_top_p_must_be_a_finite_probability(top_p: object) -> None:
+    with pytest.raises(ConfigError, match="model.top_p"):
+        validate_model_credentials({"top_p": top_p})
+
+
+@pytest.mark.parametrize("seed", [True, -1, 1.5, "42"])
+def test_model_seed_must_be_a_non_negative_integer(seed: object) -> None:
+    with pytest.raises(ConfigError, match="model.seed"):
+        validate_model_credentials({"seed": seed})
+
+
+def test_anthropic_model_seed_is_rejected() -> None:
+    with pytest.raises(ConfigError, match="not supported by the Anthropic Messages API"):
+        validate_model_credentials({"seed": 42}, provider="anthropic")
+
+
+def test_model_sampling_settings_are_validated_without_requiring_them() -> None:
+    validate_model_credentials({"top_p": 0.9, "seed": 42})
 
 
 @pytest.mark.parametrize(

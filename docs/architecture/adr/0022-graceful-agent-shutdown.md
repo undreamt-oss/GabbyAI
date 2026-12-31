@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -40,7 +39,7 @@ need an explicit ordering contract.
 Graceful shutdown does not close a provider under an active request. Shutdown can take as long as
 the longest active run's configured deadline. Cancellation remains available to the request caller;
 closing the agent does not cancel accepted work. Host-trusted synchronous callbacks that outlive
-their deadline may continue in Gabby's bounded daemon worker pool, as Python cannot forcibly stop
+their deadline may continue in GabbyAI's bounded daemon worker pool, as Python cannot forcibly stop
 their threads.
 
 ## Alternatives considered

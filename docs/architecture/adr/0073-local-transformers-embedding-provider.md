@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby can run a local Transformers chat model, but local semantic retrieval still requires a host
+GabbyAI can run a local Transformers chat model, but local semantic retrieval still requires a host
 implementation of `EmbeddingProvider` or a remote embedding service. That prevents a fully local
 retrieval path even though the knowledge and vector-store contracts are provider-neutral.
 
@@ -32,7 +31,7 @@ retrieval path even though the knowledge and vector-store contracts are provider
   and storage remain explicit host compositions.
 - Load `AutoTokenizer` and `AutoModel` lazily with `trust_remote_code=False` and safetensors-only
   model weights. Read private-model credentials from a named host environment variable.
-- Run blocking tokenization and inference through Gabby's bounded synchronous callback pool. Serialize
+- Run blocking tokenization and inference through GabbyAI's bounded synchronous callback pool. Serialize
   access to model weights, support cancellation between batches, and retain weights until `aclose`.
 - Bound text count, UTF-8 input bytes, per-batch token count, inference batch size, serialized vector
   output estimate, and execution time. Return finite vectors with one stable dimension per call.
@@ -58,7 +57,7 @@ task-specific preprocessing remain available through custom providers.
 - **Make local embeddings implicit in agent configuration:** rejected because model choice, vector
   dimensions, persistence, and reindexing belong to host knowledge composition, not a stateless
   agent definition.
-- **Leave local embeddings entirely to applications:** rejected because Gabby already owns optional
+- **Leave local embeddings entirely to applications:** rejected because GabbyAI already owns optional
   local Transformers inference, and safe bounded pooling is useful reusable infrastructure.
 
 ## Compatibility and evidence
@@ -66,4 +65,4 @@ task-specific preprocessing remain available through custom providers.
 The class is an additive pre-1.0 export and uses the existing `EmbeddingProvider` contract. Fake
 backend tests cover pooling, attention masks, normalization, batching, bounds, safe loading options,
 and public imports. Live model loading remains opt-in and platform-dependent. See the
-[knowledge guide](../../EXTENSIONS.md) and the [embedding provider reference](../../../README.md).
+[knowledge guide](../../EXTENSIONS.md) and the [embedding provider reference](../../README_GUIDE.md).

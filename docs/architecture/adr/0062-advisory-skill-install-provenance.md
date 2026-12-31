@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby verifies detached package signatures when a signed skill is installed, but previously kept
+GabbyAI verifies detached package signatures when a signed skill is installed, but previously kept
 the signer ID only in the immediate `SkillPackageInfo` result. A later key revocation could block
 future installs but could not help operators identify packages already present in a local registry.
 

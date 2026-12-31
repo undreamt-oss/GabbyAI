@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -23,7 +22,7 @@ Accepted
 ## Context
 
 `AuditedApprovalHandler` combines a host's human review callback with durable decision recording,
-but it accepted only Gabby's bundled `SQLiteApprovalAudit`. That prevented applications from
+but it accepted only GabbyAI's bundled `SQLiteApprovalAudit`. That prevented applications from
 reusing the same composition with an existing shared database or audit service without copying the
 wrapper. Approval audit storage, durability, retention, and access policy belong to the host.
 
@@ -37,8 +36,8 @@ closed before tool execution. Hosts own sink lifecycle and must make writes dura
 
 ## Consequences
 
-Hosts can integrate shared or distributed audit storage without Gabby depending on a database or
-service. Gabby does not prescribe record schemas, retry behavior, idempotency, durability guarantees,
+Hosts can integrate shared or distributed audit storage without GabbyAI depending on a database or
+service. GabbyAI does not prescribe record schemas, retry behavior, idempotency, durability guarantees,
 or retention for custom sinks. The request may contain tool arguments and an authenticated principal;
 the host must apply its own privacy and access controls.
 

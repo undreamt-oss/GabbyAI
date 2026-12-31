@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Async client for static, signed Gabby skill registries."""
+"""Async client for static, signed GabbyAI skill registries."""
 
 from __future__ import annotations
 

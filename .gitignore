@@ -13,7 +13,8 @@
 # Copyright 2026-present Gabby Contributors.
 
 .venv/
-.python-version
+.venv-docs/
+site/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -28,3 +29,5 @@ htmlcov/
 .tox/
 AGENTS.md
 sdks/rust/target/
+sdks/typescript/node_modules/
+docs/node_modules/

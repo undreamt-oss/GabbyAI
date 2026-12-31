@@ -10,13 +10,12 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby governance
+# GabbyAI governance
 
-Gabby is developed in the open in the `undreamt-oss` GitHub organization and maintains its own
+GabbyAI is developed in the open in the `undreamt-oss` GitHub organization and maintains its own
 project-specific architecture and release practices. Anyone may propose an issue, design,
 documentation change, or pull request. Contributions follow the [Code of Conduct](CODE_OF_CONDUCT.md) and
 [contribution guide](CONTRIBUTING.md); vulnerabilities follow [SECURITY.md](SECURITY.md) and must
@@ -24,7 +23,7 @@ not be disclosed in public issues.
 
 ## Participation and review
 
-Changes are proposed through public pull requests and reviewed against Gabby's documented
+Changes are proposed through public pull requests and reviewed against GabbyAI's documented
 architecture, API contracts, and security boundaries. Maintainers should seek evidence-backed
 consensus in the review. Pull requests should include relevant tests and documentation and identify
 any security, compatibility, or deployment assumptions that remain unverified. Branch protection
@@ -52,8 +51,8 @@ and must be reproducible from the committed lockfile and pass the documented gat
 gate is not waived by this policy. Publishing a release does not certify a particular provider,
 sandbox host, or production deployment.
 
-The public [roadmap](ROADMAP.md) records planned work and the
-[project scorecard](docs/PROJECT_SCORECARD.md) records evidence-backed readiness. Changes to this
-policy should be proposed publicly and reviewed by maintainers; changes to repository protections,
-security boundaries, or release responsibilities should also update the relevant guide and include
-an ADR when they establish or change an architectural convention.
+The public [roadmap](ROADMAP.md) describes areas for future development. Release notes, CI results,
+and the relevant security and operations guides document shipped changes and validation scope.
+Changes to this policy should be proposed publicly and reviewed by maintainers; changes to
+repository protections, security boundaries, or release responsibilities should also update the
+relevant guide and include an ADR when they establish or change an architectural convention.

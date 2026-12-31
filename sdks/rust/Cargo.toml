@@ -14,7 +14,7 @@
 
 [package]
 name = "gabby-client"
-version = "0.1.0-alpha.1"
+version = "0.1.0-beta.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "Lightweight HTTP and SSE client for Gabby"
@@ -26,3 +26,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt"] }

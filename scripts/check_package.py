@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Validate the contents, paths, and metadata of built Gabby distributions."""
+"""Validate the contents, paths, and metadata of built GabbyAI distributions."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def _read_metadata(raw: bytes, source: Path) -> list[str]:
 
 
 def _public_api_errors(raw: bytes, source: Path) -> list[str]:
-    """Ensure the wheel package root contains Gabby's required public parser exports."""
+    """Ensure the wheel package root contains GabbyAI's required public parser exports."""
     try:
         tree = ast.parse(raw.decode("utf-8"), filename=str(source))
     except (SyntaxError, UnicodeDecodeError):
@@ -146,7 +146,7 @@ def _check_wheel(path: Path) -> list[str]:
             errors.extend(_read_metadata(archive.read(metadata_names[0]), path))
 
         for name, description in (
-            ("gabby/__init__.py", "the importable Gabby package"),
+            ("gabby/__init__.py", "the importable GabbyAI package"),
             ("gabby/ingestion.py", "the ingestion implementation"),
             ("gabby/host_context.py", "the typed host context contract"),
             ("gabby/py.typed", "the PEP 561 typing marker"),
@@ -189,7 +189,7 @@ def _check_sdist(path: Path) -> list[str]:
             else:
                 errors.extend(_read_metadata(member.read(), path))
         for suffix, description in (
-            ("/src/gabby/__init__.py", "the importable Gabby package"),
+            ("/src/gabby/__init__.py", "the importable GabbyAI package"),
             ("/src/gabby/ingestion.py", "the ingestion implementation"),
             ("/src/gabby/host_context.py", "the typed host context contract"),
             ("/src/gabby/py.typed", "the PEP 561 typing marker"),

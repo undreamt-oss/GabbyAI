@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -23,7 +22,7 @@ Copyright 2026-present Gabby Contributors.
 
 Research and news agents can already ingest RSS and Atom entries as separately cited pages.
 JSON Feed is another syndication format and is commonly published with the `.json` extension,
-which Gabby already uses for general JSON documents. Assigning a second parser to that extension
+which GabbyAI already uses for general JSON documents. Assigning a second parser to that extension
 would make parser selection ambiguous.
 
 ## Decision

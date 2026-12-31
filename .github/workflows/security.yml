@@ -14,9 +14,10 @@
 
 name: OpenSSF Scorecard
 on:
+  # Scorecard's PR runs omit repository-level categories and produce incomplete alert comparisons.
   push:
     branches: [main]
-  pull_request:
+  branch_protection_rule:
   schedule:
     - cron: '30 1 * * 6'
 permissions: read-all

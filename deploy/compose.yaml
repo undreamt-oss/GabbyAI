@@ -37,7 +37,7 @@ services:
       - "127.0.0.1:8787:8787"
     environment:
       GABBY_API_TOKEN: ${GABBY_API_TOKEN:?Set GABBY_API_TOKEN in the deployment environment}
-      HF_TOKEN: ${HF_TOKEN:?Set HF_TOKEN in the deployment environment}
+      MODEL_API_KEY: ${MODEL_API_KEY:?Set MODEL_API_KEY in the deployment environment}
     healthcheck:
       test:
         - CMD

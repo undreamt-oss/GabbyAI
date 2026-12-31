@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -24,7 +23,7 @@ Superseded by ADR 0125.
 
 TOML is widely used for project metadata and application configuration, including Python project
 metadata. Treating it as plain text loses the association between nested values and their keys.
-Gabby's knowledge ingestion already provides bounded parsers for YAML and JSON, with replaceable
+GabbyAI's knowledge ingestion already provides bounded parsers for YAML and JSON, with replaceable
 parser contracts and source-scoped indexing.
 
 ## Decision

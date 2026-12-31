@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -35,7 +34,7 @@ uv run --frozen pytest tests/integration/test_docker_sandbox_live.py \
 The matrix uses `python:3.14-slim`, pulling it when needed. Each run creates temporary containers
 and workspaces, and asserts that each created container has been removed. Host/engine combinations
 other than the Linux Docker and Podman runs still need separate acceptance evidence.
-Native Windows Docker runs additionally require Docker Engine 29.1.4 or newer; Gabby checks this
+Native Windows Docker runs additionally require Docker Engine 29.1.4 or newer; GabbyAI checks this
 before starting a Windows container with networking disabled.
 
 The Docker API checks discover a local Unix socket from `DOCKER_HOST=unix://...`, then try
@@ -57,7 +56,7 @@ coverage to run on macOS; a passing Linux Docker run does not verify it.
 Run this acceptance on a Windows host with the Hyper-V feature enabled, a Windows-container Docker
 daemon at version 29.1.4 or newer, and an image compatible with that host. The image must contain
 PowerShell and `cmd.exe`; read/write workspace acceptance also requires the image user to have
-permission to write to the temporary bind mount. Gabby checks Hyper-V isolation, CPU and memory
+permission to write to the temporary bind mount. GabbyAI checks Hyper-V isolation, CPU and memory
 settings, network denial from inside the container, read-only and read/write workspace behavior,
 and per-run cleanup, including cancellation. These checks are opt-in. The API adapter connects to
 Docker Desktop's named pipe and requires the `windows-sandbox` extra:
@@ -79,9 +78,26 @@ do not support named pipes are rejected by the transport.
 ## Live model-provider acceptance
 
 These checks contact real model providers, so they are opt-in and skipped in the normal test
-suite. Hosted providers receive one completion and one streaming completion;
-acceptance loads a selected checkpoint and runs one bounded completion. Use a model endpoint,
-checkpoint, and account approved for the prompts used by these smoke tests.
+suite. Chat-provider checks make one completion and one streaming completion; Hugging Face checks
+use the selected hosted model. Use a model endpoint and account approved for the prompts used by
+these smoke tests.
+
+### GPT through the OpenAI-compatible API
+
+Set an OpenAI API key through the host environment and choose a model available to the account:
+
+```sh
+GABBY_RUN_OPENAI_INTEGRATION=1 \
+GABBY_OPENAI_MODEL=your-enabled-model-id \
+uv run --frozen pytest tests/integration/test_model_providers_live.py -k openai_compatible -q
+```
+
+The check performs one completion and one streamed completion through the OpenAI-compatible chat
+completions API. The default endpoint is `https://api.openai.com/v1`; set
+`GABBY_OPENAI_BASE_URL` for an approved compatible endpoint. The default credential variable is
+`OPENAI_API_KEY`. Requests can incur API usage charges. Keep the key in a secret manager or
+protected environment injection, out of shell history. See the
+[OpenAI API reference](https://platform.openai.com/docs/api-reference/chat).
 
 ## Cohere reranking
 
@@ -204,8 +220,9 @@ for an approved compatible endpoint. It can incur API usage charges. Keep `GEMIN
 secret manager or protected environment injection and out of shell history. Model and API
 availability depends on the account and selected model.
 
-## Both providers
+## Multiple providers
 
-Set both opt-in flags, both model IDs, and `HF_TOKEN`, then run the test file without `-k`. Only the
-enabled providers make requests. The assertions check non-empty completion output, streamed text
-deltas, and one completion event. They do not evaluate answer quality or prove tool-calling behavior.
+Set the opt-in flag, model ID, and credential for each provider you want to check, then run the test
+file without `-k`. Only enabled providers make requests. The assertions check non-empty completion
+output, streamed text deltas, and one completion event. They do not evaluate answer quality or prove
+tool-calling behavior.

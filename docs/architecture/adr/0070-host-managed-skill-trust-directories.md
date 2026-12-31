@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -54,7 +53,7 @@ host responsibilities.
 
 - Store trusted keys in agent YAML: rejected because agent authors must not control the trust policy
   of the consuming application.
-- Add a Gabby-owned key-generation and private-key management CLI: rejected because private signing
+- Add a GabbyAI-owned key-generation and private-key management CLI: rejected because private signing
   key provisioning and custody belong to publisher secret-management systems.
 - Add a mutable process-wide trust registry: rejected because it would break immutable agent plans
   and make concurrent runs observe different signer policies.

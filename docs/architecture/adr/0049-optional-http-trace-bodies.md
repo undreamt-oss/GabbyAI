@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby returns an execution trace in every `/run` response and SSE completion, even for clients that
+GabbyAI returns an execution trace in every `/run` response and SSE completion, even for clients that
 only need the agent output. Traces can include structured plans and verifier-supplied details. A
 caller may need the stable trace ID for support or correlation without receiving the full trace body.
 
@@ -54,4 +53,4 @@ authenticating access to the API and protecting telemetry.
 
 This is an additive request field; omission preserves the existing behavior. Route tests cover both
 `/run` and SSE completion with trace inclusion disabled and verify that the trace ID remains. See
-the [HTTP API guide](../../../README.md) and [operations guide](../../OPERATIONS.md).
+the [HTTP API guide](../../README_GUIDE.md) and [operations guide](../../OPERATIONS.md).

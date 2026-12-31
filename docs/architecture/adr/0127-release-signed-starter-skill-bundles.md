@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -41,4 +40,4 @@ Source bundles remain reviewable and can be changed through ordinary pull reques
 is not itself a signed release artifact. A release signing job must be explicitly enabled and its
 publisher key must be protected and rotated by maintainers. Signature verification establishes
 artifact integrity and signer identity; it does not independently certify safe behavior. Bundles
-must continue to use least-privilege tools and the normal Gabby runtime policies.
+must continue to use least-privilege tools and the normal GabbyAI runtime policies.

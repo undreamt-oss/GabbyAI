@@ -62,6 +62,7 @@ from .models import (
     OpenAICompatibleProvider,
 )
 from .payload_filters import PayloadFilter, validate_payload_filters
+from .persona import ModelPersonaVerifier, PersonaBuilder, PersonaDraft
 from .planning import ModelPlanner, Planner
 from .runtime import AgentStreamEvent, ExecutionResult, RunRequest, Runtime
 from .sandbox import EngineAdapter
@@ -78,6 +79,36 @@ from .skill_trust import (
 from .tools import DefaultPolicyEngineFactory, PolicyEngineFactory, ToolRegistry
 from .tracing import Tracer
 from .verification import PersonaVerifier, Verifier
+
+
+def _narrow_persona_allowlist(
+    requested: Sequence[str] | None,
+    declared: set[str],
+    label: str,
+) -> set[str]:
+    if requested is None:
+        return set(declared)
+    if isinstance(requested, (str, bytes)) or not isinstance(requested, Sequence):
+        raise ConfigError(f"Persona {label} allowlist must be a sequence of identifiers")
+    if any(not isinstance(item, str) or not item.strip() for item in requested):
+        raise ConfigError(f"Persona {label} allowlist must contain non-empty identifiers")
+    values = [item.strip() for item in requested]
+    if len(values) != len(set(values)):
+        raise ConfigError(f"Persona {label} allowlist must not contain duplicates")
+    unauthorized = set(values) - declared
+    if unauthorized:
+        raise ConfigError(
+            f"Persona {label} allowlist cannot grant undeclared capabilities: "
+            + ", ".join(sorted(unauthorized))
+        )
+    return set(values)
+
+
+def _persona_skill_summary(skill: ResolvedSkillDefinition) -> str:
+    summary = skill.description.strip() or f"Skill {skill.name}"
+    if skill.tools:
+        summary += "\nDeclared tools: " + ", ".join(skill.tools)
+    return summary
 
 
 def _skill_files_under(base: Path, name: str) -> list[tuple[str | None, Path]]:
@@ -141,7 +172,8 @@ class Agent:
 
     Each call to :meth:`arun`, :meth:`astream`, or :meth:`run` is an independent execution. Pass
     conversation history or application memory explicitly through ``context`` or ``memory`` when
-    needed. Gabby discards request-local observations after the call and does not save those values.
+    needed. GabbyAI discards request-local observations after the call and does not save those
+    values.
 
     A model provider created from the definition is owned and closed by the agent. Providers,
     tools, retrievers, verifiers, tracers, approval handlers, and sandbox adapters supplied by the
@@ -385,8 +417,21 @@ class Agent:
         self.environment = ResolvedEnvironment.from_environment(source_environment, agent_tools)
         if self.definition.knowledge.get("sources") and retriever is None:
             raise ConfigError("Knowledge sources are configured but no Retriever was supplied")
-        if self.definition.verification.get("enabled", False) and verifier is None:
-            raise ConfigError("Verification is enabled but no verifier was supplied")
+        verification_mode = self.definition.verification.get("mode")
+        needs_general_verifier = verification_mode in ("always_model", "cascade") or (
+            verification_mode is None and self.definition.verification.get("enabled", False)
+        )
+        if (
+            needs_general_verifier
+            and verifier is None
+            and not (
+                verification_mode in ("always_model", "cascade")
+                and self.definition.verification.get("persona_compliance", False)
+            )
+        ):
+            if verification_mode is None:
+                raise ConfigError("Verification is enabled but no verifier was supplied")
+            raise ConfigError("Tier 2 verification requires an injected Verifier")
         self._owns_model = model is None
         self.payload_filters = validate_payload_filters(payload_filters)
         self.model = model or self._provider_from_definition()
@@ -422,6 +467,15 @@ class Agent:
         ):
             raise ConfigError("policies.max_model_response_bytes must be a positive integer")
         self.max_model_response_bytes = max_model_response_bytes
+        if self.persona_verifier is None and self.definition.verification.get(
+            "persona_compliance", False
+        ):
+            self.persona_verifier = ModelPersonaVerifier(
+                self._model_provider,
+                model=str(self.definition.model["model"]),
+                max_request_bytes=self.max_model_request_bytes,
+                max_response_bytes=self.max_model_response_bytes,
+            )
         selected_skill_selector = (
             skill_selector if skill_selector is not None else ConfiguredSkillSelector()
         )
@@ -588,12 +642,17 @@ class Agent:
         """Load an agent YAML file and connect its allowlisted MCP tools.
 
         The optional MCP dependency is loaded only when the definition declares MCP servers.
-        Remote tools are registered as regular Gabby tools and remain subject to the agent's
+        Remote tools are registered as regular GabbyAI tools and remain subject to the agent's
         ``tools`` and ``policies.allowed_tools`` declarations.
         """
         definition = load_agent(path)
         if not definition.mcp.get("servers"):
             return cls(definition, **kwargs)
+        if definition.policies.get("require_sandbox", True):
+            raise ConfigError(
+                "MCP tools execute through host-trusted network handlers; explicitly set "
+                "policies.require_sandbox: false after reviewing the MCP server and transport"
+            )
         from .mcp import load_mcp_tools
 
         mcp_client_factory = kwargs.pop("mcp_client_factory", None)
@@ -625,6 +684,10 @@ class Agent:
             return OllamaProvider.from_config(config)
         if provider == "huggingface":
             return HuggingFaceInferenceProvider.from_config(config)
+        if provider == "huggingface_peft":
+            from .finetuning_runtime import HuggingFacePeftProvider
+
+            return HuggingFacePeftProvider.from_config(config)
         if provider == "anthropic":
             return AnthropicProvider.from_config(config)
         if provider == "gemini":
@@ -642,6 +705,69 @@ class Agent:
     def global_instructions(self) -> str:
         """Shared instructions captured when this agent was constructed."""
         return self._global_instructions
+
+    async def create_persona_draft(
+        self,
+        request: str,
+        *,
+        allowed_tools: Sequence[str] | None = None,
+        allowed_skills: Sequence[str] | None = None,
+        organization_guidance: Sequence[str] = (),
+        timeout_seconds: float | None = None,
+    ) -> PersonaDraft:
+        """Draft and model-review a custom persona with this agent's configured model.
+
+        Optional capability lists can only narrow tools and skills already declared by this
+        agent and allowed by its static environment and policy allowlists. Runtime policy still
+        authorizes every tool call independently.
+        """
+        declared_tools = set(self.definition.tools)
+        if self.environment.allowed_tools is not None:
+            declared_tools.intersection_update(self.environment.allowed_tools)
+        policy_tools = self.definition.policies.get("allowed_tools")
+        if policy_tools is not None:
+            declared_tools.intersection_update(policy_tools)
+        tool_names = _narrow_persona_allowlist(allowed_tools, declared_tools, "tools")
+        tools = {name: self.tools.get(name).description for name in sorted(tool_names)}
+
+        declared_skills = set(self.definition.skills)
+        skill_names = _narrow_persona_allowlist(allowed_skills, declared_skills, "skills")
+        resolved_skills = {f"{skill.name}@{skill.version}": skill for skill in self.skills}
+        resolved_skills.update({skill.name: skill for skill in self.skills})
+        skills = {
+            reference: _persona_skill_summary(resolved_skills[reference])
+            for reference in sorted(skill_names)
+            if reference in resolved_skills
+        }
+        if skill_names - set(skills):
+            raise ConfigError("Persona skill allowlist contains unresolved skill references")
+
+        guidance = [
+            value
+            for value in (self.global_instructions, self.definition.instructions)
+            if value.strip()
+        ]
+        if isinstance(organization_guidance, (str, bytes)) or not isinstance(
+            organization_guidance, Sequence
+        ):
+            raise ConfigError("organization_guidance must be a sequence of strings")
+        guidance.extend(organization_guidance)
+        selected_timeout = timeout_seconds
+        if selected_timeout is None:
+            selected_timeout = float(self.definition.policies.get("timeout_seconds", 120))
+        builder = PersonaBuilder(
+            self._model_provider,
+            model=str(self.definition.model["model"]),
+            max_request_bytes=self.max_model_request_bytes,
+            max_response_bytes=self.max_model_response_bytes,
+        )
+        return await builder.create_draft(
+            request,
+            available_tools=tools,
+            available_skills=skills,
+            organization_guidance=guidance,
+            timeout_seconds=selected_timeout,
+        )
 
     def _load_skills(
         self,
@@ -902,7 +1028,7 @@ class Agent:
         Args:
             input: Non-empty task text for this execution.
             context: Optional caller-owned facts or conversation context to include in the request.
-            memory: Optional caller-owned memory supplied for this run; Gabby does not persist it.
+            memory: Optional caller-owned memory supplied for this run; GabbyAI does not persist it.
             metadata: Optional caller metadata for extensions and trace correlation.
             host_context: Optional typed personalization context scoped by the host to this run.
             principal: Optional authenticated caller identity for policy and approval extensions.

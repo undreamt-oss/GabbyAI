@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,14 +20,14 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby supports domain-neutral tools and environments, but data-agent examples only demonstrate
+GabbyAI supports domain-neutral tools and environments, but data-agent examples only demonstrate
 application-specific mock tools. A standard-library SQLite adapter gives developers a useful local
 data-environment integration without making a database dependency mandatory or turning SQLite into
 a required storage layer.
 
 ## Decision
 
-- Add an opt-in `sqlite_query_tool()` factory that returns a normal Gabby `Tool`.
+- Add an opt-in `sqlite_query_tool()` factory that returns a normal GabbyAI `Tool`.
 - Resolve its database from an explicitly named `ToolContext` environment resource; never accept a
   database path from the model.
 - Require the `database:read` permission and open the configured file in SQLite read-only mode.

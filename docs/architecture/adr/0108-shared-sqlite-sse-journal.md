@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -40,7 +39,7 @@ stateless, and avoid rerunning an agent when a client reconnects.
 - Create the database with owner-only POSIX permissions. Operators must protect the database and
   its directory because event frames may contain agent output, tool progress, and traces.
 - A worker that owns a live run continues producing it; another worker polls the same journal and
-  can replay committed events. Gabby never restarts inference for an existing key.
+  can replay committed events. GabbyAI never restarts inference for an existing key.
 - Completed sessions persist until the configured retention period. An unfinished session that
   outlives at least twice the agent run deadline plus 30 seconds, or the retention period if longer,
   is closed with a sanitized recovery error and retained for the normal TTL. This bounds abandoned

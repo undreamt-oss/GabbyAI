@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-The Python client does not serve teams that consume Gabby from TypeScript/Node.js, Go, or Rust.
+The Python client does not serve teams that consume GabbyAI from TypeScript/Node.js, Go, or Rust.
 These clients should remain small and match the public HTTP and SSE contracts without adding
 language runtimes or code-generation dependencies to the Python package.
 

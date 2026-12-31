@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -32,7 +31,7 @@ Extend `ParsedPage` with optional JSON-compatible metadata. `Utf8TextParser` rec
 leading YAML block, removes it from the indexed body, and returns validated metadata with the page.
 The parser uses `SafeLoader`, rejects duplicate mapping keys, cycles, unsupported values, excessive
 depth or node count, and front matter larger than 16 KiB. YAML date and time scalars become ISO-8601
-strings. Caller-supplied `FileIngestor` metadata overrides parsed front matter. Gabby adds reserved
+strings. Caller-supplied `FileIngestor` metadata overrides parsed front matter. GabbyAI adds reserved
 chunk and page fields after both sources are merged.
 
 ## Consequences

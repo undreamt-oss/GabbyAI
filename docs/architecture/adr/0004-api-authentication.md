@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby exposes stateless agent execution through FastAPI. The run endpoint can trigger model calls,
+GabbyAI exposes stateless agent execution through FastAPI. The run endpoint can trigger model calls,
 retrieval, and tools, so API callers need an identity boundary before execution. The framework should
 support hosted use without hard-coding one identity provider into the runtime.
 
@@ -42,14 +41,16 @@ support hosted use without hard-coding one identity provider into the runtime.
 - Unauthenticated ASGI app creation requires the caller to explicitly opt in. The `serve` helper
   permits unauthenticated traffic on loopback; non-loopback binds require an authenticator or
   bearer token.
-- Both run and SSE stream endpoints are authenticated. `/health` remains public for health checks.
+- Greeting, run, and SSE stream endpoints are authenticated. `/health` remains public for health checks.
 - A successful authenticator returns a `Principal`; a rejected credential returns no principal.
   The principal is attached to request state for application-level use.
 - Authentication provider failures fail closed with HTTP 503. Invalid or missing credentials get
   HTTP 401 with a Bearer challenge.
 - Revocation storage, TLS, rate limiting, and process supervision remain extension
-  or deployment responsibilities. The built-in authenticators do not provide multi-tenant identity
-  or authorization.
+  or deployment responsibilities. Authenticators do not isolate tenant resources or authorize
+  access to tenant data. The optional `create_multi_tenant_app()` router matches a configured route
+  to a verified `Principal.tenant_id`; hosts remain responsible for tenant-specific tools, storage,
+  and data authorization. See [ADR 0131](0131-fixed-tenant-model-routes.md).
 
 ## Consequences
 

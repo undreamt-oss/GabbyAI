@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -31,7 +30,7 @@ is a runtime control when enabled, so malformed verifier output must not be trea
 - Define a public `Verifier` protocol for `verify(request, output, trace)`.
 - Require a structured `VerificationResult` with `passed`, `method`, `details`, and optional
   `evidence` fields.
-- Support async verifier methods directly and synchronous implementations through Gabby's bounded
+- Support async verifier methods directly and synchronous implementations through GabbyAI's bounded
   callback bridge.
 - Apply the run deadline to verification and normalize verifier exceptions into a sanitized
   `AgentRuntimeError` while preserving the cause for host-side diagnosis.

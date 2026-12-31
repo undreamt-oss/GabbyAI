@@ -10,16 +10,15 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
 # Compatibility and deprecation policy
 
-This document records the compatibility contract Gabby intends to ship with v1.0. It takes effect
-when the maintainers publish v1.0 and identify this contract in that release's notes. While the
-package version is `0.x`, changes follow [the current extension policy](EXTENSIONS.md) and may be
-incompatible.
+This document records the compatibility contract GabbyAI proposes for v1.0. It takes effect
+only when maintainers publish v1.0 and identify it in that release's notes. The current
+[v0.1.x compatibility contract](API_STABILITY.md) classifies beta-supported, experimental,
+and internal interfaces separately; it does not pre-approve this proposed v1.0 set.
 
 ## Proposed v1.0 supported surface
 
@@ -61,6 +60,9 @@ The v1.0 release will support these contracts:
 - **HTTP:** `create_app`, `StreamJournal`, `StreamJournalSnapshot`, `POST /v1/agents/{agent_name}/run`,
   `POST /v1/agents/{agent_name}/stream`, and `GET /health`, with their documented schemas, status
   codes, authorization rules, response limits, and SSE event names and payloads.
+- **OpenAI-compatible provider:** `OpenAICompatibleProvider` is available for OpenAI and compatible
+  chat-completion APIs. Its live model and hosted endpoint support is supported only for the exact
+  combinations verified and named in each release's notes.
 - **Anthropic provider:** `AnthropicProvider` is available as a built-in optional provider using the
   native Messages API. Its live model and hosted endpoint support is supported only for the exact
   combinations verified and named in each release's notes.
@@ -98,7 +100,7 @@ beyond the documented schema, and features explicitly marked experimental are ou
   support for a new Python version is a compatible addition, while dropping a previously supported
   version requires a major release.
 
-The rules apply to maintained 1.x releases. Gabby will maintain the latest 1.x minor release for
+The rules apply to maintained 1.x releases. GabbyAI will maintain the latest 1.x minor release for
 bug fixes and security fixes. The immediately preceding minor release receives security and severe
 data-integrity fixes for six months after its successor is released. Only the latest patch release
 of each supported minor receives updates. Older minor releases are end-of-life and receive no
@@ -110,4 +112,4 @@ and CI matrix define its supported Python versions.
 User-visible changes belong in `CHANGELOG.md`. A public-contract change also requires an ADR when it
 changes lifecycle, security, concurrency, wire behavior, or compatibility guarantees. Pull requests
 that change a supported contract should update the contract reference and add or adjust contract
-tests. See [CONTRIBUTING.md](../CONTRIBUTING.md) and [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md).
+tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md).

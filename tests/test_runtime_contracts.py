@@ -25,6 +25,8 @@ from typing import Any
 
 import pytest
 
+from gabby import trace_scope
+from gabby._sync import SyncCallbackPool
 from gabby.agent import Agent
 from gabby.auth import Principal
 from gabby.config import AgentDefinition, ConfigError, SandboxDefinition, SkillDefinition
@@ -39,6 +41,7 @@ from gabby.models import (
 from gabby.planning import ExecutionPlan, ModelPlanner, PlanningResult, PlanStep
 from gabby.runtime import AgentRuntimeError, RunRequest, Runtime
 from gabby.sandbox import SandboxOutputLimit, SandboxTimeout, SandboxUnavailable
+from gabby.sessions import SessionManager, SessionRecord
 from gabby.skill_selection import ModelSkillSelector, SkillActivation, SkillSelection
 from gabby.tools import (
     DefaultPolicyEngineFactory,
@@ -982,8 +985,8 @@ async def test_agent_streams_text_and_completion_events() -> None:
 
     assert events[0].type == "run_started"
     assert [event.data["text"] for event in events if event.type == "text_delta"] == [
-        "Hello",
-        " world",
+        "Hello ",
+        "world",
     ]
     assert events[-1].type == "completed"
     assert events[-1].data["result"]["output"] == "Hello world"
@@ -1079,7 +1082,7 @@ async def test_runtime_retry_policy_covers_planning_stage() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_retries_before_output_but_never_replays_partial_text() -> None:
+async def test_stream_retries_after_unreleased_partial_candidate_without_emitting_it() -> None:
     class FlakyStream:
         name = "flaky-stream"
 
@@ -1114,17 +1117,14 @@ async def test_stream_retries_before_output_but_never_replays_partial_text() -> 
         after_output,
         policies={"max_steps": 1, "timeout_seconds": 1, "max_model_retries": 1},
     )
-    events = []
-    with pytest.raises(RetryableModelError):
-        async for event in agent.astream("respond"):
-            events.append(event)
-    assert after_output.calls == 1
-    assert [event.data["text"] for event in events if event.type == "text_delta"] == ["partial"]
-    assert not any(event.type == "model_retry" for event in events)
+    events = [event async for event in agent.astream("respond")]
+    assert after_output.calls == 2
+    assert [event.data["text"] for event in events if event.type == "text_delta"] == ["complete"]
+    assert any(event.type == "model_retry" for event in events)
 
 
 @pytest.mark.asyncio
-async def test_agent_stream_drains_a_full_event_queue_before_finishing() -> None:
+async def test_agent_stream_buffers_and_filters_many_provider_deltas_before_finishing() -> None:
     class ManyDeltasModel:
         name = "many-deltas"
 
@@ -1138,7 +1138,8 @@ async def test_agent_stream_drains_a_full_event_queue_before_finishing() -> None
     agent = _agent(ManyDeltasModel())
     events = [event async for event in agent.astream("emit many deltas")]
 
-    assert len([event for event in events if event.type == "text_delta"]) == 63
+    text_deltas = [event.data["text"] for event in events if event.type == "text_delta"]
+    assert text_deltas == ["x" * 63]
     assert events[-1].type == "completed"
 
 
@@ -2278,6 +2279,50 @@ async def test_custom_tool_error_exposes_code_and_redacts_handler_message() -> N
 
 
 @pytest.mark.asyncio
+async def test_agent_trace_records_parent_from_host_trace_scope() -> None:
+    agent = _agent(SequenceModel(ModelResponse(content="finished")))
+
+    with trace_scope("host-workflow-44", agent_name="support-host"):
+        result = await agent.arun("run under the host trace")
+
+    assert result.trace.metadata["parent_trace_id"] == "host-workflow-44"
+
+
+@pytest.mark.asyncio
+async def test_session_lifecycle_events_join_active_agent_trace() -> None:
+    class MemoryStore:
+        async def create(self, record: SessionRecord) -> SessionRecord:
+            return record
+
+        async def get(self, _session_id: str) -> SessionRecord | None:
+            return None
+
+        async def update(self, record: SessionRecord, *, expected_version: int) -> SessionRecord:
+            assert expected_version == 1
+            return record
+
+        async def delete(self, _session_id: str, *, expected_version: int) -> None:
+            assert expected_version == 1
+
+    sessions = SessionManager(MemoryStore())
+
+    class SessionCreatingModel:
+        name = "session-test"
+
+        async def complete(self, **_: Any) -> ModelResponse:
+            await sessions.create(session_id="private-session-id")
+            return ModelResponse(content="finished")
+
+    result = await _agent(SessionCreatingModel()).arun("create a session")
+    lifecycle_event = next(
+        event for event in result.trace.events if event.kind == "session_created"
+    )
+
+    assert lifecycle_event.details == {"version": 1, "turn_count": 0}
+    assert result.trace.metadata["agent"] == "contract-agent"
+
+
+@pytest.mark.asyncio
 async def test_tracer_receives_ordered_events_and_failure_is_fail_open() -> None:
     class RecordingTracer:
         def __init__(self) -> None:
@@ -2405,13 +2450,15 @@ async def test_timed_out_sync_tool_gets_cooperative_cancellation_signal() -> Non
 
 
 @pytest.mark.asyncio
-async def test_cancelled_run_signals_cooperative_sync_tool() -> None:
+async def test_cancelled_run_signals_cooperative_sync_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     worker_started = threading.Event()
     cancellation_observed = threading.Event()
 
     def wait_for_cancellation(*, context: ToolContext) -> dict[str, bool]:
         worker_started.set()
-        if context.cancellation.wait(timeout=1):
+        if context.cancellation.wait(timeout=10):
             cancellation_observed.set()
         return {"cancelled": context.cancellation.is_cancelled}
 
@@ -2438,8 +2485,14 @@ async def test_cancelled_run_signals_cooperative_sync_tool() -> None:
         },
     )
 
+    # Keep this contract test independent from callbacks queued by other tests in
+    # the process-wide pool. Otherwise a slow Windows runner can exhaust the
+    # one-second startup window before this handler gets a worker.
+    pool = SyncCallbackPool(workers=1)
+    monkeypatch.setattr("gabby.runtime.run_sync_callback", pool.run)
+
     execution = asyncio.create_task(agent.arun("start the slow tool"))
-    for _ in range(100):
+    for _ in range(1000):
         if worker_started.is_set():
             break
         await asyncio.sleep(0.01)
@@ -2447,7 +2500,7 @@ async def test_cancelled_run_signals_cooperative_sync_tool() -> None:
     execution.cancel()
     with pytest.raises(asyncio.CancelledError):
         await execution
-    for _ in range(100):
+    for _ in range(1000):
         if cancellation_observed.is_set():
             break
         await asyncio.sleep(0.01)

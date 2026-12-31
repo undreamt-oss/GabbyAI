@@ -18,22 +18,39 @@ import asyncio
 import json
 import sys
 import threading
+from concurrent.futures import Future
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from gabby import AutoRAGRetriever
 from gabby.agent import Agent
 from gabby.client import GabbyClient
-from gabby.config import AgentDefinition
+from gabby.config import AgentDefinition, ConfigError
+from gabby.knowledge import KnowledgeStoreError
 from gabby.mcp import _client_type, create_mcp_server, load_mcp_tools
 from gabby.orchestrators import crewai_tool, langgraph_node
 from gabby.tracing import (
+    CompositeTracer,
     LFTraceExporter,
     OpenTelemetryTracer,
     SignedAuditExporter,
     TraceEvent,
 )
+
+
+class _InlineExecutor:
+    """Keep exporter format tests deterministic; async offloading has separate coverage."""
+
+    def submit(self, function: Any, /, *args: Any, **kwargs: Any) -> Future[Any]:
+        future: Future[Any] = Future()
+        try:
+            future.set_result(function(*args, **kwargs))
+        except BaseException as exc:
+            future.set_exception(exc)
+        return future
 
 
 @pytest.mark.asyncio
@@ -96,6 +113,191 @@ async def test_mcp_tools_are_allowlisted_and_return_structured_results() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("remote_name", "description", "schema", "expected_error"),
+    [
+        ("missing", "tool", {}, "did not provide allowlisted"),
+        ("x" * 61, "tool", {"type": "object", "properties": {}}, "64-character limit"),
+        ("lookup", "tool", [], "JSON Schema object"),
+        (
+            "lookup",
+            "tool",
+            {"type": "object", "properties": {"description": "x" * (256 * 1024)}},
+            "256 KiB",
+        ),
+        ("lookup", 42, {"type": "object", "properties": {}}, "description exceeds 8 KiB"),
+        (
+            "lookup",
+            "x" * 8193,
+            {"type": "object", "properties": {}},
+            "description exceeds 8 KiB",
+        ),
+    ],
+)
+async def test_mcp_loader_rejects_invalid_remote_tool_contracts(
+    remote_name: str, description: Any, schema: Any, expected_error: str
+) -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(name=remote_name, description=description, inputSchema=schema)
+                ]
+            )
+
+    allowed_tools = ["lookup"] if remote_name == "missing" else [remote_name]
+    config = {"servers": {"srv": {"url": "https://example.test/mcp", "allow_tools": allowed_tools}}}
+    with pytest.raises(ValueError, match=expected_error):
+        await load_mcp_tools(config, client_factory=lambda _url: FakeClient())
+
+
+@pytest.mark.asyncio
+async def test_mcp_loader_empty_configuration_and_tool_error_response() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(
+                        name="lookup",
+                        description=None,
+                        inputSchema={"type": "object", "properties": {}},
+                    )
+                ]
+            )
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(isError=True)
+
+    assert (await load_mcp_tools({}, client_factory=lambda _url: FakeClient())).names() == []
+    registry = await load_mcp_tools(
+        {"servers": {"srv": {"url": "https://example.test/mcp", "allow_tools": ["lookup"]}}},
+        client_factory=lambda _url: FakeClient(),
+    )
+    tool = registry.get("srv_lookup")
+    assert tool.handler is not None
+    with pytest.raises(RuntimeError, match="reported a tool error"):
+        await tool.handler()
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_handler_normalizes_unstructured_content_blocks() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(
+                        name="lookup",
+                        description="lookup",
+                        inputSchema={"type": "object", "properties": {}},
+                    )
+                ]
+            )
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(
+                isError=False,
+                structuredContent=None,
+                content=[
+                    SimpleNamespace(
+                        model_dump=lambda **_kwargs: {"type": "text", "text": "serialized"}
+                    ),
+                    SimpleNamespace(type="text", text="fallback"),
+                    SimpleNamespace(text="default type"),
+                ],
+            )
+
+    registry = await load_mcp_tools(
+        {"servers": {"srv": {"url": "https://example.test/mcp", "allow_tools": ["lookup"]}}},
+        client_factory=lambda _url: FakeClient(),
+    )
+    handler = registry.get("srv_lookup").handler
+    assert handler is not None
+    assert await handler() == {
+        "content": [
+            {"type": "text", "text": "serialized"},
+            {"type": "text", "text": "fallback"},
+            {"type": "unknown", "text": "default type"},
+        ]
+    }
+
+
+@pytest.mark.asyncio
+async def test_mcp_constructor_requires_explicit_host_execution_before_discovery(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "agent.yaml"
+    path.write_text(
+        "name: mcp-policy-test\n"
+        "model: {provider: openai_compatible, model: fixture}\n"
+        "mcp:\n  servers:\n    records:\n"
+        "      url: https://mcp.example.test\n      allow_tools: [lookup]\n"
+        "tools: [records_lookup]\n"
+        "policies: {allowed_tools: [records_lookup]}\n"
+    )
+
+    class UnexpectedClient:
+        def __init__(self, _url: str) -> None:
+            pytest.fail("MCP discovery must not connect before policy validation")
+
+    with pytest.raises(ConfigError, match="policies.require_sandbox: false"):
+        await Agent.from_file_mcp(path, mcp_client_factory=UnexpectedClient)
+
+
+@pytest.mark.asyncio
+async def test_mcp_constructor_accepts_explicit_host_execution(tmp_path: Path) -> None:
+    path = tmp_path / "agent.yaml"
+    path.write_text(
+        "name: mcp-policy-test\n"
+        "model: {provider: openai_compatible, model: fixture}\n"
+        "mcp:\n  servers:\n    records:\n"
+        "      url: https://mcp.example.test\n      allow_tools: [lookup]\n"
+        "tools: [records_lookup]\n"
+        "policies: {allowed_tools: [records_lookup], require_sandbox: false}\n"
+    )
+
+    class FakeClient:
+        def __init__(self, _url: str) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(
+                        name="lookup", description="Look up", inputSchema={"type": "object"}
+                    )
+                ]
+            )
+
+    agent = await Agent.from_file_mcp(path, mcp_client_factory=FakeClient)
+    assert agent.tools.get("records_lookup").execution == "host_trusted"
+    await agent.aclose()
+
+
+@pytest.mark.asyncio
 async def test_mcp_default_client_uses_supported_v1_session_transport(monkeypatch: Any) -> None:
     import contextlib
     import types
@@ -143,6 +345,291 @@ async def test_mcp_default_client_uses_supported_v1_session_transport(monkeypatc
 
     assert initialized == [True]
     assert used_urls == ["https://mcp.example.test"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_client_passes_auth_headers_through_v1_http_client(monkeypatch: Any) -> None:
+    import contextlib
+    import types
+
+    seen: dict[str, Any] = {}
+
+    class HttpClient:
+        def __init__(self, *, headers: dict[str, str], timeout: Any) -> None:
+            seen["headers"] = headers
+            seen["timeout"] = timeout
+
+        async def __aenter__(self) -> HttpClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+    class ClientSession:
+        def __init__(self, read_stream: Any, write_stream: Any) -> None:
+            assert (read_stream, write_stream) == ("read", "write")
+
+        async def __aenter__(self) -> ClientSession:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def initialize(self) -> None:
+            return None
+
+    @contextlib.asynccontextmanager
+    async def streamable_http_client(url: str, *, http_client: Any) -> Any:
+        seen["url"] = url
+        assert isinstance(http_client, HttpClient)
+        yield "read", "write", None
+
+    httpx_module = types.ModuleType("httpx")
+    httpx_module.AsyncClient = HttpClient  # type: ignore[attr-defined]
+    httpx_module.Timeout = lambda connect, *, read: (connect, read)  # type: ignore[attr-defined]
+    mcp_module = types.ModuleType("mcp")
+    mcp_module.__path__ = []
+    client_module = types.ModuleType("mcp.client")
+    client_module.__path__ = []
+    session_module = types.ModuleType("mcp.client.session")
+    session_module.ClientSession = ClientSession  # type: ignore[attr-defined]
+    transport_module = types.ModuleType("mcp.client.streamable_http")
+    transport_module.streamable_http_client = streamable_http_client  # type: ignore[attr-defined]
+    client_module.session = session_module  # type: ignore[attr-defined]
+    client_module.streamable_http = transport_module  # type: ignore[attr-defined]
+    mcp_module.client = client_module  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "httpx", httpx_module)
+    monkeypatch.setitem(sys.modules, "mcp", mcp_module)
+    monkeypatch.setitem(sys.modules, "mcp.client", client_module)
+    monkeypatch.setitem(sys.modules, "mcp.client.session", session_module)
+    monkeypatch.setitem(sys.modules, "mcp.client.streamable_http", transport_module)
+
+    async with _client_type(headers={"Authorization": "Bearer " + "x" * 32})(
+        "https://autorag.example.test/mcp"
+    ):
+        pass
+
+    assert seen["headers"] == {"Authorization": "Bearer " + "x" * 32}
+    assert seen["timeout"] == (30.0, 300.0)
+    assert seen["url"] == "https://autorag.example.test/mcp"
+
+
+@pytest.mark.asyncio
+async def test_autorag_retriever_maps_ranked_results_and_keeps_tenant_scope() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            calls.append((name, arguments))
+            return SimpleNamespace(
+                isError=False,
+                structuredContent={
+                    "results": [
+                        {
+                            "number": 1,
+                            "source": "drive://acme/handbook.pdf",
+                            "method": "semantic",
+                            "score": 0.91,
+                            "metadata": {"page": 4},
+                            "content": "Tenant scoped guidance",
+                        }
+                    ]
+                },
+            )
+
+    retriever = AutoRAGRetriever(
+        "https://autorag.example.test/mcp",
+        token="x" * 32,
+        datasource_ids=("acme-drive",),
+        scope="/tenants/acme",
+        client_factory=lambda _: FakeClient(),
+    )
+    documents = await retriever.retrieve("support policy", limit=3)
+
+    assert calls == [
+        (
+            "autorag.search",
+            {
+                "query": "support policy",
+                "topK": 3,
+                "includeFullContent": True,
+                "datasourceIds": ["acme-drive"],
+                "scope": "/tenants/acme",
+            },
+        )
+    ]
+    assert len(documents) == 1
+    assert documents[0].text == "Tenant scoped guidance"
+    assert documents[0].source == "drive://acme/handbook.pdf"
+    assert documents[0].id == "drive://acme/handbook.pdf#1"
+    assert documents[0].metadata == {"page": 4, "method": "semantic", "score": 0.91, "number": 1}
+
+
+@pytest.mark.asyncio
+async def test_autorag_retriever_bounds_content_and_rejects_dynamic_filters() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(
+                isError=False,
+                structuredContent={
+                    "results": [
+                        {
+                            "source": "file:///tenant/manual.txt",
+                            "content": "abcdef",
+                            "metadata": {},
+                        }
+                    ]
+                },
+            )
+
+    retriever = AutoRAGRetriever(
+        "http://127.0.0.1:8765/mcp",
+        token="x" * 32,
+        client_factory=lambda _: FakeClient(),
+        max_document_chars=3,
+    )
+    documents = await retriever.retrieve("manual")
+    assert documents[0].text == "abc"
+    assert documents[0].metadata["gabby_truncated"] is True
+    with pytest.raises(ValueError, match="per-query filters"):
+        await retriever.retrieve("manual", filters={"tenant_id": "other"})
+
+    with pytest.raises(ValueError, match="must use HTTPS"):
+        AutoRAGRetriever("http://autorag.example.test/mcp", token="x" * 32)
+    with pytest.raises(ValueError, match="at least 32"):
+        AutoRAGRetriever("https://autorag.example.test/mcp", token="short")
+    with pytest.raises(ValueError, match="at least one non-empty string"):
+        AutoRAGRetriever("https://autorag.example.test/mcp", token="x" * 32, datasource_ids=[])
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "kwargs", "error"),
+    [
+        ("ftp://localhost/mcp", {}, "absolute HTTP"),
+        ("https://user:pass@example.test/mcp", {}, "credentials or a fragment"),
+        ("https://example.test/mcp#fragment", {}, "credentials or a fragment"),
+        ("https://example.test:invalid/mcp", {}, "valid port"),
+        ("https://example.test/mcp", {"token": "x" * 31}, "at least 32"),
+        ("https://example.test/mcp", {"token": "x" * 32 + "\n"}, "printable non-space"),
+        ("https://example.test/mcp", {"token": "x" * 32, "datasource_ids": "tenant"}, "sequence"),
+        ("https://example.test/mcp", {"token": "x" * 32, "scope": " "}, "scope must"),
+        ("https://example.test/mcp", {"token": "x" * 32, "client_factory": object()}, "callable"),
+        (
+            "https://example.test/mcp",
+            {"token": "x" * 32, "max_document_chars": True},
+            "max_document_chars",
+        ),
+    ],
+)
+def test_autorag_retriever_rejects_invalid_construction(
+    endpoint: str, kwargs: dict[str, Any], error: str
+) -> None:
+    kwargs.setdefault("token", "x" * 32)
+    with pytest.raises((TypeError, ValueError), match=error):
+        AutoRAGRetriever(endpoint, **kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "limit", "filters", "error"),
+    [
+        (" ", 1, None, "query must"),
+        ("query", True, None, "limit must"),
+        ("query", 101, None, "limit must"),
+        ("query", 1, [], "filters must be a mapping"),
+        ("query", 1, {"source": "other"}, "per-query filters"),
+    ],
+)
+async def test_autorag_retriever_rejects_invalid_search_arguments(
+    query: str, limit: int, filters: Any, error: str
+) -> None:
+    retriever = AutoRAGRetriever("https://autorag.example.test/mcp", token="x" * 32)
+    with pytest.raises((TypeError, ValueError), match=error):
+        await retriever.retrieve(query, limit=limit, filters=filters)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "result",
+    [
+        SimpleNamespace(isError=True, structuredContent={"results": []}, content=[]),
+        SimpleNamespace(isError=False, structuredContent={"results": "invalid"}, content=[]),
+        SimpleNamespace(isError=False, structuredContent={"results": [None]}, content=[]),
+        SimpleNamespace(
+            isError=False, structuredContent={"results": [{"content": "x"}]}, content=[]
+        ),
+        SimpleNamespace(
+            isError=False,
+            structuredContent={"results": [{"source": "src", "content": "x", "metadata": []}]},
+            content=[],
+        ),
+        SimpleNamespace(
+            isError=False,
+            structuredContent={"results": [{"source": "src", "content": "x"}] * 2},
+            content=[],
+        ),
+    ],
+)
+async def test_autorag_retriever_rejects_untrusted_tool_results(result: Any) -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, *_: Any) -> Any:
+            return result
+
+    retriever = AutoRAGRetriever(
+        "https://autorag.example.test/mcp", token="x" * 32, client_factory=lambda _: FakeClient()
+    )
+    with pytest.raises(KnowledgeStoreError):
+        await retriever.retrieve("query", limit=1)
+
+
+@pytest.mark.asyncio
+async def test_autorag_retriever_accepts_json_text_content_fallback() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(
+                isError=False,
+                structuredContent=None,
+                content=[
+                    SimpleNamespace(text="not json"),
+                    SimpleNamespace(
+                        text=json.dumps(
+                            {"results": [{"source": "kb://doc", "content": "evidence"}]}
+                        )
+                    ),
+                ],
+            )
+
+    retriever = AutoRAGRetriever(
+        "https://autorag.example.test/mcp", token="x" * 32, client_factory=lambda _url: FakeClient()
+    )
+    documents = await retriever.retrieve("question")
+    assert [(document.source, document.text) for document in documents] == [
+        ("kb://doc", "evidence")
+    ]
 
 
 def test_mcp_server_can_read_resolved_agent_configuration(monkeypatch: Any) -> None:
@@ -300,7 +787,12 @@ def test_otel_adapter_exports_safe_attributes_only() -> None:
     }
 
 
-def test_signed_audit_chain_records_policy_and_persona_without_payloads(tmp_path: Any) -> None:
+def test_signed_audit_chain_records_policy_and_persona_without_payloads(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gabby.tracing as tracing_module
+
+    monkeypatch.setattr(tracing_module, "_TRACE_IO_EXECUTOR", _InlineExecutor())
     cryptography = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.ed25519")
     key = cryptography.Ed25519PrivateKey.generate()
     raw_key = key.private_bytes_raw()
@@ -314,8 +806,6 @@ def test_signed_audit_chain_records_policy_and_persona_without_payloads(tmp_path
             task = asyncio.create_task(
                 exporter.on_event(trace_id="trace-1", agent_name="test-agent", event=event)
             )
-            await asyncio.sleep(0.01)
-            assert task.done()
             await task
 
         await record_with_tick(
@@ -455,6 +945,9 @@ def test_tool_worker_load_handler_requires_importable_callable(monkeypatch: Any)
 def test_lf_trace_exporter_signs_tool_transcript_and_correlates_audit(
     tmp_path: Any, monkeypatch: Any
 ) -> None:
+    import gabby.tracing as tracing_module
+
+    monkeypatch.setattr(tracing_module, "_TRACE_IO_EXECUTOR", _InlineExecutor())
     signed_records: list[dict[str, Any]] = []
 
     def sign_record(record: dict[str, Any], key: Any) -> dict[str, Any]:
@@ -478,8 +971,6 @@ def test_lf_trace_exporter_signs_tool_transcript_and_correlates_audit(
             task = asyncio.create_task(
                 exporter.on_event(trace_id="trace-2", agent_name="test-agent", event=event)
             )
-            await asyncio.sleep(0.01)
-            assert task.done()
             await task
 
         await dispatch(TraceEvent("tool_call", details={"name": "search"}))
@@ -520,8 +1011,6 @@ def test_lf_trace_exporter_cleans_failed_runs_and_drops_overflowed_traces(
             task = asyncio.create_task(
                 exporter.on_event(trace_id=trace_id, agent_name="test", event=event)
             )
-            await asyncio.sleep(0.01)
-            assert task.done()
             await task
 
         await dispatch("cancelled", TraceEvent("tool_call"))
@@ -534,3 +1023,83 @@ def test_lf_trace_exporter_cleans_failed_runs_and_drops_overflowed_traces(
     assert exporter._tool_entries == {}
     assert exporter.dropped_trace_count == 1
     assert list(tmp_path.glob("*.trace.json")) == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"claims": []},
+        {"claims": {"signature": "caller"}},
+        {"claims": {}, "max_pending_traces": 0},
+        {"claims": {}, "max_pending_traces": True},
+        {"claims": {}, "max_tool_entries_per_trace": 0},
+        {"claims": {}, "max_tool_entries_per_trace": 65537},
+        {"claims": {}, "pending_trace_ttl_seconds": float("nan")},
+        {"claims": {}, "pending_trace_ttl_seconds": 0},
+    ],
+)
+def test_lf_trace_exporter_rejects_invalid_options(tmp_path: Any, kwargs: dict[str, Any]) -> None:
+    from gabby.tracing import LFTraceExporter
+
+    with pytest.raises(ValueError):
+        LFTraceExporter(tmp_path, private_key="key", **kwargs)
+
+
+def test_lf_trace_exporter_expiration_and_trace_validation(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gabby.tracing as tracing_module
+
+    exporter = LFTraceExporter(
+        tmp_path, claims={"subject": "agent"}, private_key="key", pending_trace_ttl_seconds=1
+    )
+    now = [100.0]
+    monkeypatch.setattr(cast(Any, tracing_module).time, "monotonic", lambda: now[0])
+
+    async def record() -> None:
+        with pytest.raises(ValueError, match="trace_id"):
+            await exporter.on_event(
+                trace_id="invalid trace", agent_name="agent", event=TraceEvent("run_completed")
+            )
+        await exporter.on_event(
+            trace_id="expired", agent_name="agent", event=TraceEvent("tool_call")
+        )
+        now[0] = 102.0
+        await exporter.on_event(
+            trace_id="current", agent_name="agent", event=TraceEvent("run_started")
+        )
+        await exporter.on_event(
+            trace_id="expired", agent_name="agent", event=TraceEvent("run_completed")
+        )
+        await exporter.on_event(
+            trace_id="current", agent_name="agent", event=TraceEvent("run_failed")
+        )
+
+    asyncio.run(record())
+    assert exporter.dropped_trace_count == 1
+    assert exporter._tool_entries == {}
+    assert list(tmp_path.glob("*.trace.json")) == []
+
+
+@pytest.mark.asyncio
+async def test_composite_tracer_fans_out_and_sanitizes_exporter_errors() -> None:
+    seen: list[str] = []
+
+    class GoodTracer:
+        async def on_event(self, **_: Any) -> None:
+            seen.append("good")
+
+    class BrokenTracer:
+        async def on_event(self, **_: Any) -> None:
+            seen.append("broken")
+            raise RuntimeError("do not expose details")
+
+    with pytest.raises(ValueError, match="one or more"):
+        CompositeTracer()
+    with pytest.raises(ValueError, match="one or more"):
+        CompositeTracer(cast(Any, object()))
+
+    composite = CompositeTracer(GoodTracer(), BrokenTracer())
+    await composite.on_event(trace_id="trace", agent_name="agent", event=TraceEvent("run"))
+    assert sorted(seen) == ["broken", "good"]
+    assert composite.errors == {"RuntimeError": 1}

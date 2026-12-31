@@ -22,19 +22,86 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 from jsonschema import Draft202012Validator, SchemaError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
 from .knowledge import MAX_RETRIEVAL_DOCUMENTS
 
 
 class ConfigError(ValueError):
     """Raised when an agent or skill definition is invalid."""
+
+
+class _PersonaGuidance(BaseModel):
+    """Soft, model-directed guidance in a versioned persona contract."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    role: StrictStr = ""
+    responsibilities: list[StrictStr] = Field(default_factory=list, max_length=32)
+    tone: StrictStr = ""
+    communication_style: StrictStr = ""
+    response_structure: list[StrictStr] = Field(default_factory=list, max_length=32)
+    greeting: StrictStr = ""
+    domain_instructions: list[StrictStr] = Field(default_factory=list, max_length=32)
+
+
+class _PersonaPattern(BaseModel):
+    """A bounded deterministic response pattern and its configured disposition."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
+    pattern: StrictStr = Field(min_length=1, max_length=256)
+    severity: Literal["low", "medium", "high", "critical"] = "high"
+    disposition: Literal["repairable", "blocking"] = "blocking"
+
+
+class _PersonaConstraints(BaseModel):
+    """Machine-checkable response constraints."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    forbidden_patterns: list[_PersonaPattern] = Field(default_factory=list, max_length=64)
+    required_markers: list[StrictStr] = Field(default_factory=list, max_length=32)
+    max_words: StrictInt | None = Field(default=None, ge=1, le=100_000)
+
+
+class _PersonaContract(BaseModel):
+    """Versioned two-layer persona schema."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: StrictInt
+    guidance: _PersonaGuidance = Field(default_factory=_PersonaGuidance)
+    constraints: _PersonaConstraints = Field(default_factory=_PersonaConstraints)
+    repair_attempts: StrictInt = Field(default=0, ge=0, le=1)
+
+
+class _EscalationTrigger(BaseModel):
+    """A deterministic request trigger that blocks or requires tool approval."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
+    pattern: StrictStr = Field(min_length=1, max_length=256)
+    action: Literal["block", "require_approval"]
+    tools: list[StrictStr] = Field(default_factory=list, max_length=64)
+
+
+class _VerificationRiskPattern(BaseModel):
+    """A bounded condition that selects a Tier 2 verifier in cascade mode."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
+    pattern: StrictStr = Field(min_length=1, max_length=256)
 
 
 DEFAULT_MAX_MODEL_REQUEST_BYTES = 4 * 1024 * 1024
@@ -74,6 +141,7 @@ _BUILTIN_MODEL_PROVIDERS = frozenset(
         "openai_compatible",
         "ollama",
         "huggingface",
+        "huggingface_peft",
         "anthropic",
         "gemini",
     }
@@ -91,10 +159,56 @@ _MAX_SANDBOX_ID = 2**32 - 1
 def validate_model_credentials(model: Mapping[str, Any], *, provider: str | None = None) -> None:
     """Reject model credentials embedded in agent configuration mappings."""
     selected_provider = provider or model.get("provider", "openai_compatible")
+    top_p = model.get("top_p")
+    if top_p is not None and (
+        isinstance(top_p, bool)
+        or not isinstance(top_p, (int, float))
+        or not math.isfinite(top_p)
+        or not 0 <= top_p <= 1
+    ):
+        raise ConfigError("'model.top_p' must be a finite number from 0 through 1")
+    seed = model.get("seed")
+    if seed is not None and (type(seed) is not int or seed < 0):
+        raise ConfigError("'model.seed' must be a non-negative integer")
+    if selected_provider == "anthropic" and seed is not None:
+        raise ConfigError("'model.seed' is not supported by the Anthropic Messages API")
     removed_adapter_fields = sorted({"adapter_id", "adapter_revision"}.intersection(model))
     if removed_adapter_fields:
         names = ", ".join(f"model.{name}" for name in removed_adapter_fields)
-        raise ConfigError(f"{names} are unsupported; Gabby does not load or apply model adapters")
+        raise ConfigError(
+            f"{names} are unsupported; use model.adapter_path with provider 'huggingface_peft'"
+        )
+    adapter_path = model.get("adapter_path")
+    if selected_provider == "huggingface_peft":
+        unsupported_local_options = sorted({"base_url", "headers"}.intersection(model))
+        if unsupported_local_options:
+            names = ", ".join(f"model.{name}" for name in unsupported_local_options)
+            raise ConfigError(f"{names} do not apply to the local 'huggingface_peft' provider")
+        if not isinstance(adapter_path, str) or not adapter_path.strip():
+            raise ConfigError("'model.adapter_path' is required for provider 'huggingface_peft'")
+        revision = model.get("revision")
+        if revision is not None and (not isinstance(revision, str) or not revision.strip()):
+            raise ConfigError("'model.revision' must be a non-empty string when provided")
+        device_map = model.get("device_map", "auto")
+        if not isinstance(device_map, str) or not device_map.strip():
+            raise ConfigError("'model.device_map' must be a non-empty string")
+        dtype = model.get("dtype", "auto")
+        if not isinstance(dtype, str) or dtype not in {
+            "auto",
+            "float16",
+            "bfloat16",
+            "float32",
+        }:
+            raise ConfigError("'model.dtype' must be auto, float16, bfloat16, or float32")
+        max_new_tokens = model.get("max_new_tokens", 512)
+        if (
+            isinstance(max_new_tokens, bool)
+            or not isinstance(max_new_tokens, int)
+            or not 1 <= max_new_tokens <= 8192
+        ):
+            raise ConfigError("'model.max_new_tokens' must be an integer from 1 through 8192")
+    elif adapter_path is not None:
+        raise ConfigError("'model.adapter_path' is supported only by provider 'huggingface_peft'")
     if selected_provider == "anthropic" and "max_tokens" in model:
         max_tokens = model["max_tokens"]
         if (
@@ -219,6 +333,21 @@ def _contains_model_credential_marker(value: str) -> bool:
         or "secret" in normalized
         or "bearer" in normalized
     )
+
+
+def _validate_bounded_pattern(pattern: str, field_path: str) -> None:
+    """Reject regex constructs that can cause excessive backtracking on model output."""
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ConfigError(f"{field_path} is invalid") from exc
+    if (
+        re.search(r"\\[1-9]|\(\?[=!<]", pattern)
+        or re.search(r"\([^)]*[+*{][^)]*\)[+*{]", pattern)
+        or re.search(r"\([^)]*\|[^)]*\)[+*{]", pattern)
+        or len(re.findall(r"[+*?]|\{\d", pattern)) > 8
+    ):
+        raise ConfigError(f"{field_path} is too complex")
 
 
 @dataclass(frozen=True)
@@ -389,6 +518,7 @@ class AgentDefinition:
     sandbox: SandboxDefinition | None = None
     source_path: Path | None = None
     output_schema: dict[str, Any] | None = None
+    greeting_message: str | None = None
 
 
 @dataclass
@@ -455,6 +585,7 @@ class ResolvedAgentDefinition:
     source_path: Path | None
     skill_definitions: tuple[ResolvedSkillDefinition, ...]
     output_schema: Mapping[str, Any] | None = None
+    greeting_message: str | None = None
 
 
 def _freeze_config(value: Any) -> Any:
@@ -730,6 +861,7 @@ def resolve_agent_definition(
         {
             "name": definition.name,
             "description": definition.description,
+            "greeting_message": definition.greeting_message,
             "model": definition.model,
             "environment": definition.environment,
             "skills": definition.skills,
@@ -746,20 +878,27 @@ def resolve_agent_definition(
         }
     )
     persona = frozen_config["persona"]
+    guidance = persona.get("guidance", persona)
     persona_sections: list[str] = []
     for key, label in (
         ("role", "Role"),
         ("tone", "Tone"),
         ("communication_style", "Communication style"),
+        ("greeting", "Greeting"),
     ):
-        value = persona.get(key, "")
+        value = guidance.get(key, "")
         if value:
             persona_sections.append(f"{label}: {value}")
     for key, label in (
+        ("goals", "Goals"),
+        ("responsibilities", "Responsibilities"),
+        ("boundaries", "Boundaries"),
         ("escalation_rules", "Escalation rules"),
         ("forbidden_behaviors", "Forbidden behaviors"),
+        ("response_structure", "Response structure"),
+        ("domain_instructions", "Domain instructions"),
     ):
-        values = persona.get(key, ())
+        values = guidance.get(key, ())
         if values:
             persona_sections.append(label + ":\n- " + "\n- ".join(values))
     persona_prompt = (
@@ -772,6 +911,7 @@ def resolve_agent_definition(
         name=frozen_config["name"],
         model=frozen_config["model"],
         description=frozen_config["description"],
+        greeting_message=frozen_config["greeting_message"],
         environment=frozen_config["environment"],
         skills=frozen_config["skills"],
         skill_paths=frozen_config["skill_paths"],
@@ -833,7 +973,7 @@ def _strings(value: Any, field_name: str, *, allow_none: bool = True) -> list[st
 def _reject_unknown_fields(
     value: Mapping[str, Any], field_name: str, allowed: frozenset[str]
 ) -> None:
-    """Fail closed when a Gabby-owned configuration mapping has unknown keys."""
+    """Fail closed when a GabbyAI-owned configuration mapping has unknown keys."""
     unknown = [key for key in value if key not in allowed]
     if unknown:
         names = ", ".join(sorted(repr(key) for key in unknown))
@@ -871,6 +1011,9 @@ def _validate_execution_config(
                 "max_model_retries",
                 "max_replans",
                 "timeout_seconds",
+                "generation_timeout_seconds",
+                "verification_timeout_seconds",
+                "repair_timeout_seconds",
                 "require_sandbox",
                 "allowed_tools",
                 "allowed_permissions",
@@ -881,11 +1024,26 @@ def _validate_execution_config(
                 "max_cost_usd",
                 "input_cost_per_1m_tokens",
                 "output_cost_per_1m_tokens",
+                "escalation_triggers",
             }
         ),
     )
     _reject_unknown_fields(
-        verification, "verification", frozenset({"enabled", "persona_compliance"})
+        verification,
+        "verification",
+        frozenset(
+            {
+                "enabled",
+                "persona_compliance",
+                "mode",
+                "cascade_risk_patterns",
+                "cascade_sample_rate",
+                "detect_pii",
+                "detect_secrets",
+                "failure_mode",
+                "fallback_response",
+            }
+        ),
     )
     for key in ("type", "description"):
         if key in environment and not isinstance(environment[key], str):
@@ -967,11 +1125,56 @@ def _validate_execution_config(
             or timeout <= 0
         ):
             raise ConfigError("policies.timeout_seconds must be a finite positive number")
+    for key in (
+        "generation_timeout_seconds",
+        "verification_timeout_seconds",
+        "repair_timeout_seconds",
+    ):
+        if key not in policies:
+            continue
+        timeout = policies[key]
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ConfigError(f"policies.{key} must be a finite positive number")
     if "require_sandbox" in policies and not isinstance(policies["require_sandbox"], bool):
         raise ConfigError("policies.require_sandbox must be a boolean")
     for key in ("allowed_tools", "allowed_permissions"):
         if key in policies:
             _strings(policies[key], f"policies.{key}", allow_none=False)
+    if "escalation_triggers" in policies:
+        raw_triggers = policies["escalation_triggers"]
+        if not isinstance(raw_triggers, list) or len(raw_triggers) > 32:
+            raise ConfigError("policies.escalation_triggers must be a list of at most 32 entries")
+        try:
+            triggers = [_EscalationTrigger.model_validate(item) for item in raw_triggers]
+        except Exception as exc:
+            raise ConfigError(f"Invalid policies.escalation_triggers: {exc}") from exc
+        if len({item.id for item in triggers}) != len(triggers):
+            raise ConfigError("policies.escalation_triggers IDs must be unique")
+        for trigger in triggers:
+            _validate_bounded_pattern(
+                trigger.pattern, f"policies.escalation_triggers[{trigger.id}].pattern"
+            )
+            if trigger.action == "require_approval" and not trigger.tools:
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}] requires at least one tool"
+                )
+            if trigger.action == "block" and trigger.tools:
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}] cannot specify tools for block"
+                )
+            if len(set(trigger.tools)) != len(trigger.tools):
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}].tools must be unique"
+                )
+            if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) for name in trigger.tools):
+                raise ConfigError(
+                    f"policies.escalation_triggers[{trigger.id}].tools has an invalid tool name"
+                )
     if "scope_rules" in policies:
         scope_rules = policies["scope_rules"]
         if not isinstance(scope_rules, dict):
@@ -1042,6 +1245,72 @@ def _validate_execution_config(
         verification["persona_compliance"], bool
     ):
         raise ConfigError("verification.persona_compliance must be a boolean")
+    for key in ("detect_pii", "detect_secrets"):
+        if key in verification and not isinstance(verification[key], bool):
+            raise ConfigError(f"verification.{key} must be a boolean")
+    failure_mode = verification.get("failure_mode")
+    if "failure_mode" in verification and failure_mode not in ("fail_closed", "fail_open"):
+        raise ConfigError("verification.failure_mode must be 'fail_closed' or 'fail_open'")
+    if "fallback_response" in verification:
+        fallback_response = verification["fallback_response"]
+        if (
+            not isinstance(fallback_response, str)
+            or not fallback_response.strip()
+            or len(fallback_response) > 16_384
+        ):
+            raise ConfigError(
+                "verification.fallback_response must be non-empty and at most 16384 characters"
+            )
+    mode = verification.get("mode")
+    if mode is not None and mode not in ("tier1_only", "cascade", "always_model"):
+        raise ConfigError("verification.mode must be 'tier1_only', 'cascade', or 'always_model'")
+    has_tier2_check = (
+        mode in ("cascade", "always_model")
+        or verification.get("enabled", False)
+        or verification.get("persona_compliance", False)
+    )
+    if ("failure_mode" in verification or "fallback_response" in verification) and not (
+        has_tier2_check
+    ):
+        raise ConfigError("verification failure handling requires a Tier 2 verifier")
+    if mode == "tier1_only" and (
+        verification.get("enabled", False) or verification.get("persona_compliance", False)
+    ):
+        raise ConfigError(
+            "verification.mode 'tier1_only' cannot be combined with enabled Tier 2 checks"
+        )
+    risk_patterns = verification.get("cascade_risk_patterns", [])
+    if not isinstance(risk_patterns, list) or len(risk_patterns) > 32:
+        raise ConfigError("verification.cascade_risk_patterns must be a list of at most 32 entries")
+    try:
+        parsed_risk_patterns = [
+            _VerificationRiskPattern.model_validate(item) for item in risk_patterns
+        ]
+    except Exception as exc:
+        raise ConfigError(f"Invalid verification.cascade_risk_patterns: {exc}") from exc
+    if len({item.id for item in parsed_risk_patterns}) != len(parsed_risk_patterns):
+        raise ConfigError("verification.cascade_risk_patterns IDs must be unique")
+    for item in parsed_risk_patterns:
+        _validate_bounded_pattern(
+            item.pattern, f"verification.cascade_risk_patterns[{item.id}].pattern"
+        )
+    sample_rate = verification.get("cascade_sample_rate", 0.0)
+    if (
+        isinstance(sample_rate, bool)
+        or not isinstance(sample_rate, (int, float))
+        or not math.isfinite(sample_rate)
+        or not 0 <= sample_rate <= 1
+    ):
+        raise ConfigError("verification.cascade_sample_rate must be between 0 and 1")
+    if mode == "cascade":
+        if not parsed_risk_patterns and sample_rate == 0:
+            raise ConfigError(
+                "verification.mode 'cascade' requires risk patterns or a positive sample rate"
+            )
+    elif "cascade_risk_patterns" in verification or "cascade_sample_rate" in verification:
+        raise ConfigError(
+            "verification.cascade_risk_patterns and cascade_sample_rate require mode 'cascade'"
+        )
 
 
 def validate_agent_definition(definition: AgentDefinition) -> None:
@@ -1068,6 +1337,12 @@ def validate_agent_definition(definition: AgentDefinition) -> None:
         if type(text_value) is not str:
             raise ConfigError(f"'{field_name}' must be a string")
         _validate_text_bytes(field_name, text_value, _MAX_AGENT_CONFIG_BYTES)
+    if definition.greeting_message is not None:
+        if type(definition.greeting_message) is not str:
+            raise ConfigError("'greeting_message' must be a string or None")
+        _validate_text_bytes(
+            "greeting_message", definition.greeting_message, _MAX_AGENT_CONFIG_BYTES
+        )
     for field_name, mapping_value in (
         ("environment", definition.environment),
         ("knowledge", definition.knowledge),
@@ -1097,28 +1372,80 @@ def validate_agent_definition(definition: AgentDefinition) -> None:
         definition.policies,
         definition.verification,
     )
-    _reject_unknown_fields(
-        definition.persona,
-        "persona",
-        frozenset(
-            {"role", "tone", "communication_style", "escalation_rules", "forbidden_behaviors"}
-        ),
+    versioned_persona = any(
+        key in definition.persona for key in ("version", "guidance", "constraints")
     )
-    for key in ("role", "tone", "communication_style"):
-        if key in definition.persona:
-            value = definition.persona[key]
-            if not isinstance(value, str):
-                raise ConfigError(f"persona.{key} must be a string")
-            _validate_text_bytes(f"persona.{key}", value, _MAX_AGENT_CONFIG_BYTES)
-    for key in ("escalation_rules", "forbidden_behaviors"):
-        if key in definition.persona:
-            values = definition.persona[key]
-            if not isinstance(values, list) or any(
-                not isinstance(item, str) or not item.strip() for item in values
-            ):
-                raise ConfigError(f"persona.{key} must be a list of non-empty strings")
-            for index, item in enumerate(values):
-                _validate_text_bytes(f"persona.{key}[{index}]", item, _MAX_AGENT_CONFIG_BYTES)
+    if versioned_persona:
+        if any(
+            key in definition.persona
+            for key in (
+                "role",
+                "goals",
+                "tone",
+                "communication_style",
+                "boundaries",
+                "escalation_rules",
+                "forbidden_behaviors",
+            )
+        ):
+            raise ConfigError("Versioned persona fields cannot be mixed with legacy persona fields")
+        try:
+            contract = _PersonaContract.model_validate(definition.persona)
+        except Exception as exc:
+            raise ConfigError(f"Invalid versioned persona: {exc}") from exc
+        if contract.version != 1:
+            raise ConfigError("persona.version must be 1")
+        for item in contract.constraints.forbidden_patterns:
+            _validate_bounded_pattern(
+                item.pattern, f"persona.constraints.forbidden_patterns[{item.id}].pattern"
+            )
+            if item.severity == "critical" and item.disposition == "repairable":
+                raise ConfigError(f"Critical persona constraint {item.id!r} cannot be repairable")
+        for field_name, value in contract.guidance.model_dump().items():
+            items = value if isinstance(value, list) else [value]
+            for index, item in enumerate(items):
+                _validate_text_bytes(
+                    f"persona.guidance.{field_name}[{index}]", item, _MAX_AGENT_CONFIG_BYTES
+                )
+        if len({item.id for item in contract.constraints.forbidden_patterns}) != len(
+            contract.constraints.forbidden_patterns
+        ):
+            raise ConfigError("persona constraint IDs must be unique")
+        if len(set(contract.constraints.required_markers)) != len(
+            contract.constraints.required_markers
+        ) or any(not marker.strip() for marker in contract.constraints.required_markers):
+            raise ConfigError("persona.constraints.required_markers must be unique and non-empty")
+    else:
+        _reject_unknown_fields(
+            definition.persona,
+            "persona",
+            frozenset(
+                {
+                    "role",
+                    "goals",
+                    "tone",
+                    "communication_style",
+                    "boundaries",
+                    "escalation_rules",
+                    "forbidden_behaviors",
+                }
+            ),
+        )
+        for key in ("role", "tone", "communication_style"):
+            if key in definition.persona:
+                value = definition.persona[key]
+                if not isinstance(value, str):
+                    raise ConfigError(f"persona.{key} must be a string")
+                _validate_text_bytes(f"persona.{key}", value, _MAX_AGENT_CONFIG_BYTES)
+        for key in ("goals", "boundaries", "escalation_rules", "forbidden_behaviors"):
+            if key in definition.persona:
+                values = definition.persona[key]
+                if not isinstance(values, list) or any(
+                    not isinstance(item, str) or not item.strip() for item in values
+                ):
+                    raise ConfigError(f"persona.{key} must be a list of non-empty strings")
+                for index, item in enumerate(values):
+                    _validate_text_bytes(f"persona.{key}[{index}]", item, _MAX_AGENT_CONFIG_BYTES)
 
 
 def _validate_mcp_config(config: Mapping[str, Any]) -> None:
@@ -1397,6 +1724,7 @@ def load_agent(path: str | Path) -> AgentDefinition:
             {
                 "name",
                 "description",
+                "greeting_message",
                 "model",
                 "environment",
                 "skills",
@@ -1416,6 +1744,7 @@ def load_agent(path: str | Path) -> AgentDefinition:
     definition = AgentDefinition(
         name=name,
         description=data.get("description", ""),
+        greeting_message=data.get("greeting_message"),
         model=model,
         environment=data.get("environment", {}),
         skills=_strings(data.get("skills", []), "skills"),
@@ -1534,16 +1863,19 @@ def _load_skill_text_resource(
         raise ConfigError(f"skill.{file_field} must be a non-empty relative path")
     if inline.strip():
         raise ConfigError(f"Specify either skill.{inline_field} or skill.{file_field}, not both")
+    posix_path = PurePosixPath(resource_file)
     windows_path = PureWindowsPath(resource_file)
-    relative_path = Path(resource_file)
     if (
-        relative_path.is_absolute()
+        posix_path.is_absolute()
         or windows_path.is_absolute()
+        or windows_path.root
         or windows_path.drive
         or "\\" in resource_file
-        or ".." in relative_path.parts
+        or not posix_path.parts
+        or ".." in posix_path.parts
     ):
         raise ConfigError(f"skill.{file_field} must stay inside the skill package")
+    relative_path = Path(*posix_path.parts)
     skill_root = source.parent.resolve()
     resolved_file = (skill_root / relative_path).resolve()
     try:
@@ -1560,7 +1892,9 @@ def _load_skill_text_resource(
     if len(contents) > _MAX_SKILL_TEXT_BYTES:
         raise ConfigError(f"Skill {file_field} exceeds the {_MAX_SKILL_TEXT_BYTES}-byte limit")
     try:
-        return contents.decode("utf-8")
+        # Skill text is a portable text contract. Normalize Windows and classic-Mac line
+        # endings so the same package yields identical prompt text on every host OS.
+        return contents.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError as exc:
         raise ConfigError(
             f"Skill {file_field} file could not be read as UTF-8: {resource_file}"

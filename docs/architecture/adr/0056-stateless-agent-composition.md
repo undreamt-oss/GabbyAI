@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,14 +20,14 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby agents need a direct composition path for workflows where one specialization delegates a
+GabbyAI agents need a direct composition path for workflows where one specialization delegates a
 focused task to another. Treating agents as ordinary model context would share state and policy
 implicitly; exposing arbitrary Python callbacks would leave delegation limits and data forwarding
 to each application.
 
 ## Decision
 
-- Add `AgentTool`, which adapts an async child `Agent` into Gabby's existing `Tool` contract.
+- Add `AgentTool`, which adapts an async child `Agent` into GabbyAI's existing `Tool` contract.
 - Require an explicit task string as the tool input. Do not forward caller context, memory, metadata,
   or principal by default. Principal forwarding is an explicit host option for child approval flows.
 - Keep child agent definitions, models, tools, knowledge sources, verification, and policies
@@ -38,7 +37,7 @@ to each application.
   delegation cycles and nesting deeper than eight agents.
 - Return the child output and trace ID to the parent tool loop. Set the child trace's
   `parent_trace_id` metadata and request event to the parent run ID. The child trace remains
-  independently exported by its configured tracer; Gabby does not merge the trace trees.
+  independently exported by its configured tracer; GabbyAI does not merge the trace trees.
 
 ## Consequences
 

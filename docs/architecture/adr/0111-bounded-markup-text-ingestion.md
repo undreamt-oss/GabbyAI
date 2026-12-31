@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -22,7 +21,7 @@ Superseded by ADR 0125.
 
 ## Context
 
-Developers often keep framework documentation and runbooks in AsciiDoc or reStructuredText. Gabby's
+Developers often keep framework documentation and runbooks in AsciiDoc or reStructuredText. GabbyAI's
 default `FileIngestor` accepted Markdown and plain text, but rejected these common UTF-8 source
 formats despite using a replaceable parser contract.
 

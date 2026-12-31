@@ -25,6 +25,7 @@ import os
 import sqlite3
 import stat
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing, suppress
@@ -48,10 +49,12 @@ from .skill_trust import SkillIntegrityError, SkillRevocationUnavailable, SkillR
 
 _bearer_security = HTTPBearer(auto_error=False)
 _SSE_KEEPALIVE_INTERVAL_SECONDS = 15.0
+_STREAM_JOURNAL_BUSY_TIMEOUT_MS = 15_000
 DEFAULT_MAX_HTTP_REQUEST_BYTES = 1_000_000
 DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS = 30.0
 DEFAULT_AUTHENTICATOR_TIMEOUT_SECONDS = 5.0
 DEFAULT_MAX_HTTP_RESPONSE_BYTES = 4 * 1024 * 1024
+DEFAULT_MAX_REQUESTS_PER_MINUTE = 120
 _MIN_HTTP_RESPONSE_BYTES = 256
 _RESPONSE_TOO_LARGE = {
     "error": "HTTP response size limit exceeded",
@@ -92,7 +95,7 @@ class RunPayload(BaseModel):
     memory: dict[str, Any] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
     host_context: HostContext | None = None
-    include_trace: bool = True
+    include_trace: bool = False
 
 
 class TraceEventPayload(BaseModel):
@@ -120,6 +123,12 @@ class RunResponse(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
     trace_id: str
     trace: ExecutionTracePayload | None = None
+
+
+class GreetingResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    greeting_message: str | None
 
 
 class AgentErrorDetail(BaseModel):
@@ -155,7 +164,7 @@ class ResponseSizeLimitError(ValueError):
 
 
 def _public_execution_error_type(error: Exception) -> str:
-    """Return a stable Gabby error type without exposing extension class names."""
+    """Return a stable GabbyAI error type without exposing extension class names."""
     if isinstance(error, SkillIntegrityError):
         return "SkillIntegrityError"
     if isinstance(error, SkillRevokedError):
@@ -223,12 +232,17 @@ class BodySizeLimitMiddleware:
         max_bytes: int,
         timeout_seconds: float = DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS,
         run_capacity: _RunCapacity | None = None,
+        resumable_request_capacity: _RunCapacity | None = None,
     ) -> None:
         self.app = app
         self.max_bytes = max_bytes
         self.timeout_seconds = timeout_seconds
         self.run_capacity = run_capacity if run_capacity is not None else _RunCapacity(8)
-        self.resumable_request_capacity = _RunCapacity(self.run_capacity.limit)
+        self.resumable_request_capacity = (
+            resumable_request_capacity
+            if resumable_request_capacity is not None
+            else _RunCapacity(self.run_capacity.limit)
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -504,28 +518,37 @@ class ResponseSizeLimitMiddleware:
 class _RunCapacityLease:
     """One execution slot owned by the service instance."""
 
-    def __init__(self, capacity: _RunCapacity) -> None:
+    def __init__(
+        self, capacity: _RunCapacity, parent_lease: _RunCapacityLease | None = None
+    ) -> None:
         self._capacity = capacity
+        self._parent_lease = parent_lease
         self._released = False
 
     def release(self) -> None:
         if not self._released:
             self._released = True
             self._capacity.active -= 1
+            if self._parent_lease is not None:
+                self._parent_lease.release()
 
 
 class _RunCapacity:
-    """Non-blocking per-process admission control, shared by run and stream routes."""
+    """Non-blocking admission control, optionally bounded by a parent capacity."""
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int, *, parent: _RunCapacity | None = None) -> None:
         self.limit = limit
+        self.parent = parent
         self.active = 0
 
     def try_acquire(self) -> _RunCapacityLease | None:
         if self.active >= self.limit:
             return None
+        parent_lease = self.parent.try_acquire() if self.parent is not None else None
+        if self.parent is not None and parent_lease is None:
+            return None
         self.active += 1
-        return _RunCapacityLease(self)
+        return _RunCapacityLease(self, parent_lease)
 
 
 @dataclass(frozen=True, slots=True)
@@ -707,9 +730,9 @@ class _SQLiteStreamJournal:
         return result.result()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=5.0)
+        connection = sqlite3.connect(self.path, timeout=_STREAM_JOURNAL_BUSY_TIMEOUT_MS / 1000)
         connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute(f"PRAGMA busy_timeout={_STREAM_JOURNAL_BUSY_TIMEOUT_MS}")
         return connection
 
     def _initialize_sync(self) -> None:
@@ -931,14 +954,18 @@ class _SQLiteStreamJournal:
     def _read_after_sync(self, key: str, cursor: int) -> tuple[list[bytes], bool]:
         with closing(self._connect()) as connection, connection:
             rows = connection.execute(
-                "SELECT frame FROM gabby_stream_events "
-                "WHERE session_key=? AND event_id>? ORDER BY event_id",
-                (key, cursor),
+                "SELECT events.frame, sessions.finished_at "
+                "FROM gabby_stream_sessions AS sessions "
+                "LEFT JOIN gabby_stream_events AS events "
+                "ON events.session_key=sessions.session_key AND events.event_id>? "
+                "WHERE sessions.session_key=? ORDER BY events.event_id",
+                (cursor, key),
             ).fetchall()
-            status = connection.execute(
-                "SELECT finished_at FROM gabby_stream_sessions WHERE session_key=?", (key,)
-            ).fetchone()
-            return [bytes(row[0]) for row in rows], status is None or status[0] is not None
+            # Read frames and completion from one SQLite snapshot. The producer can
+            # finish between separate queries, making an incomplete read appear done.
+            return [bytes(row[0]) for row in rows if row[0] is not None], (
+                not rows or rows[0][1] is not None
+            )
 
     async def read_after(self, key: str, cursor: int) -> tuple[list[bytes], bool]:
         return await self._call(self._read_after_sync, key, cursor)
@@ -1109,6 +1136,60 @@ class _CapacityLimitedStreamingResponse(StreamingResponse):
                 self._lease.release()
 
 
+class SecurityHeadersMiddleware:
+    """Apply API response headers even to errors emitted before routing."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def add_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                defaults = (
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"cache-control", b"no-store"),
+                )
+                controlled = {name for name, _ in defaults}
+                headers = [
+                    (name, value)
+                    for name, value in message.get("headers", [])
+                    if name.lower() not in controlled
+                ]
+                headers.extend(defaults)
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, add_headers)
+
+
+class _RequestRateLimiter:
+    """Bound request frequency per identity within one worker."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._requests: dict[bytes, deque[float]] = {}
+
+    def retry_after(self, identity: str) -> int | None:
+        now = time.monotonic()
+        key = hashlib.sha256(identity.encode("utf-8")).digest()
+        # Bound retained identities without an unbounded cleanup scan per new caller.
+        if key not in self._requests and len(self._requests) >= 10_000:
+            self._requests.pop(next(iter(self._requests)))
+        times = self._requests.setdefault(key, deque())
+        while times and times[0] <= now - 60:
+            times.popleft()
+        if len(times) >= self.limit:
+            return max(1, math.ceil(60 - (now - times[0])))
+        times.append(now)
+        return None
+
+
 def create_app(
     agent: Agent,
     *,
@@ -1117,6 +1198,7 @@ def create_app(
     authenticator_timeout_seconds: float = DEFAULT_AUTHENTICATOR_TIMEOUT_SECONDS,
     max_response_bytes: int = DEFAULT_MAX_HTTP_RESPONSE_BYTES,
     max_concurrent_runs: int = 8,
+    max_requests_per_minute: int = DEFAULT_MAX_REQUESTS_PER_MINUTE,
     warm_sandbox_pool_size: int = 0,
     max_resumable_streams: int | None = None,
     stream_session_ttl_seconds: float = 600.0,
@@ -1126,19 +1208,28 @@ def create_app(
     run_scopes: tuple[str, ...] = (),
     stream_scopes: tuple[str, ...] = (),
     allow_unauthenticated: bool = False,
+    expose_docs: bool = False,
+    request_guard: Callable[[Request], None] | None = None,
+    shared_run_capacity: _RunCapacity | None = None,
+    shared_resumable_request_capacity: _RunCapacity | None = None,
 ) -> FastAPI:
     """Create the HTTP API around an already constructed agent.
 
     Request bodies are bounded by ``max_request_bytes`` and
     ``request_body_timeout_seconds`` before authentication or execution begins.
     ``authenticator_timeout_seconds`` bounds each custom authentication call.
+    ``max_requests_per_minute`` bounds calls by peer and authenticated principal within this
+    worker. API documentation is disabled unless ``expose_docs`` is true.
     ``run_scopes`` and ``stream_scopes`` require every configured principal scope on
-    their respective routes; both default to no additional scope requirement. Supply either
-    ``stream_journal_path`` for Gabby's owned same-host SQLite journal or ``stream_journal`` for
-    a host-owned backend implementing :class:`StreamJournal`. Gabby manages the SQLite journal's
+    their respective routes; the greeting route uses ``run_scopes``. Both default to no additional
+    scope requirement. Supply either
+    ``stream_journal_path`` for GabbyAI's owned same-host SQLite journal or ``stream_journal`` for
+    a host-owned backend implementing :class:`StreamJournal`. GabbyAI manages the SQLite journal's
     lifecycle; injected journal lifecycle remains with the host. ``warm_sandbox_pool_size`` can
     prestart single-use Linux containers for a workspace-free sandbox profile; the pool is owned by
-    this app's lifespan and each worker process has its own pool.
+    this app's lifespan and each worker process has its own pool. An optional ``request_guard``
+    runs after authentication and before agent execution; shared capacities let a routing host
+    apply one admission limit across several agent apps.
     """
     if (
         isinstance(max_request_bytes, bool)
@@ -1156,6 +1247,14 @@ def create_app(
         or max_concurrent_runs < 1
     ):
         raise ValueError("max_concurrent_runs must be a positive integer")
+    if (
+        isinstance(max_requests_per_minute, bool)
+        or not isinstance(max_requests_per_minute, int)
+        or max_requests_per_minute < 1
+    ):
+        raise ValueError("max_requests_per_minute must be a positive integer")
+    if not isinstance(expose_docs, bool):
+        raise ValueError("expose_docs must be a boolean")
     if (
         isinstance(warm_sandbox_pool_size, bool)
         or not isinstance(warm_sandbox_pool_size, int)
@@ -1196,6 +1295,14 @@ def create_app(
     required_stream_scopes = _validate_required_scopes(stream_scopes, name="stream_scopes")
     if (required_run_scopes or required_stream_scopes) and authenticator is None:
         raise ValueError("run_scopes and stream_scopes require an authenticator")
+    if request_guard is not None and not callable(request_guard):
+        raise ValueError("request_guard must be callable")
+    if shared_run_capacity is not None and not isinstance(shared_run_capacity, _RunCapacity):
+        raise ValueError("shared_run_capacity must be a run capacity instance")
+    if shared_resumable_request_capacity is not None and not isinstance(
+        shared_resumable_request_capacity, _RunCapacity
+    ):
+        raise ValueError("shared_resumable_request_capacity must be a run capacity instance")
 
     run_timeout = agent.definition.policies.get("timeout_seconds", 120.0)
     active_session_ttl = max(float(stream_session_ttl_seconds), float(run_timeout) * 2 + 30)
@@ -1254,19 +1361,43 @@ def create_app(
                     if owned_stream_journal is not None:
                         owned_stream_journal.close()
 
-    app = FastAPI(title="Gabby Agent API", version="1.0.0", lifespan=lifespan)
-    run_capacity = _RunCapacity(max_concurrent_runs)
+    app = FastAPI(
+        title="GabbyAI Agent API",
+        version="1.0.0",
+        lifespan=lifespan,
+        docs_url="/docs" if expose_docs else None,
+        redoc_url="/redoc" if expose_docs else None,
+        openapi_url="/openapi.json" if expose_docs else None,
+    )
+    peer_rate_limiter = _RequestRateLimiter(max_requests_per_minute)
+    principal_rate_limiter = _RequestRateLimiter(max_requests_per_minute)
+    run_capacity = (
+        shared_run_capacity
+        if shared_run_capacity is not None
+        else _RunCapacity(max_concurrent_runs)
+    )
     app.add_middleware(
         BodySizeLimitMiddleware,
         max_bytes=max_request_bytes,
         timeout_seconds=float(request_body_timeout_seconds),
         run_capacity=run_capacity,
+        resumable_request_capacity=shared_resumable_request_capacity,
     )
     app.add_middleware(ResponseSizeLimitMiddleware, max_bytes=max_response_bytes)
+    app.add_middleware(SecurityHeadersMiddleware)
 
     async def authenticate_request(
         request: Request, required_scopes: frozenset[str]
     ) -> Principal | None:
+        client = request.client
+        peer = client.host if client is not None else "unknown"
+        retry_after = peer_rate_limiter.retry_after(peer)
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="request rate limit exceeded",
+                headers={"Retry-After": str(retry_after)},
+            )
         if authenticator is None:
             return None
         try:
@@ -1292,6 +1423,15 @@ def create_app(
             )
         if not required_scopes.issubset(principal.scopes):
             raise HTTPException(status_code=403, detail="required scope is missing")
+        retry_after = principal_rate_limiter.retry_after(
+            f"{principal.tenant_id or ''}:{principal.subject}"
+        )
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="request rate limit exceeded",
+                headers={"Retry-After": str(retry_after)},
+            )
         request.state.gabby_principal = principal
         return principal
 
@@ -1307,6 +1447,17 @@ def create_app(
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get(
+        "/v1/agents/{agent_name}/greeting",
+        response_model=GreetingResponse,
+        responses={404: {"description": "Agent not found"}},
+        dependencies=authentication_dependencies(required_run_scopes),
+    )
+    async def get_agent_greeting(agent_name: str) -> GreetingResponse:
+        if agent_name != agent.definition.name:
+            raise HTTPException(status_code=404, detail="agent not found")
+        return GreetingResponse(greeting_message=agent.definition.greeting_message)
 
     @app.post(
         "/v1/agents/{agent_name}/run",
@@ -1326,6 +1477,8 @@ def create_app(
         payload: RunPayload,
         http_request: Request,
     ) -> Response:
+        if request_guard is not None:
+            request_guard(http_request)
         if agent_name != agent.definition.name:
             raise HTTPException(status_code=404, detail="agent not found")
         lease = http_request.scope.get("state", {}).get("_gabby_run_capacity_lease")
@@ -1434,6 +1587,8 @@ def create_app(
         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
         last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
     ) -> StreamingResponse:
+        if request_guard is not None:
+            request_guard(http_request)
         if agent_name != agent.definition.name:
             raise HTTPException(status_code=404, detail="agent not found")
         capacity_state = http_request.scope.get("state", {})
@@ -1642,12 +1797,12 @@ def create_app(
                     replay_session(),
                     lease=lease,
                     media_type="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                    headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
                 )
             return StreamingResponse(
                 replay_session(),
                 media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
             )
 
         async def event_stream() -> AsyncIterator[bytes]:
@@ -1754,7 +1909,7 @@ def create_app(
                 event_stream(),
                 lease=lease,
                 media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
             )
         except BaseException:
             if owns_lease:
@@ -1774,6 +1929,7 @@ def serve(
     authenticator_timeout_seconds: float = DEFAULT_AUTHENTICATOR_TIMEOUT_SECONDS,
     max_response_bytes: int = DEFAULT_MAX_HTTP_RESPONSE_BYTES,
     max_concurrent_runs: int = 8,
+    max_requests_per_minute: int = DEFAULT_MAX_REQUESTS_PER_MINUTE,
     warm_sandbox_pool_size: int = 0,
     max_resumable_streams: int | None = None,
     stream_session_ttl_seconds: float = 600.0,
@@ -1784,6 +1940,7 @@ def serve(
     bearer_scopes: frozenset[str] = frozenset(),
     run_scopes: tuple[str, ...] = (),
     stream_scopes: tuple[str, ...] = (),
+    expose_docs: bool = False,
 ) -> None:
     import uvicorn
 
@@ -1805,6 +1962,7 @@ def serve(
         authenticator_timeout_seconds=authenticator_timeout_seconds,
         max_response_bytes=max_response_bytes,
         max_concurrent_runs=max_concurrent_runs,
+        max_requests_per_minute=max_requests_per_minute,
         warm_sandbox_pool_size=warm_sandbox_pool_size,
         max_resumable_streams=max_resumable_streams,
         stream_session_ttl_seconds=stream_session_ttl_seconds,
@@ -1813,6 +1971,7 @@ def serve(
         authenticator=authenticator,
         run_scopes=run_scopes,
         stream_scopes=stream_scopes,
+        expose_docs=expose_docs,
         allow_unauthenticated=local_host and authenticator is None,
     )
     uvicorn.run(app, host=host, port=port, log_level="info")

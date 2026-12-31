@@ -208,6 +208,7 @@ async def test_fastapi_stateless_run_and_health_routes() -> None:
             "/v1/agents/test-agent/run",
             json={
                 "input": "hello",
+                "include_trace": True,
                 "context": {"x": 1},
                 "host_context": {
                     "user_preferences": {"locale": "en-AU"},
@@ -314,6 +315,75 @@ async def test_sqlite_stream_journal_replays_between_app_instances(tmp_path: Pat
     assert replay.content == first.content
     assert first_model.stream_calls == 1
     assert second_model.stream_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_sqlite_stream_journal_read_uses_one_completion_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journal = _SQLiteStreamJournal(tmp_path / "streams.sqlite3")
+    key = "completion-snapshot"
+    await journal.initialize()
+    try:
+        await journal.get_or_create(
+            key,
+            "request-fingerprint",
+            "principal-hash",
+            last_event_id=0,
+            max_sessions=1,
+            max_response_bytes=1024,
+            ttl_seconds=600,
+            active_ttl_seconds=60,
+        )
+        assert await journal.append(key, b"first", max_bytes=1024)
+        original_connect = journal._connect
+        interleaved = False
+
+        class InterleavedCursor:
+            def __init__(self, rows: list[Any]) -> None:
+                self.rows = rows
+
+            def fetchall(self) -> list[Any]:
+                nonlocal interleaved
+                interleaved = True
+                assert journal._append_sync(key, b"second", 1024)
+                journal._finish_sync(key)
+                return self.rows
+
+        class InterleavedConnection:
+            def __init__(self) -> None:
+                self.connection = original_connect()
+
+            def __enter__(self) -> InterleavedConnection:
+                self.connection.__enter__()
+                return self
+
+            def __exit__(self, *args: Any) -> Any:
+                return self.connection.__exit__(*args)
+
+            def close(self) -> None:
+                self.connection.close()
+
+            def commit(self) -> None:
+                self.connection.commit()
+
+            def rollback(self) -> None:
+                self.connection.rollback()
+
+            def execute(self, query: str, params: Any = ()) -> Any:
+                cursor = self.connection.execute(query, params)
+                if not interleaved and query.startswith("SELECT"):
+                    return InterleavedCursor(cursor.fetchall())
+                return cursor
+
+        monkeypatch.setattr(journal, "_connect", InterleavedConnection)
+        frames, done = await journal.read_after(key, 0)
+        assert interleaved
+        assert frames == [b"first"]
+        assert not done
+        assert await journal.read_after(key, 1) == ([b"second"], True)
+    finally:
+        journal.close()
 
 
 @pytest.mark.asyncio
@@ -554,7 +624,7 @@ async def test_sqlite_stream_journal_attaches_to_live_run_from_another_app(
         async def stream(self, **_: Any) -> Any:
             self.stream_calls += 1
             self.started.set()
-            yield ModelStreamDelta(content_delta="first")
+            yield ModelStreamDelta(content_delta="first ")
             await self.release.wait()
             yield ModelStreamDelta(content_delta="last")
 
@@ -718,7 +788,7 @@ async def test_idempotent_stream_can_reattach_at_full_execution_capacity() -> No
         async def stream(self, **_: Any) -> Any:
             self.stream_calls += 1
             self.started.set()
-            yield ModelStreamDelta(content_delta="first")
+            yield ModelStreamDelta(content_delta="first ")
             await self.release.wait()
             yield ModelStreamDelta(content_delta="last")
 
@@ -928,9 +998,9 @@ async def test_fastapi_sse_stream_emits_typed_events_and_completion() -> None:
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
-    assert "Cache-Control" in response.headers and response.headers["cache-control"] == "no-cache"
+    assert "Cache-Control" in response.headers and response.headers["cache-control"] == "no-store"
     assert "event: run_started\n" in response.text
-    assert 'event: text_delta\ndata: {"type":"text_delta","data":{"text":"o"}}' in response.text
+    assert 'event: text_delta\ndata: {"type":"text_delta","data":{"text":"ok"}}' in response.text
     assert "event: completed\n" in response.text
     assert '"output":"ok"' in response.text
 
@@ -985,7 +1055,7 @@ async def test_fastapi_sse_stream_sends_sanitized_error_event() -> None:
 
     assert response.status_code == 200
     assert "event: error\n" in response.text
-    assert "partial provider output" in response.text
+    assert "partial provider output" not in response.text
     assert '"error":"agent execution failed"' in response.text
     assert '"error_type":"AgentExecutionError"' in response.text
     assert "ProviderCredentialParseFailure" not in response.text
@@ -1004,7 +1074,7 @@ async def test_sse_transport_send_failure_cancels_run_and_releases_capacity() ->
 
         async def stream(self, **_: Any) -> Any:
             try:
-                yield ModelStreamDelta(content_delta="transport-failure marker")
+                yield ModelStreamDelta(content_delta="transport-failure marker ")
                 await asyncio.Event().wait()
             finally:
                 provider_cancelled.set()
@@ -1104,7 +1174,7 @@ async def test_sse_run_deadline_emits_error_and_releases_capacity() -> None:
     ):
         response = await client.post("/v1/agents/test-agent/stream", json={"input": "slow"})
         assert response.status_code == 200
-        assert "partial before timeout" in response.text
+        assert "partial before timeout" not in response.text
         assert '"error_type":"AgentRuntimeError"' in response.text
         assert "event: completed\n" not in response.text
         assert provider_started.is_set()
@@ -1143,7 +1213,10 @@ async def test_sse_retry_starts_a_fresh_stateless_execution() -> None:
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
     ):
         responses = [
-            await client.post("/v1/agents/test-agent/stream", json={"input": "fresh task"})
+            await client.post(
+                "/v1/agents/test-agent/stream",
+                json={"input": "fresh task", "include_trace": True},
+            )
             for _ in range(2)
         ]
 
@@ -1170,6 +1243,8 @@ async def test_fastapi_sse_keepalive_and_disconnect_cancel_provider_stream(
     monkeypatch.setattr("gabby.server._SSE_KEEPALIVE_INTERVAL_SECONDS", 0.01)
     provider_started = asyncio.Event()
     provider_cancelled = asyncio.Event()
+    disconnect = asyncio.Event()
+    sent: list[Message] = []
 
     class BlockingStreamModel:
         name = "blocking-stream"
@@ -1180,7 +1255,7 @@ async def test_fastapi_sse_keepalive_and_disconnect_cancel_provider_stream(
         async def stream(self, **_: Any) -> Any:
             provider_started.set()
             try:
-                yield ModelStreamDelta(content_delta="first chunk")
+                yield ModelStreamDelta(content_delta="first chunk ")
                 await asyncio.Event().wait()
             finally:
                 provider_cancelled.set()
@@ -1196,18 +1271,57 @@ async def test_fastapi_sse_keepalive_and_disconnect_cancel_provider_stream(
         for route in app.routes
         if isinstance(route, APIRoute) and route.path == "/v1/agents/{agent_name}/stream"
     )
+
+    async def receive() -> Message:
+        await disconnect.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+        if message["type"] != "http.response.body":
+            return
+        streamed = b"".join(
+            item.get("body", b"") for item in sent if item["type"] == "http.response.body"
+        )
+        if all(
+            marker in streamed for marker in (b"event: run_started", b"first chunk", b": keepalive")
+        ):
+            disconnect.set()
+
+    scope = cast(
+        Scope,
+        {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/v1/agents/test-agent/stream",
+            "raw_path": b"/v1/agents/test-agent/stream",
+            "query_string": b"",
+            "root_path": "",
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+            "server": ("test", 80),
+        },
+    )
+
     async with app.router.lifespan_context(app):
         response = await stream_route.endpoint(
             "test-agent", RunPayload(input="hello"), _request_with_principal()
         )
-        body = response.body_iterator
-        assert b"event: run_started" in await anext(body)
-        chunk = (await anext(body)).decode("utf-8")
-        assert "first chunk" in chunk
-        assert provider_started.is_set()
-        assert await anext(body) == b": keepalive\n\n"
-        await body.aclose()
-        await asyncio.wait_for(provider_cancelled.wait(), timeout=1)
+        # Exercise the transport's disconnect cancellation instead of directly closing the
+        # response iterator, which bypasses Starlette's response task lifecycle.
+        await asyncio.wait_for(response(scope, receive, send), timeout=5)
+        await asyncio.wait_for(provider_cancelled.wait(), timeout=2)
+
+    streamed = b"".join(
+        message.get("body", b"") for message in sent if message["type"] == "http.response.body"
+    )
+    assert b"event: run_started" in streamed
+    assert b"first chunk" in streamed
+    assert b": keepalive\n\n" in streamed
+    assert provider_started.is_set()
 
 
 @pytest.mark.asyncio
@@ -1224,7 +1338,7 @@ async def test_sse_asgi_disconnect_cancels_run_and_releases_capacity() -> None:
         async def stream(self, **_: Any) -> Any:
             provider_started.set()
             try:
-                yield ModelStreamDelta(content_delta="disconnect marker")
+                yield ModelStreamDelta(content_delta="disconnect marker ")
                 await asyncio.Event().wait()
             finally:
                 provider_cancelled.set()
@@ -1688,6 +1802,8 @@ def test_bearer_token_validation_and_environment_loading(monkeypatch: pytest.Mon
         Principal(" ")
     with pytest.raises(ValueError, match="scope tokens"):
         Principal("caller", frozenset({"bad scope"}))
+    with pytest.raises(ValueError, match="tenant_id"):
+        Principal("caller", tenant_id=" tenant ")
 
 
 @pytest.mark.asyncio

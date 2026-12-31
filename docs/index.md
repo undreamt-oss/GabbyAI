@@ -1,3 +1,42 @@
+---
+layout: home
+
+hero:
+  name: GabbyAI
+  text: Build agents with clear boundaries.
+  tagline: Define agent capabilities, govern tool access and run tasks within explicit limits.
+  image:
+    src: /assets/logo/svg/Background=No%20Fill.svg
+    alt: GabbyAI
+  actions:
+    - theme: brand
+      text: Start with the user guide
+      link: /README_GUIDE
+    - theme: alt
+      text: Explore all features
+      link: /FEATURES
+    - theme: alt
+      text: Understand the architecture
+      link: /ARCHITECTURE
+
+features:
+  - title: Get started
+    details: Install GabbyAI, configure an agent and run it through the Python or HTTP interface.
+    link: /FEATURES
+    linkText: Feature catalog
+  - title: Understand the runtime
+    details: Follow the request lifecycle, state ownership, policy checks and public contracts.
+    link: /ARCHITECTURE
+    linkText: Architecture
+  - title: Add capabilities
+    details: Explore providers, tools, personas, approvals, skills, knowledge and structured output.
+    link: /PERSONA_BUILDER
+    linkText: Explore capabilities
+  - title: Operate with care
+    details: Review the threat model, deployment boundaries and operational responsibilities.
+    link: /THREAT_MODEL
+    linkText: Threat model
+---
 <!--
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -10,90 +49,32 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby Documentation
+## Release and compatibility
 
-This is the entry point for Gabby's user, architecture, operator, and contributor documentation.
-Gabby is an Agent Runtime and Governance Framework: it lets developers define agent
-capabilities, govern tool use, and execute requests within explicit runtime contracts. Execution is
-stateless between requests; the consuming application owns conversation history and durable memory.
-It is designed to complement orchestration frameworks such as LangChain, CrewAI, and IBM BeeAI:
-those frameworks can coordinate agents and workflows, while Gabby supplies governed execution for
-configured agent requests. Gabby is not intended to replace the host application's orchestration layer.
+GabbyAI is pre-1.0 beta software. The source version is declared in `pyproject.toml`; check the
+[release notes](/CHANGELOG) for the exact version and changes. The [API stability policy](/API_STABILITY)
+identifies beta-supported interfaces and separates them from experimental extensions. Automated
+validation is scoped to documented checks and does not certify a deployment. Review the
+[threat model](/THREAT_MODEL), [operations guide](/OPERATIONS), and [release validation](/CI) before
+deployment.
 
-Gabby is maintained in the `undreamt-oss` GitHub organization. The README introduces the project,
-architecture documents explain ownership and contracts, focused guides explain capabilities, and the
-roadmap and scorecard separate implementation from release evidence.
+## More to explore
 
-## Start here
+- [Specialist development workflow](/SPECIALIST_DEVELOPMENT)
+- [Knowledge and evaluation](/FEATURES#knowledge-retrieval-and-evaluation), [examples](/EXAMPLES), and [starter bundles](/STARTER_BUNDLES)
+- [Runtime integrations](/INTEGRATIONS), [language SDKs](https://github.com/undreamt-oss/gabby/tree/main/sdks), and [host-orchestrated pipelines](/HOST_ORCHESTRATED_PIPELINES)
+- [Contributing guide](/CONTRIBUTING) and [architecture decisions](/architecture/adr/README)
+- [CI and release validation](/CI) and [release procedure](/RELEASING)
+- [Build or preview this documentation](/BUILDING_DOCS)
 
-- [Project overview and quick start](../README.md) — understand Gabby's governance and execution
-  boundary and run the offline starter flow.
-- [Complete user guide](README_GUIDE.md) — install Gabby, configure providers, define agents, use
-  skills, tools, and knowledge, and use the Python and HTTP interfaces.
-- [Examples](../examples/README.md) — runnable offline examples and a hosted-service example.
-- [CLI and API guide](../README.md#cli-and-api) — use the `gabby` developer command line and
-  local service.
-- [Python HTTP client](CLIENT.md) — call the stateless HTTP API from another Python application.
-- [Multi-language HTTP/SSE clients](../sdks/README.md) — call Gabby from TypeScript/Node.js, Go,
-  or Rust.
-- [Runtime integrations](INTEGRATIONS.md) — connect MCP servers, OpenTelemetry, signed audit
-  evidence, LangGraph, CrewAI, and n8n.
+## Join the Undreamt community
 
-## Architecture and contracts
-
-- [Architecture overview](ARCHITECTURE.md) — component ownership, request lifecycle, state
-  boundaries, policy enforcement, and deployment interfaces.
-- [Extension contracts](EXTENSION_CONTRACTS.md) — interface responsibilities, lifecycle ownership,
-  concurrency, and failure behavior.
-- [Extension guide](EXTENSIONS.md) — build providers, tools, retrievers, policies, and other
-  replaceable components.
-- [API stability policy](API_STABILITY.md) — current pre-1.0 compatibility rules.
-- [Proposed compatibility contract](COMPATIBILITY.md) — candidate public contract for a future 1.0
-  release; it is not in force during 0.x.
-- [Architecture decision records](architecture/adr/README.md) — accepted design choices and their
-  consequences.
-
-## Capabilities
-
-- [Starter skill bundles](../bundles/README.md) — reviewed source templates and signed release
-  bundle installation.
-- [Skill registry](SKILL_REGISTRY.md) — skill structure, exact versions, packages, signatures,
-  trust, and registry operations.
-- [Structured output](STRUCTURED_OUTPUT.md) — JSON Schema contracts for agent responses.
-- [Approval handling](APPROVALS.md) — host-owned approval decisions and audit records.
-- [SQLite data tool](SQLITE_DATA.md) — bounded read-only SQL against a host-selected database.
-- [Sandboxed Python tool](PYTHON_TOOL.md) — execute bounded Python in a per-run container.
-
-## Operations and security
-
-- [Threat model](THREAT_MODEL.md) — trust boundaries, implemented controls, and residual risks.
-- [Operations guide](OPERATIONS.md) — authentication, resource limits, storage, tracing, and
-  deployment responsibilities.
-- [Scaling and operational tradeoffs](SCALING_AND_OPERATIONS.md) — sync callbacks, vector scale,
-  streaming, platform gates, and schema prototyping.
-- [Container deployment](DEPLOYMENT_CONTAINER.md) and [Kubernetes reference](DEPLOYMENT_KUBERNETES.md).
-- [Security policy](../SECURITY.md) — private vulnerability reporting.
-
-## Contributing and release readiness
-
-- [Contributing](../CONTRIBUTING.md) — development environment, required checks, and change
-  expectations.
-- [AI usage guide](AI_USAGE.md) — responsible use of AI tools while contributing, including review,
-  validation, and data protection.
-- [Repository governance](REPOSITORY_GOVERNANCE.md) — Gabby's contribution safeguards and repository
-  settings maintainers must verify.
-- [Release procedure](RELEASING.md) — tag validation, build, attestations, and PyPI publishing.
-- [Project roadmap](../ROADMAP.md) and [readiness scorecard](PROJECT_SCORECARD.md) — current
-  implementation evidence and open release gates.
-
-## Release status
-
-Gabby is pre-1.0 alpha software. Local tests and static checks establish only the behaviors they
-exercise; they do not certify a hosted deployment, every model/provider combination, or every
-container host and engine. Review the threat model and scorecard before using sensitive data or
-making production claims. See [the 0.1.0a1 release notes](../CHANGELOG.md) for the scope of the
-planned first alpha.
+[![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/jMPraFRht)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/company/undreamt-oss/)
+[![X](https://img.shields.io/badge/X-000000?style=for-the-badge&logo=twitter&logoColor=white)](https://x.com/undreamt_oss)
+[![YouTube](https://img.shields.io/badge/YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtube.com/@undreamt.community)
+[![Instagram](https://img.shields.io/badge/Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/undreamt_oss/)
+[![Email](https://img.shields.io/badge/Email-D14836?style=for-the-badge&logo=gmail&logoColor=white)](mailto:community@undreamt.in)

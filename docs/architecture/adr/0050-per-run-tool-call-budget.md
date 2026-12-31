@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -52,4 +51,4 @@ bounds, and sandbox controls remain necessary.
 
 This adds a pre-1.0 policy. Shared YAML and in-memory definition validation reject values outside
 the supported range. Runtime tests verify an over-budget batch fails before any handler executes.
-See the [agent configuration guide](../../../README.md) and [ADR 0040](0040-reject-unknown-owned-config-fields.md).
+See the [agent configuration guide](../../README_GUIDE.md) and [ADR 0040](0040-reject-unknown-owned-config-fields.md).

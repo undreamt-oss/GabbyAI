@@ -29,13 +29,16 @@ instructions: |
 
 policies:
   allowed_tools: [shell_run]
+  allowed_permissions: [shell.execute]
+  require_sandbox: true
   max_steps: 6
   max_tool_calls: 6
   timeout_seconds: 60
 
 sandbox:
   engine: docker
-  image: replace-with-approved-git-image:version
+  image: replace-with-approved-git-image@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  require_image_digest: true
   keepalive_argv: [sleep, infinity]
   workspace:
     path: ./workspace

@@ -15,8 +15,87 @@
 """Tests for repository documentation policy checks."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
-from scripts.check_documentation import architecture_decision_errors
+import pytest
+
+from scripts import check_documentation
+from scripts.check_documentation import architecture_decision_errors, markdown_errors
+
+
+def test_markdown_heading_check_rejects_legacy_license_comment_terminator(
+    tmp_path: Path,
+) -> None:
+    document = tmp_path / "example.md"
+    document.write_text("-->\n\n# Example\n", encoding="utf-8")
+
+    errors = markdown_errors(document)
+
+    assert any("must begin with an H1 heading" in error for error in errors)
+
+
+def test_repository_homepages_keep_h1_inside_their_layout_wrappers() -> None:
+    root = Path(__file__).resolve().parents[1]
+
+    for document in (root / "README.md", root / "docs" / "index.md"):
+        errors = markdown_errors(document)
+
+        assert not any("must begin with an H1 heading" in error for error in errors)
+
+
+def test_markdown_files_only_include_tracked_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tracked = tmp_path / "docs" / "guide.md"
+    untracked = tmp_path / ".agents" / "skills" / "local.md"
+    tracked.parent.mkdir(parents=True)
+    untracked.parent.mkdir(parents=True)
+    tracked.touch()
+    untracked.touch()
+    monkeypatch.setattr(check_documentation, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        check_documentation.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(stdout=b"docs/guide.md\0"),
+    )
+
+    assert check_documentation.markdown_files() == [tracked]
+
+
+def test_vitepress_home_requires_a_nonempty_hero_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    document = docs / "index.md"
+    monkeypatch.setattr(check_documentation, "ROOT", tmp_path)
+
+    document.write_text(
+        "---\nlayout: home\nhero:\n  name: GabbyAI\n  text: Build agents\n---\n\n## Status\n",
+        encoding="utf-8",
+    )
+    assert not any("must begin with an H1 heading" in error for error in markdown_errors(document))
+
+    document.write_text(
+        "---\nlayout: home\nhero:\n  name: GabbyAI\n  text:\n---\n\n## Status\n",
+        encoding="utf-8",
+    )
+    assert any("must begin with an H1 heading" in error for error in markdown_errors(document))
+
+
+def test_root_relative_site_routes_and_relative_links_resolve(tmp_path: Path) -> None:
+    related = tmp_path / "related.md"
+    related.write_text("# Related\n", encoding="utf-8")
+    document = tmp_path / "page.md"
+    document.write_text(
+        "# Page\n\n[Feature](/FEATURES)\n[Related](related.md)\n",
+        encoding="utf-8",
+    )
+
+    errors = markdown_errors(document)
+
+    assert not any("local link does not exist" in error for error in errors)
+    assert not any("must begin with an H1 heading" in error for error in errors)
 
 
 def test_architecture_decisions_require_unique_numbered_index_entries(tmp_path: Path) -> None:

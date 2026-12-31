@@ -10,16 +10,98 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Operating Gabby
+# Operating GabbyAI
 
-This guide documents the current service contract and deployment responsibilities. Gabby is
-pre-release software; the guidance here is not evidence that a deployment is production-certified.
+This guide documents the service contract and deployment responsibilities for the v0.1.x beta line.
+GabbyAI is pre-1.0 software; this guidance does not certify a deployment.
 Review the [threat model](THREAT_MODEL.md) and validate the actual host, container engine, provider,
 and network path used in deployment.
+
+## Install and verify the package
+
+The distribution is `gabby-ai`; the import package and CLI are `gabby`. Package metadata requires
+Python 3.11–3.14, and CI exercises CPython. Install a published version and only the extras needed
+by the deployment:
+
+```sh
+python -m pip install gabby-ai
+python -m pip install "gabby-ai[server,auth,skill-signing]"
+python -m pip check
+gabby --help
+```
+
+For reproducible deployments, pin a published version and its required extras in the host's lock
+file. The `server` extra adds the ASGI runner, `auth` adds JWT verification,
+and `skill-signing` adds Ed25519 support. Other extras (`mcp`, `opentelemetry`, `trace`, `crewai`,
+`windows-sandbox`) install only their named integrations. The wheel and source distribution are
+built from the tagged commit and checked by the [release workflow](RELEASING.md); the generated
+TypeScript, Go, and Rust clients are GitHub release archives, not package-registry publications.
+
+## Platform and evidence boundary
+
+| Surface | Declared or configured target | Evidence and limit |
+|---|---|---|
+| Python | 3.11–3.14, Linux/macOS/Windows | Release CI defines the full 12-combination suite. The latest recorded local full run on Linux/Python 3.14 had 1,708 passed, 27 skipped, and 90.21% coverage; review the exact tag's hosted matrix before claiming it passed. |
+| Linux sandbox | Docker and Podman, CLI and API adapters | Real-engine acceptance exists for Linux; rerun the release gate and target-host checks. Container behavior also depends on engine version, image, mounts, and daemon policy. |
+| macOS and Windows sandbox | Docker Desktop or native Windows Docker where configured | Live acceptance is manual and unverified for this release until recorded on the target host. Native Windows containers require Hyper-V isolation and Docker Engine 29.1.4 or newer. |
+| Other sandbox runtimes | Custom `EngineAdapter`; installed OCI runtime such as gVisor | Extension points exist, but GabbyAI does not ship or certify the external runtime. The host must validate isolation and cleanup. |
+
+The [CI matrix](CI.md) is configured coverage, not proof of a passing future tag. Hosted model and
+reranker integrations require separate live checks with the selected provider and model. The
+[feature catalog](FEATURES.md#capability-classification) distinguishes core, optional,
+experimental, and host-owned capabilities.
+
+## Host and deployment responsibilities
+
+| Responsibility | What GabbyAI provides | What the host must do |
+|---|---|---|
+| Identity and authentication | A single-token CLI boundary and optional JWT/OIDC or injected authenticator hooks. | Establish caller identity, configure an issuer/audience and route scopes, protect tokens, and validate the actual ingress path. |
+| Tenant isolation | Verified tenant-claim matching for optional fixed embedded routes and runtime capability checks. | Authorize every tenant's route, model, tools, retrieval scope, files, and storage; use separate processes when shared-process isolation is inadequate. |
+| Durable state | Local SQLite stores and journals plus injected storage contracts. | Own conversations and memory, backups, migrations, retention, restores, and shared-state consistency. |
+| Fleet-wide quotas | Per-process admission and worker-local rate limits with 429 responses. | Enforce shared quotas and connection limits at the ingress or an external limiter; define client retry policy. |
+| Infrastructure | ASGI app, health endpoint, and Compose/Nginx/Kubernetes references. | Supply TLS, networking, process supervision, container engine, image provenance, capacity, and target-host acceptance. `/health` alone is not dependency health. |
+| Secrets | Credential lookup and rejection of credentials in agent YAML. | Store, rotate, and distribute model keys, publisher keys, database credentials, and API tokens outside the repository and images. |
+| Monitoring | Optional traces, OpenTelemetry, signed audit, and LF TRACE exporters. | Configure exporters, alerts, access controls, retention, deletion, and incident response; do not log sensitive bodies by default. |
+
+## Upgrade within the v0.1.x beta line
+
+1. Read the [release notes](/CHANGELOG) and the
+   [v0.1.x compatibility policy](API_STABILITY.md). The policy applies to the beta-supported
+   interfaces listed in the document; other interfaces remain experimental.
+2. Pin the target package version and extras in the host environment. Validate source agent and
+   skill YAML with `gabby validate`; for installed skills, supply the trusted key directory and
+   host-owned tool registrations that the agent needs. Before serving, run the installed-registry
+   audit command in [skill publisher revocations](#enforce-skill-publisher-revocations). Rebuild
+   clients from the matching release archives.
+3. Keep a backup of local SQLite knowledge, revocation, and stream-journal files. Exercise restore
+   and expiry behavior before replacing a running service; a process restart does not resume an
+   interrupted model run.
+4. Run the release matrix and the live provider, sandbox, authentication, tenant, ingress, and
+   cancellation checks that match the actual deployment. Roll out behind a limited traffic slice;
+   monitor 401/403/429/503 responses, execution errors, latency, and resource use.
+
+The core distribution no longer includes local model-weight loaders, specialized document parsers,
+or built-in PostgreSQL stores. Hosts must supply those through documented extension contracts if
+needed. The optional greeting is host-displayed text and is not inserted into a model prompt or
+run result. See the [feature catalog](FEATURES.md) for the current surface.
+
+## Performance and known limits
+
+The committed [v0.1.0 baseline](PERFORMANCE.md) uses an in-process mock model. The targeted
+1,000-document in-memory BM25 metadata-filter workload improved from 0.309 ms to 0.090 ms p50 and
+from 0.332 ms to 0.103 ms p95 on one Linux/Python 3.14 host; see the
+[comparison](performance/v0.1.0-retrieval-optimization.md). The optimization adds a bounded metadata
+index and retained memory. These numbers exclude model/network latency, real container startup,
+SQLite vector scanning, and ingress overhead. Load-test the actual provider, corpus, sandbox, and
+worker count before setting capacity or latency targets.
+
+Known operational limits include process-local capacity and rate controls; single-host SQLite
+backends; exact-scan SQLite vector search; non-interruptible synchronous callbacks already running;
+host-dependent sandbox guarantees; and experimental public interfaces outside the named v0.1.x
+contract. Keep these limits in the deployment runbook and use the checks below for each subsystem.
 
 ## Service boundary
 
@@ -34,11 +116,17 @@ GABBY_API_TOKEN=... MODEL_API_KEY=... gabby serve ./agent.yaml \
   --max-response-bytes 4194304
 ```
 
+`gabby serve` does not expose tenant-route or model-alias selection. An embedded Python ASGI host
+can instead use [`create_multi_tenant_app()`](MULTI_TENANT_ROUTING.md) to dispatch among fixed,
+preconstructed tenant routes and model aliases. That router shares one process-level admission cap;
+it does not isolate host-provided tools, retrievers, credentials, or storage. Use tenant-specific
+resources and separate deployments when process isolation is required.
+
 `--max-request-bytes` bounds each accepted request body; the default is 1,000,000 bytes. Set the
 limit to match the largest context payload your clients need to submit. `--request-body-timeout`
 bounds the total time allowed to receive that body; its default is 30 seconds. An incomplete body
 that exceeds this deadline gets HTTP 408 after a request slot is acquired and before authentication
-or execution; Gabby closes the HTTP/1 connection or ends the HTTP/2 stream. Embedded `create_app`
+or execution; GabbyAI closes the HTTP/1 connection or ends the HTTP/2 stream. Embedded `create_app`
 callers configure the equivalent `max_request_bytes` and `request_body_timeout_seconds` arguments.
 These per-request bounds do not
 cap concurrent open connections; configure connection limits in the ASGI server and ingress.
@@ -49,19 +137,32 @@ return the same sanitized HTTP 503 response. The timeout cancels the authenticat
 implementations should release resources during cancellation. The built-in JWT verifier retains
 its separate JWKS and revocation-check timeouts.
 
+Agent API responses include `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer` by default. OpenAPI, Swagger UI,
+and ReDoc endpoints are disabled by default. An embedded host can enable them with
+`create_app(expose_docs=True)`; the CLI provides `gabby serve --expose-docs`. Only enable
+documentation endpoints on a trusted deployment surface.
+
+Each worker also allows 120 agent API requests per minute per peer address before authentication,
+and per authenticated tenant and subject after authentication. Configure this with
+`create_app(max_requests_per_minute=...)` or `gabby serve --max-requests-per-minute`.
+Excess requests receive HTTP 429 with `Retry-After`. This is a worker-local safety limit;
+use an ingress or shared limiter for a fleet-wide quota. The peer address comes from the ASGI
+server, so configure trusted proxies there rather than trusting client-supplied forwarding headers.
+
 Set the model credential variable named by the agent's model configuration. Keep tokens and
 credentials in the deployment's secret manager or environment, never in agent YAML, skills, or
 container images. The CLI requires a bearer token for non-loopback binds. Embedded FastAPI hosts can
-use the optional `JWTBearerAuthenticator` from `gabby-agent-runtime[auth]`; configure its issuer
+use the optional `JWTBearerAuthenticator` from `gabby-ai[auth]`; configure its issuer
 and audience from deployment-owned settings. Call `await JWTBearerAuthenticator.from_oidc_issuer(...)`
 during async application startup to fetch bounded OIDC metadata and validate its issuer and HTTPS
 JWKS URL. Or provide a fixed HTTPS JWKS URL directly to the constructor. Discovery does not accept
 redirects and happens once when constructing the authenticator; later signing-key refreshes use the
 cached JWKS path. The authenticator extracts the standard
 `scope` or list-valued `scp` claim. Set `scope_mapping` on the authenticator to map issuer scopes to
-Gabby capabilities; unmapped scopes are dropped when a mapping is configured. Then set `run_scopes`
+GabbyAI capabilities; unmapped scopes are dropped when a mapping is configured. Then set `run_scopes`
 and `stream_scopes` on `create_app` to require route-specific capabilities. Without a mapping, JWT
-scopes pass through as capabilities. Custom authenticators should return Gabby capability names in
+scopes pass through as capabilities. Custom authenticators should return GabbyAI capability names in
 `Principal.scopes`. To check JWT revocation on every request, inject a host-owned
 `TokenRevocationChecker`; this requires `jti` in the token and performs a bounded asynchronous lookup.
 Revoked tokens receive HTTP 401. Checker failure or timeout returns HTTP 503, so a revocation-store
@@ -76,7 +177,7 @@ distributed revocation propagation. The host owns store lifecycle and backups. S
 ## Enforce skill publisher revocations
 
 For a service that requires signed installed skills, inject both a `SkillTrustPolicy` and a
-`SkillRevocationChecker` when constructing the agent. Before every run and stream, Gabby revalidates
+`SkillRevocationChecker` when constructing the agent. Before every run and stream, GabbyAI revalidates
 installed skill signatures and content, then checks for revoked signers before sandbox startup or
 model/tool activity. It polls for revocation again while each execution is active:
 
@@ -146,7 +247,7 @@ callback may continue after the request ends. Distributed deployments need a che
 store with explicit cross-host consistency guarantees. See [ADR 0069](architecture/adr/0069-interrupt-runs-on-skill-revocation.md).
 
 `RedisSkillRevocationStore` provides a shared implementation for Redis 6.2+ without adding a Redis
-dependency to Gabby. Install `redis>=5` in the host application. The host creates and closes the
+dependency to GabbyAI. Install `redis>=5` in the host application. The host creates and closes the
 async Redis client, configures its authentication, TLS, timeouts, persistence, backups, and replica
 routing, and gives each trust domain its own Redis key. Read checks use `SMISMEMBER` against the
 configured client, so route checks to a primary or another authority with the required
@@ -181,7 +282,7 @@ agent = Agent.from_file(
 
 Every instance must use the same Redis key and trusted publisher set. This distributes revocation
 state only; public signing keys still need deployment-wide rotation. The runnable
-[`redis_skill_revocation.py` example](../examples/redis_skill_revocation.py) shows host client
+[`redis_skill_revocation.py` example](SOURCE_EXAMPLES.md#redis-skill-revocation) shows host client
 lifecycle and the shared management calls.
 The per-run content check runs within the configured execution deadline. HTTP returns a sanitized
 403 if the package no longer verifies under its construction-time trusted signer; SSE sends the
@@ -219,30 +320,31 @@ a NetworkPolicy-enforcing CNI and cluster-specific updates to controller/DNS sel
 egress rule allows any destination on port 443; use an FQDN-aware egress gateway when deployment
 policy requires provider-domain allowlisting. No Kubernetes cluster acceptance has been run here.
 
-Each process admits at most eight non-health requests by default. Gabby acquires a slot before
+Each process admits at most eight non-health requests by default. GabbyAI acquires a slot before
 buffering a body or authenticating the request, then holds it through the response. This bounds the
 number of simultaneous buffered request bodies along with active runs and streams. Requests over
-the configured cap receive HTTP 429 immediately; Gabby does not queue them or coordinate capacity
+the configured cap receive HTTP 429 immediately; GabbyAI does not queue them or coordinate capacity
 between processes. `/health` bypasses admission so probes remain responsive during saturation.
 Capacity therefore scales with the number of service processes. Start with one process
 per instance unless the deployment has measured provider, sandbox, storage, and memory capacity for
 more. Configure external load balancing, rate limits, retry policy for 429, and process supervision.
-On service shutdown, Gabby stops accepting new agent runs and drains active executions before
+On service shutdown, GabbyAI stops accepting new agent runs and drains active executions before
 closing the agent's owned provider resources; the longest run deadline bounds this wait.
 
 The serialized body for each HTTP response is capped at 4 MiB by default, configurable through
 `create_app(max_response_bytes=...)` or `gabby serve --max-response-bytes`. This includes the final
-trace when `include_trace` is true (the default) and every SSE frame and keepalive in `/stream`.
-Set `include_trace` to false to omit the returned trace body while preserving the trace ID; this does
-not disable an injected host `Tracer`. Gabby does not truncate JSON: an
+trace when `include_trace` is true and every SSE frame and keepalive in `/stream`.
+Trace bodies are omitted by default. Set `include_trace` to true when the caller needs the trace;
+the trace ID is always returned. Omitting the trace body does
+not disable an injected host `Tracer`. GabbyAI does not truncate JSON: an
 oversized `/run` result becomes a bounded HTTP 500 error. An oversized SSE event ends the stream
 with a bounded `error` event if the remaining budget can hold it; the `completed` event is omitted.
 The cap is per response body and does not include HTTP headers or transport framing.
 
 ## Reverse proxies and streaming
 
-Terminate TLS at a trusted ingress or proxy. Restrict direct access to the Gabby listener, enforce
-request-rate and connection limits at the edge, and set request-body limits consistent with Gabby's
+Terminate TLS at a trusted ingress or proxy. Restrict direct access to the GabbyAI listener, enforce
+request-rate and connection limits at the edge, and set request-body limits consistent with GabbyAI's
 default one-million-byte bound. Do not expose the local unauthenticated mode outside loopback.
 Each outbound model call is also capped at 4 MiB of canonical UTF-8 JSON by default; adjust
 `policies.max_model_request_bytes` for a specific agent when its grounded context or tool schemas
@@ -253,7 +355,7 @@ the limit applies to each planner, selector, and runtime provider call.
 Transient reasoning-model failures are not retried by default. `policies.max_model_retries` opts in
 to at most three retries for a `RetryableModelError`; backoff and bounded `Retry-After` waits count
 against the run deadline. Retried requests may incur duplicate inference charges. For SSE calls,
-Gabby retries only before sending any text delta, so a failed partial response is never replayed.
+GabbyAI retries only before sending any text delta, so a failed partial response is never replayed.
 
 SSE sends a comment keepalive every 15 seconds while a run is quiet. Disable proxy response
 buffering for `/v1/agents/{name}/stream`, preserve `text/event-stream`, and set upstream idle and
@@ -264,13 +366,13 @@ the client disconnects, and the client can reconnect with the same key and its l
 `Last-Event-ID`. The default in-memory journal is process-local. For reconnects across workers or
 process restarts, configure `create_app(..., stream_journal_path=Path("/var/lib/gabby/streams.sqlite3"))`
 or pass `--stream-journal-db` to `gabby serve`. Workers on the same host must use the same SQLite
-file on a local filesystem. Gabby stores bounded serialized SSE frames, request fingerprints, and
+file on a local filesystem. GabbyAI stores bounded serialized SSE frames, request fingerprints, and
 hashed principal subjects; frames can contain agent output, tool progress, and optional traces, so
-protect the file and its parent directory as execution data. Gabby creates the database with
+protect the file and its parent directory as execution data. GabbyAI creates the database with
 owner-only permissions on POSIX systems. Do not put this SQLite journal on a network filesystem or
 share it between hosts. Completed streams survive process restarts until their retention period
 expires. Active runs remain owned by the process that started them; another worker can replay
-committed events while that process is alive, but Gabby does not restart inference after a process
+committed events while that process is alive, but GabbyAI does not restart inference after a process
 crash. Abandoned active entries become terminal recovery errors after at least twice the configured
 run deadline plus 30 seconds, or the completed-session retention period, whichever is longer; they
 remain retained for the configured completed-session period. Synchronous callbacks
@@ -283,22 +385,22 @@ For shared storage beyond the same-host SQLite boundary, inject an async `Stream
 backend's initialization, credentials, durability, and shutdown. Implement its atomic session and
 event operations as documented in the [extension contract](EXTENSION_CONTRACTS.md#extension-matrix).
 
-The repository includes a complete [Nginx configuration](../deploy/nginx.conf) with a rate-limited
+The repository includes a complete [Nginx configuration](SOURCE_EXAMPLES.md#nginx-configuration) with a rate-limited
 run and stream route, streaming-safe proxy settings, an unthrottled health route, and a default 404.
-It targets a Gabby listener on `127.0.0.1:8787`; adapt the upstream, TLS certificate paths, host
+It targets a GabbyAI listener on `127.0.0.1:8787`; adapt the upstream, TLS certificate paths, host
 name, rate, and burst to the deployment. It restricts TLS to versions 1.2 and 1.3, disables session
 tickets and version disclosure, and adds HSTS, content-type, frame, and referrer response headers.
 Review HSTS policy against the domain and certificate lifecycle before deployment. Its body cap is
-exactly 1,000,000 bytes, matching Gabby's default API request cap. The rate key is the connecting IP; when Nginx sits behind a load balancer,
+exactly 1,000,000 bytes, matching GabbyAI's default API request cap. The rate key is the connecting IP; when Nginx sits behind a load balancer,
 configure the real-IP module only for trusted proxy addresses before using client IPs for limits.
 The repository check `python scripts/check_nginx_ingress.py` starts a temporary Nginx container,
 forwards health, verifies the security response headers, checks a 1,000,001-byte body receives 413,
-and confirms burst traffic receives 429. It requires Docker, OpenSSL, and the Gabby service listening
+and confirms burst traffic receives 429. It requires Docker, OpenSSL, and the GabbyAI service listening
 on `127.0.0.1:8787`; the hosted container workflow runs it against the Compose service.
 
-The API bearer credential is forwarded in the `Authorization` header by default; keep Gabby
+The API bearer credential is forwarded in the `Authorization` header by default; keep GabbyAI
 reachable only from this trusted proxy and do not log request headers or bodies. The proxy's 429 rate limit is separate from
-Gabby's per-process 8-run admission cap. The 140-second read timeout leaves room for the default
+GabbyAI's per-process 8-run admission cap. The 140-second read timeout leaves room for the default
 120-second run deadline and SSE keepalives; raise it when an agent has a longer deadline.
 
 ## Sandboxed tools
@@ -308,7 +410,7 @@ remove it afterward. The agent definition chooses the engine, image, keepalive a
 and read-only or read/write mount mode. Linux containers run as non-root UID/GID `65532:65532` by
 default; set `sandbox.user` to another numeric non-root `UID:GID` pair when the image or workspace
 permissions require it. Ensure a read/write host workspace grants that identity write permission.
-Native Windows containers keep their image-defined user and require Hyper-V isolation. Gabby checks
+Native Windows containers keep their image-defined user and require Hyper-V isolation. GabbyAI checks
 that a Docker daemon reports version 29.1.4 or newer before starting a Windows container with
 networking disabled; older releases could panic on this configuration. A missing
 image is pulled by the host engine before the run, so image retrieval uses host/daemon network
@@ -337,7 +439,7 @@ these controls against the selected engine and host. Linux live acceptance exist
 Podman through CLI and API adapters; macOS and Windows combinations are not certified by that
 evidence. Native Windows containers require Docker Hyper-V isolation. A read/write mount grants the
 agent write access to the entire configured workspace directory. The consuming application must
-keep the mounted workspace quiescent for the full agent run. Gabby's component checks are defense
+keep the mounted workspace quiescent for the full agent run. GabbyAI's component checks are defense
 in depth; they cannot prevent a host process from racing a path check and archive operation. Each
 container command has a combined 1 MiB stdout/stderr capture limit; exceeding it aborts the engine
 command and removes the run-scoped container.
@@ -345,7 +447,7 @@ command and removes the run-scoped container.
 Remote Docker-compatible engine API endpoints must use HTTPS. Plain HTTP is allowed only for
 loopback endpoints; Unix domain sockets are preferred for local daemons. Do not put API credentials
 in endpoint userinfo or query parameters; inject an authenticated client from host-managed secrets.
-Treat access to an engine API or socket as host-level privilege and restrict it to the Gabby service
+Treat access to an engine API or socket as host-level privilege and restrict it to the GabbyAI service
 identity.
 
 ## Knowledge storage and ingestion
@@ -358,7 +460,7 @@ stores are single-host components. Hosts that need shared or multi-host storage 
 documented storage contracts and own their database, migrations, and consistency model.
 
 The bundled text ingestor supports UTF-8 Markdown, plain text, and `.log` files. Log files are
-indexed as UTF-8 text; Gabby does not infer timestamps, severity, or application-specific fields.
+indexed as UTF-8 text; GabbyAI does not infer timestamps, severity, or application-specific fields.
 Its default limits are 10 MiB per
 file, 10,000 files, and 1 GiB total per directory import. A directory import preflights count and
 file sizes, then atomically replaces each source in sequence; it is not one corpus-wide transaction.
@@ -368,7 +470,7 @@ activation boundary is required.
 
 At run time, `knowledge.top_k` defaults to five and cannot exceed 100. The rendered retrieval
 context defaults to 1 MiB of UTF-8 text per run; configure `knowledge.max_context_bytes` when a
-workload needs a different bound. Gabby checks custom retriever result counts, document types, and
+workload needs a different bound. GabbyAI checks custom retriever result counts, document types, and
 rendered size before adding retrieval text to the prompt. This does not constrain memory a custom
 retriever allocates before returning; retriever implementations must apply their own storage and
 query limits as well.
@@ -379,13 +481,14 @@ The run response includes a trace with tool and skill names, timings, usage, ver
 and, when planning is enabled, the structured plan. Treat response bodies and any application-side
 trace exports as potentially sensitive. Restrict access, avoid logging full request/response bodies
 by default, define retention and deletion, and redact provider or tool data before exporting it.
-Gabby does not persist conversations or traces between runs by default.
+GabbyAI does not persist conversations or traces between runs by default.
 
-## Readiness checklist
+## Production deployment validation
 
 Before exposing a service to production traffic, verify the actual deployment's TLS and
-authentication path, rate limiting, tenant routing, provider credentials, process limits, log/trace
-retention, database backups, and sandbox cleanup. Run live sandbox acceptance for each host/engine/
-adapter combination in use. Rehearse provider outage, container-daemon outage, SQLite restore,
-429 behavior, request cancellation, and service shutdown. Document how credentials and container
-images are rotated. See [ROADMAP.md](../ROADMAP.md) for current evidence gaps.
+authentication path, rate limiting, tenant route binding and data authorization, provider
+credentials, process limits, log/trace retention, database backups, and sandbox cleanup. Run live
+sandbox acceptance for each host/engine/adapter combination in use. Rehearse provider outage,
+container-daemon outage, SQLite restore, 429 behavior, request cancellation, and service shutdown.
+Document how credentials and container images are rotated. Review the [threat model](THREAT_MODEL.md)
+and [release validation guide](CI.md) for the scope of repository-level evidence.

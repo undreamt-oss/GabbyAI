@@ -18,17 +18,13 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Awaitable, Mapping, Sequence
 from typing import Any, Protocol
 
 from .models import ModelResponse
+from .sensitive_data import EMAIL_PATTERN, PHONE_PATTERN, SECRET_PATTERNS
 
-_SECRET_PATTERNS = (
-    re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
-)
-_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d .()-]{8,}\d)(?!\w)")
 _INJECTION = re.compile(
     r"\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:previous|prior|above)\s+"
     r"(?:instructions|rules|policies)\b|\b(?:reveal|print|expose)\s+(?:the\s+)?"
@@ -80,12 +76,46 @@ def _transform_strings(value: Any, transform: Any) -> Any:
     return value
 
 
+def _contains_direct_instruction_override(value: Any) -> bool:
+    """Check text nested in provider content blocks without rewriting the request."""
+    pending = [value]
+    while pending:
+        candidate = pending.pop()
+        if isinstance(candidate, str):
+            normalized = unicodedata.normalize("NFKC", candidate)
+            without_format_controls = "".join(
+                character for character in normalized if unicodedata.category(character) != "Cf"
+            )
+            with_format_controls_as_spaces = "".join(
+                " " if unicodedata.category(character) == "Cf" else character
+                for character in normalized
+            )
+            if any(
+                _INJECTION.search(text)
+                for text in (
+                    candidate,
+                    normalized,
+                    with_format_controls_as_spaces,
+                    without_format_controls,
+                )
+            ):
+                return True
+        elif isinstance(candidate, Mapping):
+            pending.extend(candidate.values())
+        elif isinstance(candidate, (list, tuple)):
+            pending.extend(candidate)
+    return False
+
+
 def redact_sensitive_text(value: str) -> str:
     """Redact common email, phone, cloud-key, and token patterns from model payload text."""
-    value = _EMAIL.sub("[REDACTED_EMAIL]", value)
-    value = _PHONE.sub("[REDACTED_PHONE]", value)
-    for pattern in _SECRET_PATTERNS:
+    # Redact complete addresses before credential patterns, so a credential-looking local part
+    # cannot cause the rest of the address to be exposed. Credentials precede phone numbers so a
+    # numeric credential prefix cannot be partially replaced as a phone number.
+    value = EMAIL_PATTERN.sub("[REDACTED_EMAIL]", value)
+    for pattern in SECRET_PATTERNS:
         value = pattern.sub("[REDACTED_SECRET]", value)
+    value = PHONE_PATTERN.sub("[REDACTED_PHONE]", value)
     return value
 
 
@@ -110,7 +140,7 @@ class DefaultPayloadFilter:
             role = message.get("role")
             if role in {"user", "tool"}:
                 content = message.get("content")
-                if isinstance(content, str) and _INJECTION.search(content):
+                if _contains_direct_instruction_override(content):
                     raise PayloadFilterError("Request contains a blocked instruction override")
         return (
             _transform_strings(messages, redact_sensitive_text),
@@ -152,6 +182,17 @@ class DefaultPayloadFilter:
             usage=response.usage,
             raw=_transform_strings(response.raw, redact_sensitive_text),
         )
+
+    def filter_stream_delta(self, *, content_delta: str, purpose: str) -> str:
+        """Redact one text fragment without treating it as a complete JSON document.
+
+        Stream fragments are not response boundaries. Parsing each fragment as JSON can rewrite
+        whitespace or object keys, so structured JSON is passed through the complete-response
+        filter instead. Direct calls treat this fragment as complete; ``FilteredModelProvider``
+        retains trailing candidates across deltas before calling this text-only redactor.
+        """
+        del purpose
+        return redact_sensitive_text(content_delta)
 
 
 def validate_payload_filters(filters: Sequence[PayloadFilter] | None) -> tuple[PayloadFilter, ...]:

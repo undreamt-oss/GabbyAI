@@ -26,8 +26,9 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
@@ -38,6 +39,14 @@ _TRACE_IO_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="gabby
 
 _PARENT_TRACE_ID: ContextVar[str | None] = ContextVar("gabby_parent_trace_id", default=None)
 _CURRENT_TRACE_ID: ContextVar[str | None] = ContextVar("gabby_current_trace_id", default=None)
+_CURRENT_EXECUTION_TRACE: ContextVar[ExecutionTrace | None] = ContextVar(
+    "gabby_current_execution_trace", default=None
+)
+_TRACE_SCOPE_AGENT_NAME: ContextVar[str | None] = ContextVar(
+    "gabby_trace_scope_agent_name", default=None
+)
+_CURRENT_AGENT_NAME: ContextVar[str | None] = ContextVar("gabby_current_agent_name", default=None)
+_TRACE_EXPORT_TIMEOUT_SECONDS = 0.25
 
 
 def _safe_tool_name(value: Any) -> str:
@@ -91,6 +100,76 @@ class Tracer(Protocol):
         ...
 
 
+@contextmanager
+def trace_scope(trace_id: str, *, agent_name: str = "host") -> Iterator[None]:
+    """Correlate host lifecycle events and nested agent runs under one trace ID.
+
+    Session and execution managers use this scope ID for their optional tracer events. Agent runs
+    create their own trace IDs and record this ID as ``parent_trace_id``.
+    """
+    if not isinstance(trace_id, str) or not trace_id.strip() or len(trace_id) > 256:
+        raise ValueError("trace_id must contain 1 through 256 characters")
+    if not isinstance(agent_name, str) or not agent_name.strip() or len(agent_name) > 128:
+        raise ValueError("agent_name must contain 1 through 128 characters")
+    parent_token = _PARENT_TRACE_ID.set(trace_id)
+    agent_token = _TRACE_SCOPE_AGENT_NAME.set(agent_name)
+    try:
+        yield
+    finally:
+        _TRACE_SCOPE_AGENT_NAME.reset(agent_token)
+        _PARENT_TRACE_ID.reset(parent_token)
+
+
+def _consume_trace_export_result(task: asyncio.Task[None]) -> None:
+    """Read a detached exporter task result so failures do not reach the loop handler."""
+    try:
+        task.result()
+    except BaseException:
+        return
+
+
+async def _emit_lifecycle_event(
+    tracer: Tracer | None, *, kind: str, details: Mapping[str, Any]
+) -> None:
+    """Record a sanitized manager event and optionally export it without requiring telemetry."""
+    active_trace = _CURRENT_EXECUTION_TRACE.get()
+    trace_id = (
+        active_trace.trace_id
+        if active_trace is not None
+        else _CURRENT_TRACE_ID.get() or _PARENT_TRACE_ID.get()
+    )
+    if active_trace is not None:
+        event = active_trace.add(kind, **dict(details))
+    else:
+        event = TraceEvent(kind=kind, details=dict(details))
+    if tracer is None or trace_id is None:
+        return
+    agent_name = _CURRENT_AGENT_NAME.get() or _TRACE_SCOPE_AGENT_NAME.get() or "host"
+    task: asyncio.Task[None] | None = None
+    try:
+        task = asyncio.create_task(
+            tracer.on_event(trace_id=trace_id, agent_name=agent_name, event=event)
+        )
+        done, _ = await asyncio.wait({task}, timeout=_TRACE_EXPORT_TIMEOUT_SECONDS)
+        if not done:
+            task.cancel()
+            task.add_done_callback(_consume_trace_export_result)
+            return
+        task.result()
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            if task is not None:
+                task.cancel()
+                task.add_done_callback(_consume_trace_export_result)
+            raise
+        # A tracer cancelling its own callback must not cancel persisted lifecycle work.
+        return
+    except Exception:
+        # Lifecycle persistence must not depend on optional telemetry availability.
+        return
+
+
 class CompositeTracer:
     """Fan trace events out to multiple independent exporters."""
 
@@ -116,9 +195,9 @@ class CompositeTracer:
 
 
 class OpenTelemetryTracer:
-    """Export Gabby trace events as OpenTelemetry spans.
+    """Export GabbyAI trace events as OpenTelemetry spans.
 
-    Install ``gabby-agent-runtime[opentelemetry]`` and pass an SDK tracer. Only event
+    Install ``gabby-ai[opentelemetry]`` and pass an SDK tracer. Only event
     names, durations, and caller-selected safe attributes are exported; event payloads
     are intentionally omitted because they can contain user data or secrets.
     """
@@ -129,7 +208,7 @@ class OpenTelemetryTracer:
                 from opentelemetry import trace
             except ImportError as exc:
                 raise RuntimeError(
-                    "OpenTelemetry support requires gabby-agent-runtime[opentelemetry]"
+                    "OpenTelemetry support requires gabby-ai[opentelemetry]"
                 ) from exc
             tracer = trace.get_tracer("gabby")
         if not callable(getattr(tracer, "start_as_current_span", None)):
@@ -184,7 +263,7 @@ def create_otlp_tracer(
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
     except ImportError as exc:
-        raise RuntimeError("OTLP export requires gabby-agent-runtime[opentelemetry]") from exc
+        raise RuntimeError("OTLP export requires gabby-ai[opentelemetry]") from exc
     provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
     provider.add_span_processor(
         BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, headers=headers))
@@ -195,7 +274,7 @@ def create_otlp_tracer(
 class SignedAuditExporter:
     """Write hash-chained, Ed25519-signed audit evidence for policy/persona decisions.
 
-    The JSONL format is Gabby's audit format, not a claim of TRACE conformance. The key
+    The JSONL format is GabbyAI's audit format, not a claim of TRACE conformance. The key
     must be protected and chain heads should be anchored outside this process for resistance
     to whole-file replacement. One exporter owns a path at a time; close it after the host
     stops exporting so another worker can acquire the path lock.
@@ -205,9 +284,7 @@ class SignedAuditExporter:
         try:
             from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         except ImportError as exc:
-            raise RuntimeError(
-                "Signed audit export requires gabby-agent-runtime[skill-signing]"
-            ) from exc
+            raise RuntimeError("Signed audit export requires gabby-ai[skill-signing]") from exc
         if not isinstance(private_key, bytes) or len(private_key) != 32:
             raise ValueError("private_key must be a 32-byte Ed25519 private key")
         self._key = Ed25519PrivateKey.from_private_bytes(private_key)
@@ -367,12 +444,12 @@ class SignedAuditExporter:
 
 
 class LFTraceExporter:
-    """Emit signed LF TRACE v0.2 Trust Records plus Gabby persona/policy evidence.
+    """Emit signed LF TRACE v0.2 Trust Records plus GabbyAI persona/policy evidence.
 
     ``claims`` must contain deployment-owned TRACE fields such as ``subject``, ``model``,
-    ``runtime``, ``policy``, ``data_class``, ``build_provenance``, and ``appraisal``. Gabby
+    ``runtime``, ``policy``, ``data_class``, ``build_provenance``, and ``appraisal``. GabbyAI
     derives the tool-transcript commitment from policy outcomes. Persona-verifier outcomes are
-    written to a separate signed Gabby audit chain because TRACE v0.2 has no persona claim.
+    written to a separate signed GabbyAI audit chain because TRACE v0.2 has no persona claim.
     """
 
     _RESERVED = frozenset({"eat_profile", "iat", "tool_transcript", "signature"})
@@ -498,7 +575,7 @@ class LFTraceExporter:
             import rfc8785
             from agentrust_trace import sign_record
         except ImportError as exc:
-            raise RuntimeError("LF TRACE export requires gabby-agent-runtime[trace]") from exc
+            raise RuntimeError("LF TRACE export requires gabby-ai[trace]") from exc
         if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", trace_id) is None:
             raise ValueError("trace_id must contain only letters, digits, underscores, or hyphens")
         transcript_hash = hashlib.sha256(rfc8785.dumps(entries)).hexdigest()

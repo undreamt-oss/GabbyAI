@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -22,7 +21,7 @@ Accepted
 
 ## Context
 
-Gabby has a model-independent asynchronous `EmbeddingProvider` contract, but its built-in hosted
+GabbyAI has a model-independent asynchronous `EmbeddingProvider` contract, but its built-in hosted
 embedding adapters do not cover Google's Gemini embedding API. Relying on an OpenAI-compatible proxy
 adds an unnecessary service and can hide model-specific retrieval semantics. Google's
 `gemini-embedding-001` accepts task types such as `RETRIEVAL_QUERY` and `RETRIEVAL_DOCUMENT`, while
@@ -50,7 +49,7 @@ in the host environment or host-injected provider configuration; reject inline A
 
 ## Consequences
 
-- Gemini-backed hybrid retrieval and labeled embedding evaluation use Gabby's existing provider
+- Gemini-backed hybrid retrieval and labeled embedding evaluation use GabbyAI's existing provider
   contract without adding a Google SDK dependency.
 - The adapter stays text-only. Gemini Embedding 2 multimodal content and asynchronous batch jobs
   remain separate integrations because the current `EmbeddingProvider` accepts text and returns

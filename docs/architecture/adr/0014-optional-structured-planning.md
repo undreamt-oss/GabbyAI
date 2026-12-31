@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -45,7 +44,7 @@ Planning must not replace runtime policy or tool authorization.
 ## Consequences
 
 Applications can enable structured decomposition without changing agent YAML or the default
-runtime behavior. Planner failures fail that opted-in run clearly; Gabby does not silently continue
+runtime behavior. Planner failures fail that opted-in run clearly; GabbyAI does not silently continue
 without the requested planning stage. Planner implementations are trusted Python extensions and
 remain under the pre-1.0 extension stability policy.
 

@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,6 +20,11 @@ It keeps one replica, does not mount a container-engine socket, runs as the imag
 and uses a read-only root filesystem, dropped capabilities, bounded CPU/memory/temp storage, health
 probes, and a pod network policy. The service is an example deployment template; Kubernetes and
 cluster-specific acceptance has not been run by this repository.
+
+The manifest runs the single-agent CLI and does not configure tenant or model-alias dispatch. For an
+embedded ASGI application with fixed tenant routes, see the
+[`create_multi_tenant_app()` guide](MULTI_TENANT_ROUTING.md). That option shares a process and does
+not remove the need to scope tenant-owned tools and data resources.
 
 ## Prepare the cluster
 
@@ -52,10 +56,14 @@ identity:
 kubectl create namespace gabby-research
 kubectl -n gabby-research create secret generic gabby-research-secrets \
   --from-file=GABBY_API_TOKEN=/run/secrets/gabby-api-token \
-  --from-file=HF_TOKEN=/run/secrets/hf-token
+  --from-file=MODEL_API_KEY=/run/secrets/model-api-key
 kubectl -n gabby-research create secret tls gabby-research-tls \
   --cert=fullchain.pem --key=privkey.pem
 ```
+
+Replace the placeholder model ID and `base_url` in `examples/hosted-agent.yaml` with the
+chosen compatible provider's values before building the image. The manifest injects the
+`MODEL_API_KEY` expected by that configuration.
 
 Change `research.example.org` in the Ingress to a domain covered by the TLS secret. Apply the
 reference and inspect readiness:
@@ -67,12 +75,12 @@ kubectl -n gabby-research get pods,service,ingress,networkpolicy
 ```
 
 The Ingress uses NGINX annotations for HTTPS redirect, request-size, streaming, timeouts, and
-per-IP connection/request limits. The body limit is slightly above Gabby's 1,000,000-byte API limit;
+per-IP connection/request limits. The body limit is slightly above GabbyAI's 1,000,000-byte API limit;
 the application enforces the exact bound. These controls require the NGINX Ingress Controller and
 its standard annotation prefix. The default ingress-nginx controller returns 503 for its rate and
 connection limits; operators can set `limit-req-status-code: "429"` and
 `limit-conn-status-code: "429"` in the controller ConfigMap if they want edge limits to match
-Gabby's 429 overload response. Those ConfigMap values affect the controller's other Ingress rules
+GabbyAI's 429 overload response. Those ConfigMap values affect the controller's other Ingress rules
 too. The `/health` probes check the HTTP process only, not provider reachability. A failed dependency
 should be diagnosed through service telemetry and a real authenticated model request.
 
@@ -84,7 +92,7 @@ that boundary if required. It also depends on a CNI that enforces Kubernetes Net
 pod selectors, namespace labels, IPv6 behavior, DNS labels, ingress controller settings, and cloud
 egress controls for the target cluster.
 
-The manifest uses one replica. Gabby remains stateless per request, but SSE replay journals and
+The manifest uses one replica. GabbyAI remains stateless per request, but SSE replay journals and
 concurrency limits are process-local. If you scale horizontally, configure ingress affinity for
 reconnecting streams and size total concurrency, provider quotas, and resource limits across all
 replicas. The readiness and liveness probes do not test the model provider. Set rollout and

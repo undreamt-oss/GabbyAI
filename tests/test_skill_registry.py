@@ -482,7 +482,12 @@ def test_registry_path_and_bounded_file_contracts(tmp_path: Path) -> None:
         registry_module._existing_static_registry_packages(root, remaining_package_capacity=10)
     if hasattr(Path, "symlink_to"):
         root_link = tmp_path / "registry-link"
-        root_link.symlink_to(root, target_is_directory=True)
+        try:
+            root_link.symlink_to(root, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+            raise
         with pytest.raises(SkillRegistryError, match="must not be a symlink"):
             registry_module._existing_static_registry_packages(
                 root_link, remaining_package_capacity=10

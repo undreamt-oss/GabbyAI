@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -57,7 +56,7 @@ the configured run; tool side effects already completed cannot be rolled back.
   default model behavior; it does not provide a separate structured planning trace or a bounded
   planner interface.
 - **Send the full conversation to the planner:** rejected because it can duplicate large context
-  and unrelated observations. Gabby sends only the most recent bounded tool batch.
+  and unrelated observations. GabbyAI sends only the most recent bounded tool batch.
 
 ## Compatibility and evidence
 

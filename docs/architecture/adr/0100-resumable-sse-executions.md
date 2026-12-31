@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -24,7 +23,7 @@ Accepted
 
 The streaming API cancels an execution when its client disconnects. Retrying the request then
 starts another stateless execution, which may repeat tool side effects. Some consumers need to
-recover from a transient network interruption without asking Gabby to retain conversations or
+recover from a transient network interruption without asking GabbyAI to retain conversations or
 making every execution durable.
 
 ## Decision
@@ -53,5 +52,5 @@ existing session; new executions still acquire the same process-local run slot.
 
 ## References
 
-- [HTTP API and SSE guide](../../../README.md#http-api)
+- [HTTP API and SSE guide](../../README_GUIDE.md#cli-and-api)
 - [Operations guide](../../OPERATIONS.md)

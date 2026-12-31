@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby exposes a stateless, versioned HTTP API for local and hosted execution, but consumers must
+GabbyAI exposes a stateless, versioned HTTP API for local and hosted execution, but consumers must
 currently assemble the HTTP and SSE protocol themselves. A reusable client makes the API easier to
 embed in applications while keeping persistent conversation state with those applications.
 
@@ -39,7 +38,7 @@ embed in applications while keeping persistent conversation state with those app
 
 ## Consequences
 
-Python consumers can call local and hosted Gabby services with typed results and events. The client
+Python consumers can call local and hosted GabbyAI services with typed results and events. The client
 does not retry or persist calls; callers control retries and application state. SSE error events are
 yielded so applications can choose their own handling. The response limit defaults to the server's
 4 MiB limit and can be configured by consumers.
@@ -49,7 +48,7 @@ yielded so applications can choose their own handling. The response limit defaul
 - **Require each application to use HTTPX directly:** rejected because it duplicates URL, bounds,
   protocol validation, and sync/async lifecycle behavior in each consumer.
 - **Add a conversation/session abstraction:** rejected because the server and consuming application
-  own their own state boundaries, and Gabby's core execution remains stateless.
+  own their own state boundaries, and GabbyAI's core execution remains stateless.
 - **Add automatic retries:** deferred because retrying a POST can duplicate external tool effects;
   callers decide whether a fresh run is safe.
 

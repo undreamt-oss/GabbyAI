@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -29,7 +28,7 @@ lookups or inject their secret-aware provider.
 ## Decision
 
 Agent configuration cannot contain `model.api_key`, credential-bearing model headers, URL
-userinfo, or provider URL query parameters with credential-like names. Gabby enforces this for
+userinfo, or provider URL query parameters with credential-like names. GabbyAI enforces this for
 YAML-loaded and in-memory `AgentDefinition` objects, and built-in provider `from_config` factories
 reject the same fields. Providers resolve credentials through the
 configured `model.api_key_env` variable or through a provider injected by the consuming host.

@@ -20,19 +20,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
 type Request struct {
-	Input       string         `json:"input"`
-	Context     map[string]any `json:"context,omitempty"`
-	Memory      map[string]any `json:"memory,omitempty"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
-	HostContext map[string]any `json:"host_context,omitempty"`
+	Input        string         `json:"input"`
+	Context      map[string]any `json:"context,omitempty"`
+	Memory       map[string]any `json:"memory,omitempty"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
+	HostContext  map[string]any `json:"host_context,omitempty"`
 	IncludeTrace *bool          `json:"include_trace,omitempty"`
 }
 
@@ -41,6 +44,10 @@ type Response struct {
 	Metadata map[string]any `json:"metadata"`
 	TraceID  string         `json:"trace_id"`
 	Trace    map[string]any `json:"trace"`
+}
+
+type HealthResponse struct {
+	Status string `json:"status"`
 }
 
 type Event struct {
@@ -57,15 +64,33 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.ErrorType, e.Message) }
 
-type Client struct {
-	BaseURL   string
-	AgentName string
-	Token     string
-	Headers   http.Header
-	HTTP      *http.Client
+type ResponseLimitError struct {
+	MaxBytes int64
+	Stream   bool
 }
 
-const maxSSELineBytes = 4 * 1024 * 1024
+func (e *ResponseLimitError) Error() string {
+	if e.Stream {
+		return "Gabby SSE response exceeded MaxResponseBytes"
+	}
+	return "Gabby HTTP response exceeded MaxResponseBytes"
+}
+
+type Client struct {
+	BaseURL          string
+	AgentName        string
+	TenantID         string
+	RouteName        string
+	ModelAlias       string
+	Token            string
+	Headers          http.Header
+	HTTP             *http.Client
+	MaxResponseBytes int64
+}
+
+const DefaultMaxResponseBytes int64 = 4 * 1024 * 1024
+
+var routeIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func New(baseURL, agentName string) (*Client, error) {
 	parsed, err := url.Parse(baseURL)
@@ -79,80 +104,446 @@ func New(baseURL, agentName string) (*Client, error) {
 	if strings.TrimSpace(agentName) == "" {
 		return nil, fmt.Errorf("agent name must not be empty")
 	}
-	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), AgentName: agentName, Headers: make(http.Header), HTTP: http.DefaultClient}, nil
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), AgentName: agentName, Headers: make(http.Header), HTTP: http.DefaultClient, MaxResponseBytes: DefaultMaxResponseBytes}, nil
+}
+
+// NewForRoute creates a client for a tenant-bound route. Set ModelAlias to select
+// one of the models configured for that route.
+func NewForRoute(baseURL, tenantID, routeName string) (*Client, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("base URL must be an HTTP(S) URL without credentials, query, or fragment")
+	}
+	loopback := parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "::1"
+	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && loopback) {
+		return nil, fmt.Errorf("base URL must use HTTPS outside loopback")
+	}
+	for name, value := range map[string]string{"tenant ID": tenantID, "route name": routeName} {
+		if !routeIdentifier.MatchString(value) {
+			return nil, fmt.Errorf("%s must be a URL-safe route identifier", name)
+		}
+	}
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), TenantID: tenantID, RouteName: routeName, Headers: make(http.Header), HTTP: http.DefaultClient, MaxResponseBytes: DefaultMaxResponseBytes}, nil
+}
+
+func (c *Client) responseLimit() int64 {
+	if c.MaxResponseBytes < 1 {
+		return DefaultMaxResponseBytes
+	}
+	return c.MaxResponseBytes
+}
+
+func readResponseBody(body io.Reader, limit int64, stream bool) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, &ResponseLimitError{MaxBytes: limit, Stream: stream}
+	}
+	return data, nil
 }
 
 func (c *Client) endpoint(action string) string {
+	if c.TenantID != "" && c.RouteName != "" {
+		return c.BaseURL + "/v1/tenants/" + c.TenantID + "/routes/" + c.RouteName + "/" + action
+	}
 	return c.BaseURL + "/v1/agents/" + url.PathEscape(c.AgentName) + "/" + action
 }
 
+func (c *Client) validateModelAlias() error {
+	if c.ModelAlias == "" {
+		return nil
+	}
+	if c.TenantID == "" || c.RouteName == "" {
+		return fmt.Errorf("model alias requires a tenant-bound route")
+	}
+	if !routeIdentifier.MatchString(c.ModelAlias) {
+		return fmt.Errorf("model alias must be a URL-safe route identifier")
+	}
+	if len(c.Headers.Values("X-Gabby-Model")) > 0 {
+		return fmt.Errorf("set ModelAlias or X-Gabby-Model in Headers, not both")
+	}
+	return nil
+}
+
+func (c *Client) Health(ctx context.Context) (HealthResponse, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/health", nil)
+	if err != nil {
+		return HealthResponse{}, err
+	}
+	req.Header.Set("Accept", "application/json")
+	response, err := c.HTTP.Do(req)
+	if err != nil {
+		return HealthResponse{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return HealthResponse{}, decodeError(response, c.responseLimit())
+	}
+	if err := validateJSONContentType(response.Header.Get("Content-Type"), "health"); err != nil {
+		return HealthResponse{}, err
+	}
+	body, err := readResponseBody(response.Body, c.responseLimit(), false)
+	if err != nil {
+		return HealthResponse{}, err
+	}
+	var result HealthResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return HealthResponse{}, err
+	}
+	if result.Status != "ok" {
+		return HealthResponse{}, fmt.Errorf("Gabby health response did not match the public response schema")
+	}
+	return result, nil
+}
+
+func (c *Client) Greeting(ctx context.Context) (*string, error) {
+	if c.TenantID != "" {
+		return nil, fmt.Errorf("greeting is only available for named-agent routes")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint("greeting"), nil)
+	if err != nil {
+		return nil, err
+	}
+	for name, values := range c.Headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	response, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil, decodeError(response, c.responseLimit())
+	}
+	if err := validateJSONContentType(response.Header.Get("Content-Type"), "greeting"); err != nil {
+		return nil, err
+	}
+	body, err := readResponseBody(response.Body, c.responseLimit(), false)
+	if err != nil {
+		return nil, err
+	}
+	return decodeGreetingResponse(bytes.NewReader(body))
+}
+
+func decodeGreetingResponse(body io.Reader) (*string, error) {
+	const schemaError = "Gabby greeting response did not match the public response schema"
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	if payload == nil {
+		return nil, fmt.Errorf(schemaError)
+	}
+	value, ok := payload["greeting_message"]
+	if !ok {
+		return nil, fmt.Errorf(schemaError)
+	}
+	if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		return nil, nil
+	}
+	var greeting string
+	if err := json.Unmarshal(value, &greeting); err != nil {
+		return nil, fmt.Errorf(schemaError)
+	}
+	return &greeting, nil
+}
+
 func (c *Client) request(ctx context.Context, action string, body Request) (*http.Request, error) {
+	if err := c.validateModelAlias(); err != nil {
+		return nil, err
+	}
 	encoded, err := json.Marshal(body)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(action), bytes.NewReader(encoded))
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
-	for name, values := range c.Headers { for _, value := range values { req.Header.Add(name, value) } }
-	if c.Token != "" { req.Header.Set("Authorization", "Bearer "+c.Token) }
+	for name, values := range c.Headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if c.ModelAlias != "" {
+		req.Header.Set("X-Gabby-Model", c.ModelAlias)
+	}
 	return req, nil
 }
 
 func (c *Client) Run(ctx context.Context, body Request) (Response, error) {
 	req, err := c.request(ctx, "run", body)
-	if err != nil { return Response{}, err }
+	if err != nil {
+		return Response{}, err
+	}
 	response, err := c.HTTP.Do(req)
-	if err != nil { return Response{}, err }
+	if err != nil {
+		return Response{}, err
+	}
 	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 { return Response{}, decodeError(response) }
-	var result Response
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil { return Response{}, err }
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return Response{}, decodeError(response, c.responseLimit())
+	}
+	if err := validateJSONContentType(response.Header.Get("Content-Type"), "run"); err != nil {
+		return Response{}, err
+	}
+	responseBody, err := readResponseBody(response.Body, c.responseLimit(), false)
+	if err != nil {
+		return Response{}, err
+	}
+	result, err := decodeRunResponse(bytes.NewReader(responseBody))
+	if err != nil {
+		return Response{}, err
+	}
 	return result, nil
 }
 
+func decodeRunResponse(body io.Reader) (Response, error) {
+	const schemaError = "Gabby run response did not match the public response schema"
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(body).Decode(&payload); err != nil {
+		return Response{}, err
+	}
+	if payload == nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	var result Response
+	output, ok := payload["output"]
+	var outputValue any
+	if !ok || json.Unmarshal(output, &outputValue) != nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	result.Output, ok = outputValue.(string)
+	if !ok {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	traceID, ok := payload["trace_id"]
+	var traceIDValue any
+	if !ok || json.Unmarshal(traceID, &traceIDValue) != nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	result.TraceID, ok = traceIDValue.(string)
+	if !ok {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	metadata, ok := payload["metadata"]
+	if !ok {
+		result.Metadata = map[string]any{}
+	} else if err := json.Unmarshal(metadata, &result.Metadata); err != nil || result.Metadata == nil {
+		return Response{}, fmt.Errorf(schemaError)
+	}
+	trace, ok := payload["trace"]
+	if ok && !bytes.Equal(bytes.TrimSpace(trace), []byte("null")) {
+		if err := json.Unmarshal(trace, &result.Trace); err != nil || result.Trace == nil {
+			return Response{}, fmt.Errorf(schemaError)
+		}
+	}
+	return result, nil
+}
+
+func validateResumeHeaders(idempotencyKey, lastEventID string) error {
+	if idempotencyKey != "" {
+		if len(idempotencyKey) > 128 {
+			return fmt.Errorf("idempotency key must contain 1 to 128 visible ASCII characters")
+		}
+		for index := 0; index < len(idempotencyKey); index++ {
+			if idempotencyKey[index] < 0x21 || idempotencyKey[index] > 0x7e {
+				return fmt.Errorf("idempotency key must contain 1 to 128 visible ASCII characters")
+			}
+		}
+	}
+	if lastEventID == "" {
+		return nil
+	}
+	if idempotencyKey == "" || len(lastEventID) > 20 {
+		return fmt.Errorf("last event ID requires a valid idempotency key and numeric event ID")
+	}
+	for index := 0; index < len(lastEventID); index++ {
+		if lastEventID[index] < '0' || lastEventID[index] > '9' {
+			return fmt.Errorf("last event ID requires a valid idempotency key and numeric event ID")
+		}
+	}
+	return nil
+}
+
 func (c *Client) Stream(ctx context.Context, body Request, idempotencyKey, lastEventID string) (<-chan Event, <-chan error, error) {
+	if err := validateResumeHeaders(idempotencyKey, lastEventID); err != nil {
+		return nil, nil, err
+	}
 	req, err := c.request(ctx, "stream", body)
-	if err != nil { return nil, nil, err }
+	if err != nil {
+		return nil, nil, err
+	}
 	req.Header.Set("Accept", "text/event-stream")
-	if idempotencyKey != "" { req.Header.Set("Idempotency-Key", idempotencyKey) }
-	if lastEventID != "" { req.Header.Set("Last-Event-ID", lastEventID) }
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
+	if lastEventID != "" {
+		req.Header.Set("Last-Event-ID", lastEventID)
+	}
 	response, err := c.HTTP.Do(req)
-	if err != nil { return nil, nil, err }
-	if response.StatusCode < 200 || response.StatusCode >= 300 { defer response.Body.Close(); return nil, nil, decodeError(response) }
+	if err != nil {
+		return nil, nil, err
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		defer response.Body.Close()
+		return nil, nil, decodeError(response, c.responseLimit())
+	}
+	if err := validateStreamContentType(response.Header.Get("Content-Type")); err != nil {
+		response.Body.Close()
+		return nil, nil, err
+	}
 	events := make(chan Event)
 	errors := make(chan error, 1)
 	go func() {
-		defer close(events); defer close(errors); defer response.Body.Close()
-		scanner := bufio.NewScanner(response.Body)
-		scanner.Buffer(make([]byte, 4096), maxSSELineBytes)
+		defer close(events)
+		defer close(errors)
+		defer response.Body.Close()
+		limit := c.responseLimit()
+		limitedBody := &io.LimitedReader{R: response.Body, N: limit + 1}
+		scanner := bufio.NewScanner(limitedBody)
+		maxInt := int(^uint(0) >> 1)
+		maxTokenSize := maxInt
+		if limit < int64(maxInt) {
+			maxTokenSize = int(limit + 1)
+		}
+		initialBufferSize := maxTokenSize
+		if initialBufferSize > 4096 {
+			initialBufferSize = 4096
+		}
+		scanner.Buffer(make([]byte, initialBufferSize), maxTokenSize)
 		var data []string
+		dataBytes := 0
 		var eventID string
 		flush := func() error {
-			if len(data) == 0 { eventID = ""; return nil }
+			if len(data) == 0 {
+				eventID = ""
+				return nil
+			}
 			var event Event
-			if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event); err != nil { return err }
+			if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event); err != nil {
+				return err
+			}
+			if event.Type == "" || event.Data == nil {
+				return fmt.Errorf("invalid Gabby SSE event schema")
+			}
 			event.ID = eventID
-			select { case events <- event: case <-ctx.Done(): return ctx.Err() }
-			data = nil; eventID = ""; return nil
+			select {
+			case events <- event:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			data = nil
+			dataBytes = 0
+			eventID = ""
+			return nil
 		}
 		for scanner.Scan() {
 			line := scanner.Text()
-			if line == "" { if err := flush(); err != nil { errors <- err; return }; continue }
-			if strings.HasPrefix(line, ":") { continue }
+			if line == "" {
+				if err := flush(); err != nil {
+					errors <- err
+					return
+				}
+				continue
+			}
+			if strings.HasPrefix(line, ":") {
+				continue
+			}
 			field, value, _ := strings.Cut(line, ":")
 			value = strings.TrimPrefix(value, " ")
-			switch field { case "data": data = append(data, value); case "id": eventID = value }
+			switch field {
+			case "data":
+				dataBytes += len(value) + 1
+				if int64(dataBytes) > limit {
+					errors <- &ResponseLimitError{MaxBytes: limit, Stream: true}
+					return
+				}
+				data = append(data, value)
+			case "id":
+				eventID = value
+			}
 		}
-		if err := scanner.Err(); err != nil { errors <- err; return }
-		if err := flush(); err != nil { errors <- err }
+		if err := scanner.Err(); err != nil {
+			if stderrors.Is(err, bufio.ErrTooLong) {
+				errors <- &ResponseLimitError{MaxBytes: limit, Stream: true}
+				return
+			}
+			errors <- err
+			return
+		}
+		if limitedBody.N == 0 {
+			errors <- &ResponseLimitError{MaxBytes: limit, Stream: true}
+			return
+		}
+		if err := flush(); err != nil {
+			errors <- err
+		}
 	}()
 	return events, errors, nil
 }
 
-func decodeError(response *http.Response) error {
+func validateStreamContentType(value string) error {
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil || mediaType != "text/event-stream" {
+		return fmt.Errorf("Gabby stream endpoint did not return text/event-stream")
+	}
+	return nil
+}
+
+func validateJSONContentType(value, endpoint string) error {
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil || !strings.EqualFold(mediaType, "application/json") {
+		return fmt.Errorf("Gabby %s endpoint did not return application/json", endpoint)
+	}
+	return nil
+}
+
+func decodeError(response *http.Response, limit int64) error {
 	defer response.Body.Close()
-	var envelope struct { Detail struct { Error string `json:"error"`; ErrorType string `json:"error_type"` } `json:"detail"` }
-	limited := io.LimitReader(response.Body, 64*1024)
-	if err := json.NewDecoder(limited).Decode(&envelope); err != nil { return &Error{StatusCode: response.StatusCode, ErrorType: "HTTPError", Message: response.Status} }
-	if envelope.Detail.ErrorType == "" { envelope.Detail.ErrorType = "HTTPError" }
-	return &Error{StatusCode: response.StatusCode, ErrorType: envelope.Detail.ErrorType, Message: envelope.Detail.Error}
+	var envelope struct {
+		Detail    json.RawMessage `json:"detail"`
+		Error     string          `json:"error"`
+		ErrorType string          `json:"error_type"`
+	}
+	body, err := readResponseBody(response.Body, limit, false)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return &Error{StatusCode: response.StatusCode, ErrorType: "HTTPError", Message: response.Status}
+	}
+	if len(envelope.Detail) > 0 {
+		var detail struct {
+			Error     string `json:"error"`
+			ErrorType string `json:"error_type"`
+		}
+		if json.Unmarshal(envelope.Detail, &detail) == nil {
+			envelope.Error = detail.Error
+			envelope.ErrorType = detail.ErrorType
+		} else {
+			var message string
+			if json.Unmarshal(envelope.Detail, &message) == nil {
+				envelope.Error = message
+			}
+		}
+	}
+	if envelope.ErrorType == "" {
+		envelope.ErrorType = "HTTPError"
+	}
+	if envelope.Error == "" {
+		envelope.Error = response.Status
+	}
+	return &Error{StatusCode: response.StatusCode, ErrorType: envelope.ErrorType, Message: envelope.Error}
 }

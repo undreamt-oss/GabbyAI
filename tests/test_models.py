@@ -25,6 +25,7 @@ import pytest
 from gabby.models import (
     HuggingFaceInferenceProvider,
     ModelError,
+    ModelRequestSizeError,
     ModelResponse,
     ModelResponseSizeError,
     ModelStreamDelta,
@@ -97,6 +98,8 @@ async def test_openai_compatible_provider_sends_tools_and_parses_response(
             tools=[{"type": "function", "function": {"name": "lookup"}}],
             model="fake-model",
             temperature=0,
+            top_p=0.85,
+            seed=42,
             timeout_seconds=4,
         )
     finally:
@@ -110,9 +113,47 @@ async def test_openai_compatible_provider_sends_tools_and_parses_response(
     assert payload["messages"] == [{"role": "user", "content": "look this up"}]
     assert payload["tools"][0]["function"]["name"] == "lookup"
     assert payload["temperature"] == 0
+    assert payload["top_p"] == 0.85
+    assert payload["seed"] == 42
     assert result.content is None
     assert result.tool_calls[0]["function"]["name"] == "lookup"
     assert result.usage["prompt_tokens"] == 11
+
+
+@pytest.mark.asyncio
+async def test_openai_compatible_provider_sends_structured_response_format(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"role":"assistant"}'}}]},
+        )
+
+    provider = _provider(respond, monkeypatch)
+    response_format = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "persona_profile",
+            "strict": True,
+            "schema": {"type": "object", "properties": {"role": {"type": "string"}}},
+        },
+    }
+    try:
+        result = await provider.complete(
+            messages=[{"role": "user", "content": "Create a profile"}],
+            tools=[],
+            model="fake-model",
+            response_format=response_format,
+        )
+    finally:
+        await provider.aclose()
+
+    assert json.loads(requests[0].content)["response_format"] == response_format
+    assert result.content == '{"role":"assistant"}'
 
 
 @pytest.mark.asyncio
@@ -321,12 +362,19 @@ async def test_openai_compatible_provider_streams_text_tool_calls_and_usage(
                 messages=[{"role": "user", "content": "hello"}],
                 tools=[{"type": "function"}],
                 model="fake-model",
+                temperature=0.3,
+                top_p=0.8,
+                seed=17,
             )
         ]
     finally:
         await provider.aclose()
 
-    assert json.loads(requests[0].content)["stream"] is True
+    request_payload = json.loads(requests[0].content)
+    assert request_payload["stream"] is True
+    assert request_payload["temperature"] == 0.3
+    assert request_payload["top_p"] == 0.8
+    assert request_payload["seed"] == 17
     assert "text/event-stream" in requests[0].headers["accept"]
     assert [delta.content_delta for delta in deltas if delta.content_delta] == ["Hel", "lo"]
     tool_deltas = [delta for delta in deltas if delta.tool_call_index is not None]
@@ -584,6 +632,17 @@ async def test_response_limit_wrapper_supports_legacy_providers_and_rejects_bad_
         max_response_bytes=10,
     )
     assert result.content == "ok"
+    with pytest.raises(ModelError, match="does not support configured model.top_p"):
+        await complete_with_response_limit(
+            LegacyProvider(),
+            messages=[],
+            tools=[],
+            model="small",
+            temperature=None,
+            top_p=0.8,
+            timeout_seconds=1,
+            max_response_bytes=10,
+        )
 
     class OversizedProvider(LegacyProvider):
         async def complete(self, **_: Any) -> ModelResponse:
@@ -718,6 +777,15 @@ def test_model_request_and_response_bounds_reject_invalid_or_recursive_payloads(
             tools=[],
             model="small",
             temperature=None,
+            max_bytes=100,
+        )
+    with pytest.raises(ModelRequestSizeError, match="max_model_request_bytes"):
+        ensure_model_request_size(
+            messages=[],
+            tools=[],
+            model="small",
+            temperature=None,
+            response_format={"type": "json_schema", "schema": "x" * 256},
             max_bytes=100,
         )
     with pytest.raises(ModelResponseSizeError, match="recursive data"):

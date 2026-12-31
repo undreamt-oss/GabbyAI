@@ -555,7 +555,12 @@ def test_skill_registry_audit_handles_symlinks_and_ignores_nested_skill_resource
     )
     outside = tmp_path / "outside"
     outside.mkdir()
-    (tmp_path / "registry" / "linked").symlink_to(outside, target_is_directory=True)
+    try:
+        (tmp_path / "registry" / "linked").symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+        raise
 
     records = audit_skill_registry(tmp_path / "registry")
     assert [(record.name, record.status) for record in records] == [
@@ -576,7 +581,12 @@ def test_skill_registry_audit_rejects_bad_revoked_ids_roots_and_entry_overflow(
     real_registry.mkdir()
     (real_registry / "entry").touch()
     linked_registry = tmp_path / "registry-link"
-    linked_registry.symlink_to(real_registry, target_is_directory=True)
+    try:
+        linked_registry.symlink_to(real_registry, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+        raise
     with pytest.raises(SkillPackageError, match="must not be a symlink"):
         audit_skill_registry(linked_registry)
 
@@ -598,7 +608,12 @@ def test_skill_registry_audit_rejects_unbounded_or_symlink_provenance(
         replacement = tmp_path / "provenance-copy"
         replacement.write_bytes(provenance.read_bytes())
         provenance.unlink()
-        provenance.symlink_to(replacement)
+        try:
+            provenance.symlink_to(replacement)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+            raise
     else:
         monkeypatch.setattr(package_module, "_MAX_INSTALL_PROVENANCE_BYTES", 8)
 
@@ -794,7 +809,12 @@ def test_skill_signature_rejects_invalid_trust_sources_and_sidecars(tmp_path: Pa
         )
 
     sidecar_link = tmp_path / "linked.sig"
-    sidecar_link.symlink_to(signature)
+    try:
+        sidecar_link.symlink_to(signature)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+        raise
     with pytest.raises(SkillPackageError, match="must not be a symlink"):
         verify_skill_package_signature(
             archive, trusted_keys={"publisher": public_key}, signature_path=sidecar_link
@@ -1133,8 +1153,21 @@ def test_install_rejects_nonportable_archive_paths(tmp_path: Path, unsafe_path: 
         for item in original.infolist():
             changed.writestr(item.filename, original.read(item.filename))
         changed.writestr(unsafe_path, b"unsafe")
+    # ZipFile normalizes native path separators while writing on Windows. Patch the
+    # same-length local and central-directory filenames to preserve the malicious bytes.
+    stored_path = unsafe_path.replace(os.sep, "/")
+    if stored_path != unsafe_path:
+        archive_bytes = malicious_path.read_bytes()
+        encoded_path = stored_path.encode("utf-8")
+        assert archive_bytes.count(encoded_path) == 2
+        malicious_path.write_bytes(archive_bytes.replace(encoded_path, unsafe_path.encode("utf-8")))
 
-    with pytest.raises(SkillPackageError, match="invalid file path|safe relative paths|portable"):
+    # zipfile normalizes raw backslashes to forward slashes when reading on Windows. The archive
+    # still fails closed because its normalized member no longer matches the signed manifest.
+    message = "invalid file path|safe relative paths|portable"
+    if os.name == "nt" and "\\" in unsafe_path:
+        message += "|manifest does not match archive contents"
+    with pytest.raises(SkillPackageError, match=message):
         install_skill(malicious_path, tmp_path / "registry")
 
 

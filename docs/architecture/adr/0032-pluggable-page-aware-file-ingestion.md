@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -23,7 +22,7 @@ Copyright 2026-present Gabby Contributors.
 
 The existing ingestor accepted only Markdown and plain text. Research and knowledge workflows also
 need searchable text from PDFs, and PDF chunks need page citations. Requiring a parser dependency
-for every Gabby installation would unnecessarily enlarge the core runtime.
+for every GabbyAI installation would unnecessarily enlarge the core runtime.
 
 ## Decision
 
@@ -44,7 +43,7 @@ for every Gabby installation would unnecessarily enlarge the core runtime.
 Text-only users retain the lightweight default dependency set. PDF users install the optional
 extra. The interface supports additional parsers without changing source replacement or chunking.
 OCR remains separately optional and is loaded only when the host configures an OCR backend.
-The pypdf parser runs trusted Python in the Gabby process. It limits decoded output for supported
+The pypdf parser runs trusted Python in the GabbyAI process. It limits decoded output for supported
 content stream filters to 4 MiB per stream and 32 MiB of aggregate page content per PDF by default, in addition to
 input-byte, page-count, and extracted-character limits. These controls bound common content-stream
 decompression attacks, but do not guarantee a total memory or CPU ceiling for every PDF structure
@@ -62,6 +61,6 @@ or pypdf internal representation.
 
 `FileIngestor` and the parser protocol are pre-1.0 API additions. `TextFileIngestor` remains an
 alias. Tests cover page citation metadata, mixed directory ingestion, deterministic replacement,
-malformed PDF rejection, and page/output bounds. Install `gabby-agent-runtime[pdf]` to use the
-built-in PDF parser. See the [file-ingestion guide](../../../README.md#knowledge-retrieval) and
+malformed PDF rejection, and page/output bounds. Install `gabby-ai[pdf]` to use the
+built-in PDF parser. See the [file-ingestion guide](../../README_GUIDE.md#knowledge-retrieval) and
 [threat model](../../THREAT_MODEL.md).

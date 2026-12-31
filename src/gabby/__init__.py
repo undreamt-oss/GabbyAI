@@ -14,12 +14,12 @@
 
 """Build and execute specialized, stateless AI agents.
 
-Gabby composes a model with an environment, reusable skills, registered tools, optional
+GabbyAI composes a model with an environment, reusable skills, registered tools, optional
 knowledge retrieval, instructions, runtime-enforced policies, and verification. The same
 resolved definition can be run directly with :class:`Agent` or exposed through the FastAPI
 service factory :func:`create_app`.
 
-Each run receives its task and any caller-owned context explicitly. Gabby keeps transient
+Each run receives its task and any caller-owned context explicitly. GabbyAI keeps transient
 planning and tool observations only for that execution; it does not persist conversations or
 user memory. Applications decide what state to retain and pass it to a later run.
 
@@ -44,7 +44,8 @@ from .auth import (
     Principal,
     TokenRevocationChecker,
 )
-from .client import GabbyAPIError, GabbyClient, RunResult, StreamEvent
+from .autorag import AutoRAGRetriever
+from .client import GabbyAPIError, GabbyClient, HealthResult, RunResult, StreamEvent
 from .composition import AgentTool
 from .config import (
     AgentDefinition,
@@ -56,6 +57,41 @@ from .config import (
     validate_agent_definition,
     validate_skill_definition,
 )
+from .context import (
+    ConflictPolicy,
+    ContextAssembler,
+    ContextBudgetError,
+    ContextConflictError,
+    ContextError,
+    ContextItem,
+    ContextLayer,
+    ContextManager,
+    ContextOmission,
+    ContextProvenance,
+    ContextSnapshot,
+    ContextTrust,
+    TokenEstimator,
+)
+from .coordination import (
+    AgentContextSnapshot,
+    AgentStatus,
+    ContextScope,
+    CoordinatedAgent,
+    CoordinationAlreadyExistsError,
+    CoordinationAuthorizationError,
+    CoordinationDependencyError,
+    CoordinationError,
+    CoordinationNotFoundError,
+    CoordinationStateError,
+    CoordinationStore,
+    CoordinationStoreError,
+    CoordinationVersionConflict,
+    MultiAgentCoordinator,
+    MultiAgentTask,
+    ScopedContextItem,
+    TaskStatus,
+)
+from .coordination_sqlite import SQLiteCoordinationStore
 from .credentials import ScopedCredentialProvider
 from .embedding_evaluation import (
     EmbeddingCandidate,
@@ -84,6 +120,49 @@ from .evaluation import (
     evaluate_agent,
     load_evaluation_dataset,
 )
+from .execution import (
+    CheckpointStore,
+    CheckpointStoreError,
+    ExecutionAlreadyExistsError,
+    ExecutionError,
+    ExecutionManager,
+    ExecutionNotFoundError,
+    ExecutionPause,
+    ExecutionRecord,
+    ExecutionRecoveryError,
+    ExecutionStep,
+    ExecutionStepConflict,
+    ExecutionVersionConflict,
+)
+from .execution_sqlite import SQLiteCheckpointStore
+from .finetuning_adapter import (
+    FineTuningAdapterError,
+    FineTuningAdapterInspection,
+    inspect_finetuning_adapter,
+)
+from .finetuning_config import (
+    FineTuningConfigError,
+    FineTuningConfigValidationReport,
+    FineTuningJobConfig,
+    load_finetuning_job_config,
+)
+from .finetuning_data import (
+    SFTDatasetError,
+    SFTDatasetSplitReport,
+    SFTDatasetValidationReport,
+    load_sft_dataset,
+    split_sft_dataset,
+)
+from .finetuning_preflight import (
+    FineTuningPreflightReport,
+    inspect_finetuning_environment,
+)
+from .finetuning_runtime import HuggingFacePeftProvider
+from .finetuning_trainer import (
+    FineTuningRunReport,
+    FineTuningTrainingError,
+    train_finetuning_job,
+)
 from .host_context import HostContext
 from .hybrid import HybridRetriever, RerankingRetriever
 from .indexing import (
@@ -98,6 +177,7 @@ from .ingestion import (
     FileIngestor,
     FileParser,
     IngestionReport,
+    LlamaIndexSentenceChunker,
     MarkupTextParser,
     ParagraphChunker,
     ParsedPage,
@@ -121,6 +201,19 @@ from .knowledge import (
     SQLiteFTS5Store,
     VectorStore,
 )
+from .knowledge_backends import (
+    KnowledgeBackendFactory,
+    available_knowledge_backends,
+    create_knowledge_store,
+)
+from .knowledge_bases import (
+    KnowledgeBaseDefinition,
+    KnowledgeBaseError,
+    create_knowledge_base,
+    forget_knowledge_base,
+    list_knowledge_bases,
+    load_knowledge_base,
+)
 from .mcp import create_mcp_server, load_mcp_tools
 from .models import (
     AnthropicProvider,
@@ -138,8 +231,22 @@ from .models import (
     ensure_model_request_size,
     ensure_model_response_size,
 )
+from .optimization import (
+    ChunkingCandidateResult,
+    ChunkingOptimizationReport,
+    ChunkingStrategy,
+    optimize_chunking,
+)
 from .orchestrators import crewai_tool, langgraph_node, n8n_request
 from .payload_filters import DefaultPayloadFilter, PayloadFilter, PayloadFilterError
+from .persona import (
+    ModelPersonaVerifier,
+    PersonaBuilder,
+    PersonaBuildError,
+    PersonaDraft,
+    PersonaProfile,
+    PersonaReview,
+)
 from .planning import (
     ExecutionPlan,
     ModelPlanner,
@@ -168,6 +275,7 @@ from .retrieval_evaluation import (
     load_retrieval_evaluation_dataset,
 )
 from .revocation import SQLiteTokenRevocationStore
+from .routing import TenantRoute, create_multi_tenant_app
 from .runtime import AgentStreamEvent, ExecutionResult, RunRequest, Runtime, StreamEventType
 from .sandbox import (
     EngineAdapter,
@@ -181,6 +289,19 @@ from .sandbox import (
 )
 from .sandbox_tools import sandbox_tools
 from .server import StreamJournal, StreamJournalSnapshot, create_app
+from .session_sqlite import SQLiteSessionStore
+from .sessions import (
+    SessionAlreadyExistsError,
+    SessionError,
+    SessionManager,
+    SessionMessage,
+    SessionNotFoundError,
+    SessionRecord,
+    SessionStore,
+    SessionStoreError,
+    SessionTurn,
+    SessionVersionConflict,
+)
 from .skill_packages import (
     SkillPackageError,
     SkillPackageFile,
@@ -219,6 +340,14 @@ from .skill_trust import (
     SkillTrustPolicy,
     load_skill_trust_keys,
 )
+from .specialist_packages import (
+    KnowledgeResolver,
+    ResolvedSpecialist,
+    SpecialistKnowledgeReference,
+    SpecialistPackageError,
+    SpecialistPackageInfo,
+    resolve_specialist,
+)
 from .sqlite_tools import sqlite_query_tool
 from .tools import (
     CancellationToken,
@@ -241,6 +370,7 @@ from .tracing import (
     TraceEvent,
     Tracer,
     create_otlp_tracer,
+    trace_scope,
 )
 from .vector import SQLiteVectorStore
 from .verification import PersonaVerifier, VerificationResult, Verifier
@@ -249,10 +379,55 @@ __all__ = [
     "Agent",
     "GabbyAPIError",
     "GabbyClient",
+    "HealthResult",
     "RunResult",
     "StreamEvent",
     "AgentDefinition",
     "AgentTool",
+    "AgentContextSnapshot",
+    "CoordinatedAgent",
+    "CoordinationAlreadyExistsError",
+    "CoordinationAuthorizationError",
+    "CoordinationDependencyError",
+    "CoordinationError",
+    "CoordinationNotFoundError",
+    "CoordinationStateError",
+    "CoordinationStore",
+    "CoordinationStoreError",
+    "CoordinationVersionConflict",
+    "AgentStatus",
+    "ContextScope",
+    "MultiAgentCoordinator",
+    "MultiAgentTask",
+    "ScopedContextItem",
+    "TaskStatus",
+    "SQLiteCoordinationStore",
+    "ContextAssembler",
+    "ContextBudgetError",
+    "ContextConflictError",
+    "ContextError",
+    "ContextItem",
+    "ContextLayer",
+    "ContextManager",
+    "ContextOmission",
+    "ContextProvenance",
+    "ContextSnapshot",
+    "ContextTrust",
+    "ConflictPolicy",
+    "TokenEstimator",
+    "CheckpointStore",
+    "CheckpointStoreError",
+    "ExecutionAlreadyExistsError",
+    "ExecutionError",
+    "ExecutionManager",
+    "ExecutionNotFoundError",
+    "ExecutionPause",
+    "ExecutionRecord",
+    "ExecutionRecoveryError",
+    "ExecutionStep",
+    "ExecutionStepConflict",
+    "ExecutionVersionConflict",
+    "SQLiteCheckpointStore",
     "AnthropicProvider",
     "ApprovalDecision",
     "ApprovalAuditSink",
@@ -262,6 +437,23 @@ __all__ = [
     "ApprovalAuditRecord",
     "AuditedApprovalHandler",
     "SQLiteApprovalAudit",
+    "SQLiteSessionStore",
+    "SessionAlreadyExistsError",
+    "SessionError",
+    "SessionManager",
+    "SessionMessage",
+    "SessionNotFoundError",
+    "SessionRecord",
+    "SessionStore",
+    "SessionStoreError",
+    "SessionTurn",
+    "SessionVersionConflict",
+    "ResolvedSpecialist",
+    "KnowledgeResolver",
+    "SpecialistKnowledgeReference",
+    "SpecialistPackageError",
+    "SpecialistPackageInfo",
+    "resolve_specialist",
     "AgentStreamEvent",
     "Authenticator",
     "AuthenticationUnavailable",
@@ -282,19 +474,43 @@ __all__ = [
     "RetrievalEvaluationCase",
     "RetrievalEvaluationError",
     "RetrievalEvaluationReport",
+    "ChunkingCandidateResult",
+    "ChunkingOptimizationReport",
+    "ChunkingStrategy",
     "EmbeddingError",
     "EmbeddingCandidate",
     "EmbeddingCaseResult",
     "EmbeddingEvaluationCase",
     "EmbeddingEvaluationError",
     "EmbeddingEvaluationReport",
+    "SFTDatasetError",
+    "SFTDatasetSplitReport",
+    "SFTDatasetValidationReport",
+    "FineTuningConfigError",
+    "FineTuningConfigValidationReport",
+    "FineTuningJobConfig",
+    "FineTuningPreflightReport",
+    "FineTuningRunReport",
+    "FineTuningTrainingError",
+    "FineTuningAdapterError",
+    "FineTuningAdapterInspection",
     "EmbeddingInputFormat",
     "EmbeddingResponseSizeError",
     "GeminiEmbeddingProvider",
     "HuggingFaceFeatureExtractionProvider",
     "OpenAICompatibleEmbeddingProvider",
     "ActiveGenerationReader",
+    "KnowledgeBaseDefinition",
+    "KnowledgeBaseError",
+    "KnowledgeBackendFactory",
+    "available_knowledge_backends",
+    "create_knowledge_store",
+    "create_knowledge_base",
+    "list_knowledge_bases",
+    "load_knowledge_base",
+    "forget_knowledge_base",
     "AsymmetricEmbeddingProvider",
+    "AutoRAGRetriever",
     "EmbeddingProvider",
     "Document",
     "DefaultPolicyEngineFactory",
@@ -303,6 +519,7 @@ __all__ = [
     "ExecutionTrace",
     "FileIngestor",
     "FileParser",
+    "LlamaIndexSentenceChunker",
     "MarkupTextParser",
     "ModelProvider",
     "ModelRequestSizeError",
@@ -311,6 +528,7 @@ __all__ = [
     "ModelResponse",
     "ModelStreamDelta",
     "HuggingFaceInferenceProvider",
+    "HuggingFacePeftProvider",
     "GeminiProvider",
     "HybridRetriever",
     "RerankingRetriever",
@@ -401,11 +619,18 @@ __all__ = [
     "crewai_tool",
     "n8n_request",
     "create_otlp_tracer",
+    "trace_scope",
     "VectorStore",
     "WorkspaceMount",
     "VerificationResult",
     "Verifier",
     "PersonaVerifier",
+    "ModelPersonaVerifier",
+    "PersonaBuildError",
+    "PersonaBuilder",
+    "PersonaDraft",
+    "PersonaProfile",
+    "PersonaReview",
     "HostContext",
     "PayloadFilter",
     "PayloadFilterError",
@@ -416,7 +641,14 @@ __all__ = [
     "audit_skill_registry",
     "verify_installed_skill",
     "evaluate_retriever",
+    "optimize_chunking",
     "load_retrieval_evaluation_dataset",
+    "load_sft_dataset",
+    "split_sft_dataset",
+    "load_finetuning_job_config",
+    "inspect_finetuning_environment",
+    "train_finetuning_job",
+    "inspect_finetuning_adapter",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",
     "SkillTrustPolicy",
@@ -432,6 +664,8 @@ __all__ = [
     "sign_skill_package",
     "verify_skill_package_signature",
     "create_app",
+    "create_multi_tenant_app",
+    "TenantRoute",
     "ensure_model_request_size",
     "ensure_model_response_size",
     "ConfiguredSkillSelector",
@@ -448,4 +682,4 @@ __all__ = [
     "load_evaluation_dataset",
 ]
 
-__version__ = "0.1.0a1"
+__version__ = "0.1.0"

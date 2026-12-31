@@ -17,6 +17,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,20 +55,6 @@ jobs:
           path: dist/starter-bundles/
           if-no-files-found: error
           retention-days: 90
-      - name: Attach starter bundles to the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mapfile -d '' assets < <(find dist/starter-bundles -type f -print0)
-          if [[ "${#assets[@]}" -eq 0 ]]; then
-            echo "No starter bundle assets were generated" >&2
-            exit 1
-          fi
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --generate-notes
-          fi
 
   platform:
     runs-on: ${{ matrix.os }}
@@ -89,7 +76,15 @@ jobs:
         run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --python '${{ matrix.python-version }}'
       - if: runner.os == 'Windows'
         run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --extra windows-sandbox --python '${{ matrix.python-version }}'
-      - run: uv run --no-sync pytest --cov=gabby --cov-report=term-missing
+      - if: runner.os == 'Linux'
+        run: uv run --no-sync pytest --cov=gabby --cov-report=term-missing --cov-report=json:coverage.json
+      - if: runner.os == 'Linux'
+        run: uv run --no-sync python scripts/check_coverage.py coverage.json
+      - if: runner.os != 'Linux'
+        run: uv run --no-sync pytest
+
+  client-sdk-validation:
+    uses: ./.github/workflows/client-sdk-validation.yml
 
   sandbox-live:
     runs-on: ubuntu-24.04
@@ -141,16 +136,17 @@ jobs:
       - run: uv run --no-sync mypy --python-version '${{ matrix.python-version }}' src/gabby tests scripts examples
       - run: uv run --no-sync python scripts/check_license_headers.py
       - run: uv run --no-sync python scripts/check_workflows.py
-      - run: uv run --no-sync python scripts/check_scorecard.py
       - run: uv run --no-sync python scripts/check_documentation.py
-      - run: uv run --no-sync python scripts/check_release.py "$GITHUB_REF_NAME"
-      - run: uv run --no-sync pytest --cov=gabby --cov-report=term-missing --cov-report=xml
+      - if: github.event_name == 'push'
+        run: uv run --no-sync python scripts/check_release.py "$GITHUB_REF_NAME"
+      - run: uv run --no-sync pytest --cov=gabby --cov-report=term-missing --cov-report=xml --cov-report=json:coverage.json
+      - run: uv run --no-sync python scripts/check_coverage.py coverage.json
       - run: uv build --out-dir dist
       - run: uv run --no-sync python scripts/check_package.py dist
       - run: uv run --no-sync pip-audit --skip-editable --progress-spinner off
 
   build:
-    needs: [platform, quality, sandbox-live, deployment-container]
+    needs: [platform, quality, sandbox-live, deployment-container, client-sdk-validation]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -164,11 +160,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Confirm tag matches the package version
+        if: github.event_name == 'push'
         run: python scripts/check_release.py "$GITHUB_REF_NAME"
       - name: Confirm tag commit is on main
+        if: github.event_name == 'push'
         run: |
           git fetch origin main --no-tags
           git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+      - name: Confirm manual release rehearsal uses main
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.14"
@@ -176,6 +177,10 @@ jobs:
       - run: uv build --out-dir dist
       - name: Verify release archive contents and license
         run: python scripts/check_package.py dist
+      - name: Install and import the release wheel
+        run: |
+          python -m pip install --target "$RUNNER_TEMP/gabby-wheel" dist/*.whl
+          PYTHONPATH="$RUNNER_TEMP/gabby-wheel" python -c 'import gabby; assert all(hasattr(gabby, name) for name in ("AgentDefinition", "SkillDefinition", "ModelResponse"))'
       - name: Attest release distributions
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -212,7 +217,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -223,24 +228,21 @@ jobs:
           tar -czf "dist/client-sdks/gabby-typescript-sdk-${GITHUB_REF_NAME}.tar.gz" -C sdks/typescript .
           tar -czf "dist/client-sdks/gabby-go-sdk-${GITHUB_REF_NAME}.tar.gz" -C sdks/go .
           tar --exclude=./target -czf "dist/client-sdks/gabby-rust-sdk-${GITHUB_REF_NAME}.tar.gz" -C sdks/rust .
-      - name: Attach client SDK archives to the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mapfile -d '' assets < <(find dist/client-sdks -type f -print0)
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --generate-notes
-          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gabby-client-sdks
+          path: dist/client-sdks/
+          if-no-files-found: error
+          retention-days: 90
 
   publish:
-    needs: build
+    needs: [build, client-sdks, starter-bundles]
+    if: ${{ always() && github.event_name == 'push' && needs.build.result == 'success' && needs.client-sdks.result == 'success' && (needs.starter-bundles.result == 'success' || needs.starter-bundles.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/p/gabby-agent-runtime
+      url: https://pypi.org/p/gabby-ai
     permissions:
       contents: read
       id-token: write
@@ -249,4 +251,37 @@ jobs:
         with:
           name: gabby-distributions
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  release-assets:
+    needs: [publish, client-sdks, starter-bundles]
+    if: ${{ always() && github.event_name == 'push' && needs.publish.result == 'success' && needs.client-sdks.result == 'success' && (needs.starter-bundles.result == 'success' || needs.starter-bundles.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@fd7ae8fda6dc16277a9ffbc91cdb0eedf156e912 # v7.0.0
+        with:
+          name: gabby-distributions
+          path: dist/distributions/
+      - uses: actions/download-artifact@fd7ae8fda6dc16277a9ffbc91cdb0eedf156e912 # v7.0.0
+        with:
+          name: gabby-client-sdks
+          path: dist/client-sdks/
+      - if: ${{ needs.starter-bundles.result == 'success' }}
+        uses: actions/download-artifact@fd7ae8fda6dc16277a9ffbc91cdb0eedf156e912 # v7.0.0
+        with:
+          name: gabby-signed-starter-bundles-${{ github.ref_name }}
+          path: dist/starter-bundles/
+      - name: Create the immutable GitHub release with all assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; immutable releases cannot accept assets" >&2
+            exit 1
+          fi
+          mapfile -d '' assets < <(find dist -type f -print0)
+          test "${#assets[@]}" -gt 0
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --generate-notes

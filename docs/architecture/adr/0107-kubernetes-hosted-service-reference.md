@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -22,7 +21,7 @@ Accepted
 
 ## Context
 
-Gabby provides a local Compose reference for a single-tenant hosted research agent. Kubernetes users
+GabbyAI provides a local Compose reference for a single-tenant hosted research agent. Kubernetes users
 need a deployable baseline that keeps secrets and TLS deployment-owned, limits pod privileges and
 resources, and exposes the HTTP API through an ingress without granting the agent container-engine
 or Kubernetes API access.

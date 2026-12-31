@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -68,5 +67,5 @@ archive, part, row, column, cell, shared-string, and output bounds. The workbook
 string relationship model follows the [Microsoft SpreadsheetML structure documentation](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/structure-of-a-spreadsheetml-document)
 and its [shared string table guide](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-the-shared-string-table).
 See [ADR 0032](0032-pluggable-page-aware-file-ingestion.md), the
-[file-ingestion guide](../../../README.md#knowledge-retrieval), and the
+[file-ingestion guide](../../README_GUIDE.md#knowledge-retrieval), and the
 [extension contract](../../EXTENSIONS.md).

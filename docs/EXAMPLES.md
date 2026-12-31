@@ -1,0 +1,149 @@
+<!--
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+     https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+Copyright 2026-present Gabby Contributors.
+-->
+
+# Examples
+
+These examples demonstrate GabbyAI's scope: configuring an agent runtime, enforcing tool and
+request boundaries, executing bounded work, and returning results or traces. They are learning
+materials, not production deployments. Host applications still own identity, durable state,
+tenant-aware data access, and deployment security.
+
+## Core runtime examples
+
+Run the deterministic examples from the repository root:
+
+```sh
+uv run --frozen python examples/domain_agents.py
+uv run --frozen python examples/agent_composition.py
+uv run --frozen python examples/planning_revisions.py
+```
+
+These scripts use small local test doubles that implement GabbyAI's model-provider interface. They
+return scripted responses; they do not call an AI model, download weights, train or fine-tune a
+model, or demonstrate model manipulation. Their purpose is to make the runtime behavior repeatable
+without credentials or network access.
+
+- [`domain_agents.py`](SOURCE_EXAMPLES.md#domain-agents) demonstrates agent definitions, skill activation,
+  schema-validated application tools, and per-run bounds across support, research, and data tasks.
+  Its records and tool handlers are synthetic examples; Python handlers are trusted host code unless
+  the application explicitly runs them through a supported sandbox.
+- [`agent_composition.py`](SOURCE_EXAMPLES.md#agent-composition) demonstrates explicit parent-to-specialist
+  delegation and trace correlation. It is a small in-process composition example, not a workflow
+  engine or durable multi-agent orchestrator.
+- [`planning_revisions.py`](SOURCE_EXAMPLES.md#planning-revisions) demonstrates an optional planner revising a
+  plan after a bounded tool observation.
+- [`approval_audit.py`](SOURCE_EXAMPLES.md#approval-audit) demonstrates a host-provided approval callback and the
+  content-minimizing SQLite audit helper. The printed callback is only a stand-in for an authenticated
+  reviewer interface.
+
+For a real local database tool boundary, run:
+
+```sh
+uv run --frozen python examples/sqlite_data_agent.py
+```
+
+[`sqlite_data_agent.py`](SOURCE_EXAMPLES.md#sqlite-data-agent) creates synthetic records in a temporary SQLite
+database, exposes a parameterized read-only query tool, and removes the data when it exits. SQLite
+is only the sample application's data source here; GabbyAI does not require applications to use
+SQLite. Read the [SQLite data tool guide](SQLITE_DATA.md) before adapting it.
+
+For isolated Python tool execution, run:
+
+```sh
+uv run --frozen python examples/python_sandboxed_agent.py
+```
+
+[`python_sandboxed_agent.py`](SOURCE_EXAMPLES.md#sandboxed-python-agent) requires a local Docker daemon and runs a
+bounded calculation in a per-run container. This demonstrates GabbyAI's configured sandbox boundary;
+it does not mean every registered Python handler is sandboxed automatically. See the
+[Python tool guide](PYTHON_TOOL.md).
+
+## Host integration examples
+
+[`host_orchestrated_pipeline/`](SOURCE_EXAMPLES.md#host-orchestrated-pipeline) demonstrates a host coordinating four
+separate GabbyAI service calls: triage, a knowledge worker, a read-only analyst, and synthesis. The
+host owns routing, identity, tenant-scoped retrieval, durable checkpoints, and workflow-wide budget
+accounting. Its interfaces and YAML files are a reference template, not a standalone deployable
+system. Each YAML file has a placeholder model configuration. The example README gives equivalent
+GPT (`openai_compatible`), Claude (`anthropic`), and Gemini (`gemini`) configurations; each role can
+use its own provider and deployment-owned credentials. Read its README and the
+[host orchestration guide](HOST_ORCHESTRATED_PIPELINES.md) before adapting it.
+
+[`hosted_service.py`](SOURCE_EXAMPLES.md#hosted-service) and [`hosted-agent.yaml`](SOURCE_EXAMPLES.md#hosted-agent-configuration) show an
+optional live-model setup using the generic OpenAI-compatible adapter. The YAML contains placeholder
+endpoint and model values. Set `MODEL_API_KEY` to the key for the configured compatible endpoint and
+set a deployment-owned API token, then start the service. To use native Anthropic or Gemini APIs,
+set `model.provider` to `anthropic` or `gemini`, use a matching model ID, and provide
+`ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in the service environment instead.
+
+```sh
+GABBY_AGENT_CONFIG=examples/hosted-agent.yaml \
+GABBY_API_TOKEN=replace-with-a-secret \
+MODEL_API_KEY=replace-with-a-provider-api-key \
+uv run --frozen --extra server uvicorn examples.hosted_service:create_app \
+  --factory --host 127.0.0.1 --port 8787
+```
+
+Check health and make an authenticated run request:
+
+```sh
+curl http://127.0.0.1:8787/health
+curl http://127.0.0.1:8787/v1/agents/research-synthesizer/run \
+  -H 'Authorization: Bearer replace-with-a-secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"input":"What does the research say about tree cover?","context":{"sources":[{"label":"sample-report.md","text":"Tree canopy increased by 8% between 2018 and 2024."}]}}'
+```
+
+The service sample uses one static bearer token for local demonstration. For deployment, use an
+appropriate authenticator, terminate TLS at a trusted ingress, provide credentials through a secret
+manager, and configure rate limits and process supervision. A successful health check does not test
+the inference provider; the run route does. See the [operations guide](OPERATIONS.md).
+
+[`stateless_sse_client.py`](SOURCE_EXAMPLES.md#stateless-sse-client) shows a Python host client sending input,
+context, and memory on each request and consuming GabbyAI's typed SSE events. Conversation history
+and durable user state remain with the host. With the service above running, try:
+
+```sh
+GABBY_API_TOKEN=replace-with-a-secret \
+uv run --frozen python examples/stateless_sse_client.py \
+  --agent research-synthesizer \
+  --context-json '{"sources":[{"label":"sample-report.md","text":"Tree canopy increased by 8% between 2018 and 2024."}]}' \
+  --memory-json '{"preferred_format":"brief"}' \
+  'What does the research say about tree cover?'
+```
+
+Set `GABBY_URL` when the service is not at `http://127.0.0.1:8787`. The client allows HTTP only
+for loopback development and requires HTTPS for remote service URLs.
+
+## Optional integrations
+
+- [`redis_skill_revocation.py`](SOURCE_EXAMPLES.md#redis-skill-revocation) demonstrates using a host-owned Redis
+  client for shared publisher revocation across GabbyAI processes. Install `redis>=5`, set
+  `GABBY_REDIS_URL`, and use a Redis 6.2+ service. Redis is optional and is not GabbyAI's conversation
+  store. See the [operations guide](OPERATIONS.md#enforce-skill-publisher-revocations).
+- [`n8n/gabby-http-node.json`](SOURCE_EXAMPLES.md#n8n-http-node-template) is an importable HTTP Request node template
+  for an external n8n workflow. It is an adapter example, not an orchestration feature built into
+  GabbyAI. Configure the endpoint and authentication in n8n before use.
+
+## Model and provider references
+
+GabbyAI executes model calls through its `ModelProvider` interface, so examples that exercise the
+agent loop need either a deterministic test double or a configured inference provider. The offline
+examples contain mock provider classes solely to script reproducible behavior. The hosted service
+and host-pipeline templates include placeholder configurations. The host-pipeline README shows
+equivalent GPT (`openai_compatible`), Claude (`anthropic`), and Gemini (`gemini`) configurations.
+Other providers can be selected through the same `ModelProvider` interface or injected by the host.
+No example trains models, changes weights, loads model adapters, or requires a particular provider
+for GabbyAI's governance and tool-execution features.

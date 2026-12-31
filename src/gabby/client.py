@@ -12,13 +12,14 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Async-first HTTP client for Gabby's stateless execution API."""
+"""Async-first HTTP client for GabbyAI's stateless execution API."""
 
 from __future__ import annotations
 
 import asyncio
 import ipaddress
 import json
+import re
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -29,6 +30,13 @@ import httpx
 from ._sync_runner import SyncLoopBridge
 from .host_context import HostContext
 from .server import DEFAULT_MAX_HTTP_RESPONSE_BYTES
+
+
+@dataclass(frozen=True)
+class HealthResult:
+    """Service health status returned by the unauthenticated health endpoint."""
+
+    status: str
 
 
 @dataclass(frozen=True)
@@ -43,7 +51,7 @@ class RunResult:
 
 @dataclass(frozen=True)
 class StreamEvent:
-    """One typed event received from Gabby's SSE endpoint."""
+    """One typed event received from GabbyAI's SSE endpoint."""
 
     type: str
     data: dict[str, Any]
@@ -51,7 +59,7 @@ class StreamEvent:
 
 
 class GabbyAPIError(RuntimeError):
-    """A sanitized HTTP error returned by a Gabby service."""
+    """A sanitized HTTP error returned by a GabbyAI service."""
 
     def __init__(self, status_code: int, error_type: str, message: str) -> None:
         super().__init__(f"{error_type}: {message}")
@@ -60,7 +68,7 @@ class GabbyAPIError(RuntimeError):
 
 
 class GabbyClient:
-    """Call one configured Gabby service without retaining conversation state.
+    """Call one configured GabbyAI service without retaining conversation state.
 
     ``arun`` and ``astream`` are the primary async interface. ``run`` and ``stream``
     are synchronous wrappers for scripts and synchronous applications. A client may
@@ -71,8 +79,11 @@ class GabbyClient:
     def __init__(
         self,
         base_url: str,
-        agent_name: str,
+        agent_name: str | None = None,
         *,
+        tenant_id: str | None = None,
+        route_name: str | None = None,
+        model_alias: str | None = None,
         bearer_token: str | None = None,
         headers: Mapping[str, str] | None = None,
         timeout: httpx.Timeout | float = 180.0,
@@ -100,8 +111,25 @@ class GabbyClient:
             is_loopback = host.lower() in {"localhost", "localhost."}
         if parsed.scheme == "http" and not is_loopback:
             raise ValueError("base_url must use HTTPS outside loopback")
-        if not isinstance(agent_name, str) or not agent_name.strip():
-            raise ValueError("agent_name must be a non-empty string")
+        if tenant_id is None and route_name is None:
+            if not isinstance(agent_name, str) or not agent_name.strip():
+                raise ValueError("agent_name must be a non-empty string")
+            if model_alias is not None:
+                raise ValueError("model_alias requires tenant_id and route_name")
+        else:
+            if agent_name is not None:
+                raise ValueError("agent_name cannot be combined with tenant_id or route_name")
+            for name, value in (("tenant_id", tenant_id), ("route_name", route_name)):
+                if (
+                    not isinstance(value, str)
+                    or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) is None
+                ):
+                    raise ValueError(f"{name} must be a URL-safe route identifier")
+            if model_alias is not None and (
+                not isinstance(model_alias, str)
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", model_alias) is None
+            ):
+                raise ValueError("model_alias must be a URL-safe route identifier")
         if bearer_token is not None and (not isinstance(bearer_token, str) or not bearer_token):
             raise ValueError("bearer_token must be a non-empty string when provided")
         if (
@@ -126,6 +154,8 @@ class GabbyClient:
                 "last-event-id",
             }:
                 raise ValueError("headers must not contain duplicate or transport-controlled names")
+            if normalized == "x-gabby-model" and model_alias is not None:
+                raise ValueError("set model_alias or X-Gabby-Model in headers, not both")
             seen_headers.add(normalized)
             request_headers[name] = value
         if bearer_token is not None:
@@ -134,7 +164,10 @@ class GabbyClient:
             request_headers["Authorization"] = f"Bearer {bearer_token}"
 
         self._base_url = base_url.rstrip("/")
-        self._agent_name = quote(agent_name, safe="")
+        self._agent_name = quote(agent_name, safe="") if agent_name is not None else None
+        self._tenant_id = tenant_id
+        self._route_name = route_name
+        self._model_alias = model_alias
         self._headers = request_headers
         self._timeout = timeout
         self._max_response_bytes = max_response_bytes
@@ -149,12 +182,36 @@ class GabbyClient:
         """Create an independent client with the same connection settings and transport."""
         return GabbyClient(
             self._base_url,
-            unquote(self._agent_name),
+            unquote(self._agent_name) if self._agent_name is not None else None,
+            tenant_id=self._tenant_id,
+            route_name=self._route_name,
+            model_alias=self._model_alias,
             headers=self._headers,
             timeout=self._timeout,
             max_response_bytes=self._max_response_bytes,
             transport=self._transport,
         )
+
+    async def ahealth(self) -> HealthResult:
+        """Check service availability without an agent route or bearer token."""
+        self._bind("async")
+        client = self._get_client()
+        async with client.stream(
+            "GET", f"{self._base_url}/health", headers={"Accept": "application/json"}
+        ) as response:
+            if response.is_success:
+                _require_json_content_type(response, "health")
+            body = await self._read_bounded(response)
+            self._raise_for_response(response, body)
+        try:
+            value = json.loads(body)
+            if not isinstance(value, dict) or value.get("status") != "ok":
+                raise ValueError
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "GabbyAI health response did not match the public response schema"
+            ) from exc
+        return HealthResult("ok")
 
     async def arun(
         self,
@@ -164,14 +221,18 @@ class GabbyClient:
         memory: Mapping[str, Any] | None = None,
         metadata: Mapping[str, Any] | None = None,
         host_context: HostContext | Mapping[str, Any] | None = None,
-        include_trace: bool = True,
+        include_trace: bool = False,
     ) -> RunResult:
         """Submit one task and return its output and optional execution trace."""
         self._bind("async")
         url = self._url("run")
         payload = self._payload(input, context, memory, metadata, host_context, include_trace)
         client = self._get_client()
-        async with client.stream("POST", url, json=payload, headers=self._headers) as response:
+        async with client.stream(
+            "POST", url, json=payload, headers=self._request_headers()
+        ) as response:
+            if response.is_success:
+                _require_json_content_type(response, "run")
             body = await self._read_bounded(response)
             self._raise_for_response(response, body)
         try:
@@ -190,8 +251,32 @@ class GabbyClient:
             ):
                 raise ValueError
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-            raise ValueError("Gabby run response did not match the public response schema") from exc
+            raise ValueError(
+                "GabbyAI run response did not match the public response schema"
+            ) from exc
         return RunResult(output, result_metadata, trace_id, trace)
+
+    async def agreeting(self) -> str | None:
+        """Fetch the optional host-displayable greeting configured for this agent."""
+        self._bind("async")
+        client = self._get_client()
+        async with client.stream("GET", self._url("greeting"), headers=self._headers) as response:
+            if response.is_success:
+                _require_json_content_type(response, "greeting")
+            body = await self._read_bounded(response)
+            self._raise_for_response(response, body)
+        try:
+            value = json.loads(body)
+            if not isinstance(value, dict):
+                raise ValueError
+            greeting = value["greeting_message"]
+            if greeting is not None and not isinstance(greeting, str):
+                raise ValueError
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "GabbyAI greeting response did not match the public response schema"
+            ) from exc
+        return greeting
 
     async def astream(
         self,
@@ -201,7 +286,7 @@ class GabbyClient:
         memory: Mapping[str, Any] | None = None,
         metadata: Mapping[str, Any] | None = None,
         host_context: HostContext | Mapping[str, Any] | None = None,
-        include_trace: bool = True,
+        include_trace: bool = False,
         idempotency_key: str | None = None,
         last_event_id: str | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
@@ -229,7 +314,7 @@ class GabbyClient:
             raise ValueError("last_event_id requires a valid idempotency_key and numeric event ID")
         url = self._url("stream")
         payload = self._payload(input, context, memory, metadata, host_context, include_trace)
-        headers = dict(self._headers)
+        headers = self._request_headers()
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
         if last_event_id is not None:
@@ -239,7 +324,7 @@ class GabbyClient:
             await self._check_response(response)
             content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
             if content_type != "text/event-stream":
-                raise ValueError("Gabby stream endpoint did not return text/event-stream")
+                raise ValueError("GabbyAI stream endpoint did not return text/event-stream")
             async for event in _decode_sse(response, max_bytes=self._max_response_bytes):
                 yield event
 
@@ -249,6 +334,20 @@ class GabbyClient:
         if self._bridge is None:
             self._bridge = SyncLoopBridge()
         return self._bridge.run(self.arun(input, **kwargs))
+
+    def health(self) -> HealthResult:
+        """Synchronous wrapper around :meth:`ahealth`."""
+        self._bind("sync")
+        if self._bridge is None:
+            self._bridge = SyncLoopBridge()
+        return self._bridge.run(self.ahealth())
+
+    def greeting(self) -> str | None:
+        """Synchronous wrapper around :meth:`agreeting`."""
+        self._bind("sync")
+        if self._bridge is None:
+            self._bridge = SyncLoopBridge()
+        return self._bridge.run(self.agreeting())
 
     def stream(self, input: str, **kwargs: Any) -> Iterator[StreamEvent]:
         """Synchronous iterator wrapper around :meth:`astream`."""
@@ -337,7 +436,17 @@ class GabbyClient:
         return self._client
 
     def _url(self, action: str) -> str:
+        if self._tenant_id is not None and self._route_name is not None:
+            return (
+                f"{self._base_url}/v1/tenants/{self._tenant_id}/routes/{self._route_name}/{action}"
+            )
         return f"{self._base_url}/v1/agents/{self._agent_name}/{action}"
+
+    def _request_headers(self) -> dict[str, str]:
+        headers = dict(self._headers)
+        if self._model_alias is not None:
+            headers["X-Gabby-Model"] = self._model_alias
+        return headers
 
     @staticmethod
     def _payload(
@@ -376,7 +485,7 @@ class GabbyClient:
         async for chunk in response.aiter_bytes():
             size += len(chunk)
             if size > self._max_response_bytes:
-                raise ValueError("Gabby HTTP response exceeded max_response_bytes")
+                raise ValueError("GabbyAI HTTP response exceeded max_response_bytes")
             chunks.append(chunk)
         return b"".join(chunks)
 
@@ -391,7 +500,7 @@ class GabbyClient:
         if response.is_success:
             return
         error_type = "HTTPError"
-        message = "Gabby request failed"
+        message = "GabbyAI request failed"
         try:
             document = json.loads(body)
             detail = document.get("detail") if isinstance(document, dict) else None
@@ -407,8 +516,14 @@ class GabbyClient:
         raise GabbyAPIError(response.status_code, error_type, message)
 
 
+def _require_json_content_type(response: httpx.Response, endpoint: str) -> None:
+    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise ValueError(f"GabbyAI {endpoint} endpoint did not return application/json")
+
+
 async def _decode_sse(response: httpx.Response, *, max_bytes: int) -> AsyncIterator[StreamEvent]:
-    """Decode bounded SSE frames and validate the Gabby JSON event envelope."""
+    """Decode bounded SSE frames and validate the GabbyAI JSON event envelope."""
     total = 0
     line_buffer = bytearray()
     event_name: str | None = None
@@ -425,14 +540,14 @@ async def _decode_sse(response: httpx.Response, *, max_bytes: int) -> AsyncItera
         try:
             value = json.loads("\n".join(data_lines))
         except json.JSONDecodeError as exc:
-            raise ValueError("Gabby SSE event contains invalid JSON") from exc
+            raise ValueError("GabbyAI SSE event contains invalid JSON") from exc
         if not isinstance(value, dict):
-            raise ValueError("Gabby SSE event must contain a JSON object")
+            raise ValueError("GabbyAI SSE event must contain a JSON object")
         kind, data = value.get("type"), value.get("data")
         if not isinstance(kind, str) or not kind or not isinstance(data, dict):
-            raise ValueError("Gabby SSE event has an invalid type or data object")
+            raise ValueError("GabbyAI SSE event has an invalid type or data object")
         if event_name is not None and event_name != kind:
-            raise ValueError("Gabby SSE event name does not match its JSON envelope")
+            raise ValueError("GabbyAI SSE event name does not match its JSON envelope")
         event_name = None
         result_event_id = event_id
         event_id = None
@@ -442,14 +557,14 @@ async def _decode_sse(response: httpx.Response, *, max_bytes: int) -> AsyncItera
     async for chunk in response.aiter_bytes():
         total += len(chunk)
         if total > max_bytes:
-            raise ValueError("Gabby SSE response exceeded max_response_bytes")
+            raise ValueError("GabbyAI SSE response exceeded max_response_bytes")
         line_buffer.extend(chunk)
         offset = 0
         while True:
             newline = line_buffer.find(b"\n", offset)
             if newline < 0:
                 if len(line_buffer) - offset > max_bytes:
-                    raise ValueError("Gabby SSE line exceeded max_response_bytes")
+                    raise ValueError("GabbyAI SSE line exceeded max_response_bytes")
                 break
             raw_line = bytes(line_buffer[offset:newline])
             offset = newline + 1
@@ -463,7 +578,7 @@ async def _decode_sse(response: httpx.Response, *, max_bytes: int) -> AsyncItera
             try:
                 line = raw_line.decode("utf-8")
             except UnicodeDecodeError as exc:
-                raise ValueError("Gabby SSE stream is not valid UTF-8") from exc
+                raise ValueError("GabbyAI SSE stream is not valid UTF-8") from exc
             if line.startswith(":"):
                 continue
             field, separator, value = line.partition(":")
@@ -482,4 +597,4 @@ async def _decode_sse(response: httpx.Response, *, max_bytes: int) -> AsyncItera
             del line_buffer[:offset]
 
     if line_buffer or data_lines:
-        raise ValueError("Gabby SSE stream ended before the final event delimiter")
+        raise ValueError("GabbyAI SSE stream ended before the final event delimiter")

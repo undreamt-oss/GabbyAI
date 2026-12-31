@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Hosts need standard ways to connect Gabby's governed runtime to tool servers, monitoring systems,
+Hosts need standard ways to connect GabbyAI's governed runtime to tool servers, monitoring systems,
 and workflow orchestrators. These integrations must not move tenant identity, durable state, or
 workflow ownership into the runtime, and must not imply that model instructions are enforcement.
 
@@ -38,8 +37,10 @@ workflow ownership into the runtime, and must not imply that model instructions 
   its declared schema and is not described as proof of model behavior or hardware attestation.
 - LangGraph, CrewAI, and n8n integrations call the stateless HTTP/SSE API. They are transport helpers,
   not orchestration engines or zero-configuration deployment integrations.
-- The consuming host owns credentials, transport lifecycle, tenant routing, durable state,
-  telemetry retention, and shutdown of clients/exporters it creates.
+- The consuming host owns credentials, transport lifecycle, tenant-specific resource and data
+  authorization, durable state, telemetry retention, and shutdown of clients/exporters it creates.
+  Fixed request routing may use the optional router in [ADR 0131](0131-fixed-tenant-model-routes.md);
+  that router is not supplied by the MCP, telemetry, or orchestrator adapters.
 
 ## Consequences
 

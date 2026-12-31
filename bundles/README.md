@@ -10,58 +10,176 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
 # Starter bundles
 
-This directory contains three reviewed source bundles: customer-support triage, a read-only SQL
-analyst, and a sandboxed Git assistant. Each includes an `agent.yaml`, a Gabby `skill.yaml`, and an
-`AUDIT.md` that states the granted capability and required deployment checks.
+The repository contains four reviewed **source** packs. Each has an `agent.yaml`, a versioned
+`skills/<name>/skill.yaml`, and an `AUDIT.md`. The source tree is editable and is not a signed
+release. Review the pack and its audit note before running it; YAML validation alone does not make
+an agent production-ready.
 
-The source tree is not itself a publisher-signed release. Signed `.gabskill` artifacts are generated
-for tagged releases by `scripts/build_starter_bundles.py` only when the protected
-`starter-bundle-signing` GitHub environment is configured with `GABBY_STARTER_SIGNING_KEY` and
-`GABBY_STARTER_SIGNING_KEY_ID`. The workflow attaches the signed packages and public key to the
-GitHub release. Until the maintainer provisions that key and enables the release job, no one should
-describe these source templates as pre-signed official packages. Never put the private key in this
-repository. Consumers should verify package signatures against the published public key and confirm
-the release source before trusting that key.
+## Prepare a source pack
 
-Download the `.gabskill` package, its matching `.gabskill.sig` sidecar, and the publisher's
-`<key-id>.pub` file from the same release. Keep the signature beside the package and place the
-public key in the trusted-key directory. For example, the files should be laid out like this:
-
-```text
-customer-support-triage-1.0.0.gabskill
-customer-support-triage-1.0.0.gabskill.sig
-trusted-publishers/undreamt-starter-v1.pub
-```
-
-Then install the package:
+From a repository checkout, install GabbyAI and copy the chosen pack into a disposable directory:
 
 ```sh
-mkdir -p ./skills ./trusted-publishers
+uv sync --frozen --extra skill-signing
+cp -R bundles/starter-packs/customer-support-triage ./customer-support-demo
+```
+
+The same procedure applies to `read-only-sql-analyst`, `sandboxed-git-assistant`, and
+`sandboxed-coding-agent`. Edit the copied `agent.yaml` and choose a model configuration supported by
+the service. GabbyAI offers the same bundle with GPT, Claude, or Gemini by changing the `model` block:
+
+```yaml
+# GPT
+model:
+  provider: openai_compatible
+  model: your-openai-model-id
+```
+
+```yaml
+# Claude
+model:
+  provider: anthropic
+  model: your-claude-model-id
+```
+
+```yaml
+# Gemini
+model:
+  provider: gemini
+  model: your-gemini-model-id
+```
+
+Provide the matching `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` through the host
+environment (or set `model.api_key_env` to a host-managed variable). Do not put credentials in YAML.
+The source skill is read directly from the adjacent `skills/` directory; do not give it a publisher
+trust policy.
+
+For customer support, supply approved support policies and category definitions in the request
+context. It has no tools or knowledge source and must not be treated as an action-taking support
+system. After configuring the model, validate and try one local request:
+
+```sh
+uv run --no-sync gabby validate ./customer-support-demo/agent.yaml
+uv run --no-sync gabby run ./customer-support-demo/agent.yaml "Summarize this support request"
+```
+
+## Use a signed release pack
+
+The protected `starter-bundle-signing` release job runs only when maintainers configure
+`GABBY_STARTER_BUNDLE_SIGNING_ENABLED`, `GABBY_STARTER_SIGNING_KEY`, and
+`GABBY_STARTER_SIGNING_KEY_ID`. Check that the selected GitHub release actually contains the
+`.gabskill`, adjacent `.gabskill.sig`, matching `<key-id>.pub`, agent YAML, and audit note. If those
+assets are absent, use the source pack; do not assume an official signed pack exists. The release
+assets are flat files, so create the trust directory yourself. Confirm the key's identity through a
+trusted publisher channel before relying on it; a key downloaded beside a package cannot establish
+its own authority.
+
+Install `gabby-ai[skill-signing]` (or use the checkout's `uv sync --frozen --extra skill-signing`).
+Download the five matching assets into one directory, then place the public key in
+`trusted-publishers/<key-id>.pub` and leave the signature beside its package. From that directory:
+
+```sh
+mkdir -p ./trusted-publishers ./skills
+mv ./publisher-key-id.pub ./trusted-publishers/publisher-key-id.pub
+gabby skill verify ./customer-support-triage-1.0.0.gabskill \
+  --trusted-key-dir ./trusted-publishers
 gabby skill install ./customer-support-triage-1.0.0.gabskill \
   --registry ./skills --trusted-key-dir ./trusted-publishers
+gabby skill audit --registry ./skills --trusted-key-dir ./trusted-publishers
 ```
 
-Keep the matching `agent.yaml` next to `skills/`, replace the model placeholder, and provide the
-host-side dependencies described in the audit file. The SQL bundle additionally requires a
-host-registered read-only `sql_read_only_query` tool. The Git bundle requires `sandbox_tools()` and
-a disposable repository workspace. Copy the checkout to `workspace/` and replace the placeholder
-image with a reviewed image that contains Git; its `shell_run` prompt is not a command authorization
-boundary. Configure an immutable image digest before deploying the Git bundle.
+Replace `publisher-key-id` with the actual key ID. Repeat verification and installation for each
+pack you use. Keep `<pack>.agent.yaml` beside `skills/`; its relative skill path resolves there.
+Edit its model placeholder and provide model credentials as above. The CLI can then validate or run
+the customer-support and Git packs with `--trusted-key-dir ./trusted-publishers`. In an embedded
+host, pass `SkillTrustPolicy.from_directory("./trusted-publishers")` to `Agent.from_file()` for
+installed packages. Construction fails without that host trust policy. The signature protects the
+`.gabskill` archive; the copied agent YAML and audit note are not covered by that signature, so
+review them against the release source.
 
-Build and sign locally with a publisher-managed key:
+For example, after editing and provisioning the customer-support agent:
 
 ```sh
-GABBY_STARTER_SIGNING_KEY_ID=undreamt-starter-v1 \
+gabby validate ./customer-support-triage.agent.yaml \
+  --trusted-key-dir ./trusted-publishers
+gabby run ./customer-support-triage.agent.yaml "Summarize this support request" \
+  --trusted-key-dir ./trusted-publishers
+```
+
+## Pack-specific host prerequisites
+
+| Pack | Required setup and boundary |
+| --- | --- |
+| Customer support triage | Approved model, credentials, support policy and category context. No tools or external service are configured. Authenticate callers if served. |
+| Read-only SQL analyst | Approved, tenant-scoped SQLite file and host-registered `sqlite_query_tool(name="sql_read_only_query")`. The agent grants only `database:read`, caps tool calls, and explicitly sets `require_sandbox: false` for this trusted host handler. The host must authorize database access per tenant and authenticate served callers. The generic `gabby run` CLI cannot inject this tool. |
+| Sandboxed Git assistant | Docker daemon and a reviewed Git image pinned by a real SHA-256 digest. Replace the all-zero digest placeholder; `require_image_digest: true` rejects mutable tags. Place a disposable, credential-free checkout directly in `workspace/`, with no engine sockets or secrets. The mount is read-only and GabbyAI registers `shell_run`. Authenticate served callers and run live sandbox acceptance on the deployment host. |
+
+For the Git pack, create `workspace/` beside the agent YAML and populate its root with the
+disposable checkout. After replacing the image and model placeholders, validate and run it on a
+host whose Docker daemon has passed live acceptance:
+
+```sh
+gabby validate ./sandboxed-git-assistant.agent.yaml \
+  --trusted-key-dir ./trusted-publishers
+gabby run ./sandboxed-git-assistant.agent.yaml "Explain the current Git status" \
+  --trusted-key-dir ./trusted-publishers
+```
+
+Use `sandboxed-coding-agent` for requested edits and checks. It requires a disposable checkout under
+`workspace/` and a reviewed digest-pinned image with the project toolchain and dependencies already
+available. The workspace mount is writable and the container has no network access; inspect the
+resulting diff before copying work to a trusted checkout. The shell tool can delete or alter mounted
+files, and the model prompt does not enforce command restrictions.
+
+For the SQL pack, construct the host-owned tool and environment explicitly. Use the source
+`read-only-sql-analyst/agent.yaml` path for a source copy, or the release
+`read-only-sql-analyst.agent.yaml` path **with** the trust policy for an installed package:
+
+```python
+from gabby import Agent, Environment, ToolRegistry, sqlite_query_tool
+from gabby.skill_trust import SkillTrustPolicy
+
+tools = ToolRegistry()
+tools.register(sqlite_query_tool(name="sql_read_only_query"))
+environment = Environment(
+    type="data",
+    resources={"sqlite_database": "/path/to/approved-tenant.sqlite3"},
+    tools=tools,
+    allowed_tools=["sql_read_only_query"],
+)
+agent = Agent.from_file(
+    "read-only-sql-analyst.agent.yaml",
+    environment=environment,
+    skill_trust_policy=SkillTrustPolicy.from_directory("./trusted-publishers"),
+)
+try:
+    print(agent.run("Summarize the approved data").output)
+finally:
+    agent.close()
+```
+
+The SQLite tool enforces read-only queries and bounded rows, time, and output; test its actual
+handler against DDL, DML, excessive scans, cross-tenant access, and malformed input for your data.
+The Git sandbox denies network access by default, but model instructions cannot constrain shell
+commands. Use only a disposable checkout. Linux Docker has automated live acceptance; other
+host/engine combinations require their own live checks before a deployment claim.
+
+## Publisher signing
+
+Maintainers can build and sign locally with a publisher-managed, base64-encoded raw Ed25519 key:
+
+```sh
+GABBY_STARTER_SIGNING_KEY_ID=publisher-key-id \
 GABBY_STARTER_SIGNING_KEY="$GABBY_SKILL_SIGNING_KEY" \
 python scripts/build_starter_bundles.py --output dist/starter-bundles
 ```
 
-The build fails closed unless the Ed25519 key is present, validates all three source skills,
-creates detached signatures, verifies each signature against the derived public key, and writes the
-public key into the output. Review and test bundle changes before signing a release.
+The build validates all four source configurations and pinned skill references before writing
+output. It signs and verifies each package against the derived public key and emits that key under
+`trusted-publishers/`. Keep the private key outside this repository and review the source before
+signing. A valid package signature proves archive integrity and signer identity, not safe behavior.

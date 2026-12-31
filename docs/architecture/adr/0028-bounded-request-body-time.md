@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -45,7 +44,7 @@ this resource lifetime.
 Slow or stalled uploads cannot retain a request task indefinitely in this middleware. Clients with
 large contexts on slow links can raise the timeout deliberately. ASGI server and ingress settings
 remain necessary to bound simultaneous connections and protect resources before the request enters
-Gabby's application.
+GabbyAI's application.
 
 ## Alternatives considered
 

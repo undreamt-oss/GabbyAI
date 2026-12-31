@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby defines model-independent embedding and vector-store contracts and can compose them with
+GabbyAI defines model-independent embedding and vector-store contracts and can compose them with
 lexical retrieval, but a developer must supply every vector backend. That makes the local hybrid
 retrieval example incomplete even for small knowledge collections. A small, dependency-free local
 backend improves that path while preserving the host's choice of embedding model and large-scale
@@ -35,7 +34,7 @@ vector service.
 - Scan stored vectors using a SQLite cursor and retain only the best requested results in memory.
   Limit dimensions to 65,536 and result counts to the shared maximum of 100.
 - Keep one vector dimension for the lifetime of an index. The host must create a new index when it
-  changes its embedding model; Gabby does not choose or infer the model identity.
+  changes its embedding model; GabbyAI does not choose or infer the model identity.
 - Enforce per-source fencing tokens and stage, discard, and delete generations so this store can
   participate in `HybridIndexCoordinator` recovery.
 - Keep the SQLite vector index in its own file, separate from lexical and manifest databases, and
@@ -53,9 +52,9 @@ the workload size at which it moves to another backend.
 ## Alternatives considered
 
 - **Add a specific vector database dependency:** rejected because it would select a backend and
-  deployment model for every Gabby installation.
+  deployment model for every GabbyAI installation.
 - **Bundle an embedding model:** rejected because model choice, hardware, and data handling belong
-  to the host and an embedding model can be materially larger than Gabby's core.
+  to the host and an embedding model can be materially larger than GabbyAI's core.
 - **Leave all vector storage to extensions:** rejected for the initial local path because the
   existing hybrid coordinator would have no built-in durable vector backend to demonstrate.
 
@@ -64,5 +63,5 @@ the workload size at which it moves to another backend.
 `SQLiteVectorStore` is a pre-1.0 public API. Tests cover cosine ranking, stable tie ordering,
 metadata filters, persistence, dimension and value validation, source replacement, fencing,
 generation filtering, and coordinated lexical/vector reindexing. See the
-[knowledge guide](../../../README.md#knowledge-retrieval),
+[knowledge guide](../../README_GUIDE.md#knowledge-retrieval),
 [extension guide](../../EXTENSIONS.md), and [threat model](../../THREAT_MODEL.md).

@@ -10,13 +10,12 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
 # Structured agent outputs
 
-Agents can declare a JSON Schema for their final response. Gabby includes the schema in the runtime
+Agents can declare a JSON Schema for their final response. GabbyAI includes the schema in the runtime
 instructions, validates the model's final JSON locally, and returns both the original JSON text and
 the parsed value in result metadata. This supports extraction, classification, routing, and other
 machine-consumed results while leaving conversation state with the caller.

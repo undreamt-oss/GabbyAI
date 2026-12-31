@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -62,7 +61,7 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Cooperative cancellation for host tools](0037-cooperative-tool-cancellation.md)
 - [Sanitized built-in model-provider errors](0038-sanitized-model-provider-errors.md)
 - [Shared file and programmatic skill validation](0039-shared-skill-definition-validation.md)
-- [Reject unknown Gabby-owned configuration fields](0040-reject-unknown-owned-config-fields.md)
+- [Reject unknown GabbyAI-owned configuration fields](0040-reject-unknown-owned-config-fields.md)
 - [Exact-version portable skill packages](0041-exact-versioned-skill-packages.md)
 - [JWT scope-to-capability mapping](0042-jwt-scope-to-capability-mapping.md)
 - [Pluggable JWT revocation check](0043-pluggable-jwt-revocation-check.md)
@@ -111,6 +110,7 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Validated structured agent output](0086-validated-structured-agent-output.md)
 - [Shared skill revocation store contract](0087-shared-skill-revocation-store-contract.md)
 - [Superseded: Bounded Jupyter Notebook ingestion](0088-bounded-jupyter-notebook-ingestion.md)
+- [Optional local Hugging Face PEFT adapter inference](0089-local-peft-adapter-inference.md)
 - [Native Anthropic Messages provider](0090-anthropic-messages-provider.md)
 - [Bounded parallel tool dispatch](0091-bounded-parallel-tool-dispatch.md)
 - [Reusable SQLite approval audit adapter](0093-reusable-sqlite-approval-audit.md)
@@ -145,3 +145,13 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Release-signed starter skill bundles](0127-release-signed-starter-skill-bundles.md)
 - [Optional warm sandbox container pool](0128-optional-warm-sandbox-container-pool.md)
 - [Template-generated language SDKs](0129-template-generated-language-sdks.md)
+- [Host-orchestrated multi-agent pipelines](0130-host-orchestrated-multi-agent-pipelines.md)
+- [Fixed tenant routes with selectable model variants](0131-fixed-tenant-model-routes.md)
+- [Optional execution checkpoints](0132-optional-execution-checkpoints.md)
+- [Scoped multi-agent coordination](0133-scoped-multi-agent-coordination.md)
+- [Configurable verifier failure recovery](0134-verifier-failure-recovery.md)
+- [Host-reported recovery evaluation outcomes](0135-host-reported-recovery-evaluation.md)
+- [Host-scoped session and execution lifecycle tracing](0136-host-scoped-lifecycle-tracing.md)
+- [Interactive CLI command contract](0137-interactive-cli-command-contract.md)
+- [AutoRAG knowledge retrieval](0138-autorag-knowledge-retrieval.md)
+- [Labeled verifier fallback evaluation](0139-labeled-verifier-fallback-evaluation.md)

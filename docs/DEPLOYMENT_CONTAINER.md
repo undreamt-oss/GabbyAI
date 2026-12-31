@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -26,11 +25,15 @@ mount the host container-engine socket.
 Provide credentials through the host secret manager or shell environment:
 
 ```sh
-export HF_TOKEN='...'
+export MODEL_API_KEY='...'
 export GABBY_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 docker compose -f deploy/compose.yaml build
 docker compose -f deploy/compose.yaml up -d
 ```
+
+Before making a model request, replace the placeholder model ID and `base_url` in
+`examples/hosted-agent.yaml` with the chosen compatible provider's values. The configured
+`api_key_env` is `MODEL_API_KEY`; the Compose service forwards that same variable.
 
 The image installs the project from `uv.lock`, copies the example agent and skill, runs as UID
 10001, and uses a read-only root filesystem with a bounded temporary filesystem. Compose publishes
@@ -63,11 +66,16 @@ docker compose -f deploy/compose.yaml down
 
 Replace the example agent, skill, provider settings, image references, and resource bounds with
 deployment-owned values. Inject provider credentials and the API token through a secret manager.
-Keep TLS termination, request-rate and connection limits, tenant routing, process supervision,
-log and trace retention, and release image scanning at the deployment boundary. The included
-Compose file is a reference configuration, not evidence that a deployment has been certified.
+For this single-agent CLI configuration, keep TLS termination, request-rate and connection limits,
+external tenant routing, process supervision, log and trace retention, and release image scanning
+at the deployment boundary. The included Compose file is a reference configuration, not evidence
+that a deployment has been certified.
 
-This image is intentionally for the hosted research example. Coding agents that use Gabby's
+This Compose setup runs the single-agent CLI. Serving several tenant routes or model aliases requires
+an embedded ASGI host built with [`create_multi_tenant_app()`](MULTI_TENANT_ROUTING.md); it is not a
+`gabby serve` setting. The host must still scope tools, retrieval, credentials, and storage by tenant.
+
+This image is intentionally for the hosted research example. Coding agents that use GabbyAI's
 container-backed shell and filesystem tools need a separately designed engine-control boundary.
 Do not add a host Docker or Podman socket mount to this Compose file: access to that socket grants
 the service broad control over the host container engine. Validate the chosen engine service,

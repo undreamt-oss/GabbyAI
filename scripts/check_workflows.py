@@ -18,12 +18,97 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = re.compile(r"^\s*(?:-\s+)?uses: [^@\s]+@([a-f0-9]{40})(?:\s+#.*)?$")
 LOCAL_WORKFLOW = re.compile(
     r"^\s*(?:-\s+)?uses: (\./\.github/workflows/[A-Za-z0-9_.-]+\.yml)(?:\s+#.*)?$"
 )
+
+LINUX_PYTEST_COMMAND = (
+    "uv run --no-sync pytest tests --cov=gabby "
+    "--cov-report=term-missing --cov-report=json:coverage.json "
+    "--junitxml=pytest-results.xml"
+)
+NON_LINUX_PYTEST_COMMAND = "uv run --no-sync pytest tests --junitxml=pytest-results.xml"
+PLATFORM_TEST_COMMANDS = {
+    LINUX_PYTEST_COMMAND: "runner.os == 'Linux'",
+    NON_LINUX_PYTEST_COMMAND: "runner.os != 'Linux'",
+}
+PLATFORM_RESULTS_ACTION = "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+PLATFORM_RESULTS_NAME = "Upload platform test results"
+
+
+def platform_test_reporting_errors(platform_job: Any) -> list[str]:
+    """Validate that platform pytest steps and report uploads are enabled and paired."""
+    failures: list[str] = []
+    if not isinstance(platform_job, dict):
+        return ["CI platform job must be a mapping."]
+
+    steps = platform_job.get("steps")
+    if not isinstance(steps, list):
+        return ["CI platform job must define test and report upload steps."]
+
+    test_steps = [
+        step
+        for step in steps
+        if isinstance(step, dict) and isinstance(step.get("run"), str) and "pytest" in step["run"]
+    ]
+    if len(test_steps) != len(PLATFORM_TEST_COMMANDS):
+        failures.append("CI platform job must define exactly two platform pytest steps.")
+
+    for command, condition in PLATFORM_TEST_COMMANDS.items():
+        matches = [step for step in test_steps if step.get("run") == command]
+        if len(matches) != 1:
+            failures.append(f"CI platform job must define one pytest step for {condition!r}.")
+            continue
+        step = matches[0]
+        if step.get("if") != condition:
+            failures.append(f"CI platform pytest command must use condition {condition!r}.")
+        if step.get("continue-on-error") is True:
+            failures.append("CI platform pytest steps must fail the job when tests fail.")
+
+    upload_steps = [
+        step
+        for step in steps
+        if isinstance(step, dict)
+        and (
+            step.get("name") == PLATFORM_RESULTS_NAME or step.get("uses") == PLATFORM_RESULTS_ACTION
+        )
+    ]
+    if len(upload_steps) != 1:
+        failures.append("CI platform job must define one platform test results upload step.")
+        return failures
+
+    upload = upload_steps[0]
+    if upload.get("name") != PLATFORM_RESULTS_NAME:
+        failures.append("CI platform test results upload step must have its expected name.")
+    if upload.get("uses") != PLATFORM_RESULTS_ACTION:
+        failures.append("CI platform test results upload step must use the pinned artifact action.")
+    if upload.get("if") != "always()":
+        failures.append("CI platform test results upload step must run with if: always().")
+    if upload.get("continue-on-error") is True:
+        failures.append("CI platform test results upload failures must fail the job.")
+
+    inputs = upload.get("with")
+    if not isinstance(inputs, dict):
+        failures.append("CI platform test results upload step must define its artifact inputs.")
+        return failures
+    expected_inputs = {
+        "name": "pytest-results-${{ matrix.os }}-py${{ matrix.python-version }}",
+        "path": "pytest-results.xml",
+        "if-no-files-found": "error",
+        "retention-days": 14,
+    }
+    for field, expected in expected_inputs.items():
+        if inputs.get(field) != expected:
+            failures.append(
+                f"CI platform test results upload input {field!r} must be {expected!r}."
+            )
+    return failures
 
 
 def main() -> int:
@@ -50,7 +135,18 @@ def main() -> int:
     ci_path = workflow_dir / "ci.yml"
     if ci_path.is_file():
         ci = ci_path.read_text(encoding="utf-8")
+        try:
+            ci_config = yaml.safe_load(ci)
+        except yaml.YAMLError as error:
+            failures.append(f"CI workflow must be valid YAML: {error}.")
+            ci_config = {}
         ci_platform = ci.partition("  platform:\n")[2].partition("  quality:\n")[0]
+        platform_job = (
+            ci_config.get("jobs", {}).get("platform")
+            if isinstance(ci_config, dict) and isinstance(ci_config.get("jobs"), dict)
+            else None
+        )
+        failures.extend(platform_test_reporting_errors(platform_job))
         for version in ("3.11", "3.12", "3.13", "3.14"):
             if f'"{version}"' not in ci:
                 failures.append(f"CI does not test supported Python {version}.")
@@ -65,6 +161,14 @@ def main() -> int:
                 failures.append(f"CI platform job does not include the {runner} runner.")
         if "python-version: ${{ matrix.python-version }}" not in ci_platform:
             failures.append("CI platform job must run its supported Python version matrix.")
+        ci_quality = ci.partition("  quality:\n")[2]
+        for required in (
+            "Verify checked-in SDKs match their templates",
+            "uv run --no-sync python scripts/generate_client_sdks.py",
+            "git diff --exit-code -- sdks/typescript sdks/go sdks/rust",
+        ):
+            if required not in ci_quality:
+                failures.append(f"CI quality job must include {required!r}.")
         ci_sandbox = ci.partition("  sandbox-live:\n")[2].partition("  quality:\n")[0]
         for required in (
             "runs-on: ubuntu-24.04",
@@ -80,6 +184,28 @@ def main() -> int:
         reusable_workflow = workflow_dir / "container-validation.yml"
         if "uses: ./.github/workflows/container-validation.yml" not in ci_deployment:
             failures.append("CI must call the reusable hosted-container validation workflow.")
+        sdk_validation_path = workflow_dir / "client-sdk-validation.yml"
+        if not sdk_validation_path.is_file():
+            failures.append("A reusable client SDK validation workflow is required.")
+        else:
+            sdk_validation = sdk_validation_path.read_text(encoding="utf-8")
+            for required in (
+                "workflow_call:",
+                "npm ci --prefix sdks/typescript --ignore-scripts",
+                "npm audit --prefix sdks/typescript --audit-level=high",
+                "npm test --prefix sdks/typescript",
+                "go test ./...",
+                "go vet ./...",
+                "gofmt -l client.go client_test.go",
+                "cargo install cargo-audit --locked --version 0.22.2",
+                "cargo audit",
+                "cargo test --locked --all-targets",
+                "cargo clippy --locked --all-targets -- -D warnings",
+            ):
+                if required not in sdk_validation:
+                    failures.append(f"Client SDK validation workflow must include {required!r}.")
+            if "uses: ./.github/workflows/client-sdk-validation.yml" not in ci:
+                failures.append("CI must call the reusable client SDK validation workflow.")
         container_checks = reusable_workflow.read_text(encoding="utf-8")
         compose_config = (ROOT / "deploy" / "compose.yaml").read_text(encoding="utf-8")
         nginx_config = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
@@ -159,15 +285,49 @@ def main() -> int:
     release_path = workflow_dir / "release.yml"
     if release_path.is_file():
         release = release_path.read_text(encoding="utf-8")
+        try:
+            release_config = yaml.safe_load(release)
+        except yaml.YAMLError as error:
+            failures.append(f"Release workflow must be valid YAML: {error}.")
+            release_config = {}
+        release_jobs = (
+            release_config.get("jobs", {})
+            if isinstance(release_config, dict) and isinstance(release_config.get("jobs"), dict)
+            else {}
+        )
+        assets_job = release_jobs.get("release-assets", {})
+        if not isinstance(assets_job, dict) or set(assets_job.get("needs", [])) != {
+            "publish",
+            "client-sdks",
+            "starter-bundles",
+        }:
+            failures.append("GitHub release assets must wait for publishing and all asset jobs.")
+        if "gh release upload" in release or release.count("gh release create") != 1:
+            failures.append("Immutable GitHub releases must be created once with all assets.")
+        if "  workflow_dispatch:\n" not in release:
+            failures.append("Release workflow must support a manual, non-publishing rehearsal.")
+        if not isinstance(assets_job, dict) or "github.event_name == 'push'" not in str(
+            assets_job.get("if", "")
+        ):
+            failures.append("Manual release rehearsals must not create a GitHub release.")
+        if "name: gabby-client-sdks" not in release or "name: gabby-distributions" not in release:
+            failures.append("GitHub release assets must include SDK and distribution artifacts.")
         if 'tags: ["v*"]' not in release:
             failures.append("Release workflow must run only for v-prefixed version tags.")
         if (
-            "  build:\n    needs: [platform, quality, sandbox-live, deployment-container]"
+            "  build:\n    needs: [platform, quality, sandbox-live, deployment-container, "
+            "client-sdk-validation]" not in release
+        ):
+            failures.append(
+                "Release distribution build must wait for platform, quality, sandbox, "
+                "container, and SDK gates."
+            )
+        if (
+            "  client-sdk-validation:\n    uses: ./.github/workflows/client-sdk-validation.yml"
             not in release
         ):
             failures.append(
-                "Release distribution build must wait for platform, quality, sandbox, and "
-                "container gates."
+                "Tagged releases must call the reusable client SDK validation workflow."
             )
         release_deployment = release.partition("  deployment-container:\n")[2].partition(
             "  quality:\n"
@@ -176,8 +336,66 @@ def main() -> int:
             failures.append(
                 "Tagged releases must call the reusable hosted-container validation workflow."
             )
-        if "  publish:\n    needs: build" not in release:
-            failures.append("PyPI publishing must wait for the distribution build.")
+        publish_gate = release_jobs.get("publish", {})
+        if not isinstance(publish_gate, dict) or set(publish_gate.get("needs", [])) != {
+            "build",
+            "client-sdks",
+            "starter-bundles",
+        }:
+            failures.append("PyPI publishing must wait for the build and release asset jobs.")
+        elif not all(
+            condition in str(publish_gate.get("if", ""))
+            for condition in (
+                "always()",
+                "github.event_name == 'push'",
+                "needs.build.result == 'success'",
+                "needs.client-sdks.result == 'success'",
+                "needs.starter-bundles.result == 'success'",
+                "needs.starter-bundles.result == 'skipped'",
+            )
+        ):
+            failures.append("PyPI publishing must require successful release assets.")
+        quality_gate = release_jobs.get("quality", {})
+        quality_steps = quality_gate.get("steps", []) if isinstance(quality_gate, dict) else []
+        quality_tag_check = next(
+            (
+                step
+                for step in quality_steps
+                if isinstance(step, dict)
+                and step.get("run")
+                == 'uv run --no-sync python scripts/check_release.py "$GITHUB_REF_NAME"'
+            ),
+            {},
+        )
+        if quality_tag_check.get("if") != "github.event_name == 'push'":
+            failures.append("Release quality must check tag alignment only for tag pushes.")
+        build_gate = release_jobs.get("build", {})
+        build_steps = build_gate.get("steps", []) if isinstance(build_gate, dict) else []
+        for name in ("Confirm tag matches the package version", "Confirm tag commit is on main"):
+            step = next(
+                (
+                    item
+                    for item in build_steps
+                    if isinstance(item, dict) and item.get("name") == name
+                ),
+                {},
+            )
+            if step.get("if") != "github.event_name == 'push'":
+                failures.append(f"{name} must run only for tag pushes.")
+        rehearsal = next(
+            (
+                item
+                for item in build_steps
+                if isinstance(item, dict)
+                and item.get("name") == "Confirm manual release rehearsal uses main"
+            ),
+            {},
+        )
+        if (
+            rehearsal.get("if") != "github.event_name == 'workflow_dispatch'"
+            or rehearsal.get("run") != 'test "$GITHUB_REF" = refs/heads/main'
+        ):
+            failures.append("Manual release rehearsal must verify it runs on main.")
         build_job = release.partition("  build:\n")[2].partition("  publish:\n")[0]
         for permission in (
             "      contents: read",
@@ -301,6 +519,35 @@ def main() -> int:
             "Attest release distributions"
         ):
             failures.append("Release archives must pass package inspection before attestation.")
+        release_wheel_install = (
+            'python -m pip install --target "$RUNNER_TEMP/gabby-wheel" dist/*.whl'
+        )
+        release_wheel_import = (
+            'PYTHONPATH="$RUNNER_TEMP/gabby-wheel" python -c '
+            "'import gabby; assert all(hasattr(gabby, name) for name in "
+            '("AgentDefinition", "SkillDefinition", "ModelResponse"))\''
+        )
+        for command in (release_wheel_install, release_wheel_import):
+            if command not in build_job:
+                failures.append(
+                    "Release build job must install and import the built wheel before attestation."
+                )
+        if (
+            release_archive_check in build_job
+            and release_wheel_install in build_job
+            and build_job.index(release_archive_check) > build_job.index(release_wheel_install)
+        ):
+            failures.append("Release wheel installation must follow package archive inspection.")
+        if (
+            release_wheel_install in build_job
+            and release_wheel_import in build_job
+            and build_job.index(release_wheel_install) > build_job.index(release_wheel_import)
+        ):
+            failures.append("Release wheel import must follow installation of the wheel.")
+        if release_wheel_import in build_job and build_job.index(
+            release_wheel_import
+        ) > build_job.index("Attest release distributions"):
+            failures.append("Release wheel import must pass before distribution attestation.")
 
     security_path = workflow_dir / "security.yml"
     if not security_path.is_file():
@@ -316,6 +563,15 @@ def main() -> int:
             if required not in security:
                 failures.append(f"OpenSSF Scorecard workflow must include {required!r}.")
 
+    codeql_path = workflow_dir / "codeql.yml"
+    if not codeql_path.is_file():
+        failures.append("A CodeQL workflow is required.")
+    else:
+        codeql = codeql_path.read_text(encoding="utf-8")
+        for language in ("python", "javascript-typescript", "go", "rust", "actions"):
+            if language not in codeql:
+                failures.append(f"CodeQL must analyze {language} sources.")
+
     if failures:
         for failure in failures:
             print(failure)
@@ -323,7 +579,8 @@ def main() -> int:
     print(
         "Workflow actions are pinned; CI and release platform gates cover Python 3.11–3.14 "
         "on Linux/macOS/Windows with Linux Docker/Podman sandbox acceptance, plus reusable "
-        "Compose and Nginx ingress gates in CI and tagged releases; "
+        "Compose and Nginx ingress gates in CI and tagged releases, plus locked SDK builds/tests "
+        "and CodeQL scans across maintained languages; "
         "tagged PyPI publication is gated by verification and a protected environment."
     )
     return 0

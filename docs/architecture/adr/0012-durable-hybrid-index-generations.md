@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -71,7 +70,7 @@ generations and should be followed by reindexing.
 - Put the manifest tables inside the FTS5 database: simpler backups for the built-in lexical store,
   but couples vector coordination to SQLite FTS schema and is unsuitable when lexical retrieval is
   supplied by another backend.
-- Require the host to coordinate stores: less code in Gabby but every integration would need to
+- Require the host to coordinate stores: less code in GabbyAI but every integration would need to
   handle crash recovery, activation ordering, and cleanup itself.
 - Require one atomic combined lexical/vector backend: offers backend-specific transactions but
   removes the backend-neutral hybrid composition accepted in ADR 0011.

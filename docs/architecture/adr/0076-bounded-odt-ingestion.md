@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -44,7 +43,7 @@ surface.
 ## Consequences
 
 ODT documents become searchable through the existing file-ingestion and knowledge-store interfaces
-without an added dependency. Text is indexed in source order, but Gabby does not render or extract
+without an added dependency. Text is indexed in source order, but GabbyAI does not render or extract
 embedded images, charts, or other package resources. Bounds limit input and output size, but they do
 not provide a hard CPU deadline or process isolation.
 
@@ -60,5 +59,5 @@ not provide a hard CPU deadline or process isolation.
 This is an additive pre-1.0 API feature. Tests cover document and table order, inline whitespace,
 SQLite indexing, malformed packages, entity declarations, unsafe paths, and archive, XML, paragraph,
 and output bounds. See [ADR 0032](0032-pluggable-page-aware-file-ingestion.md), the
-[file-ingestion guide](../../../README.md#knowledge-retrieval), and the
+[file-ingestion guide](../../README_GUIDE.md#knowledge-retrieval), and the
 [extension contract](../../EXTENSIONS.md).

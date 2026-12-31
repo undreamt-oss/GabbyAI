@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -22,7 +21,7 @@ Copyright 2026-present Gabby Contributors.
 ## Context
 
 `create_app` accepts host-provided asynchronous authenticators. The request admission slot is
-acquired before authentication, but Gabby previously awaited an authenticator without a deadline.
+acquired before authentication, but GabbyAI previously awaited an authenticator without a deadline.
 A stalled identity service could therefore occupy process capacity until the host or client
 disconnected.
 

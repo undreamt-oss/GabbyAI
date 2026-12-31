@@ -182,7 +182,12 @@ def test_skill_symlink_cannot_escape_the_registry(tmp_path: Path) -> None:
     _write_skill(tmp_path, "private")
     registry = project / "skills"
     registry.mkdir()
-    (registry / "linked").symlink_to(tmp_path / "skills" / "private", target_is_directory=True)
+    try:
+        (registry / "linked").symlink_to(tmp_path / "skills" / "private", target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+        raise
 
     with pytest.raises(ConfigError, match="outside its configured registry"):
         Agent(_definition(agent_file, ["linked"]), model=object())  # type: ignore[arg-type]
@@ -239,6 +244,20 @@ def test_skill_package_loads_conventional_markdown_instructions(tmp_path: Path) 
     agent = Agent(_definition(agent_file, ["research"]), model=object())  # type: ignore[arg-type]
 
     assert agent.skills[0].instructions == "Keep source citations with each finding.\n"
+
+
+def test_skill_text_resources_normalize_cross_platform_newlines(tmp_path: Path) -> None:
+    agent_file = tmp_path / "agent.yaml"
+    agent_file.touch()
+    _write_skill(tmp_path, "research")
+    skill_dir = tmp_path / "skills" / "research"
+    (skill_dir / "instructions.md").write_bytes(b"First line.\r\nSecond line.\r")
+    (skill_dir / "examples.md").write_bytes(b"Example one.\r\nExample two.\n")
+
+    agent = Agent(_definition(agent_file, ["research"]), model=object())  # type: ignore[arg-type]
+
+    assert agent.skills[0].instructions == "First line.\nSecond line.\n"
+    assert agent.skills[0].examples == "Example one.\nExample two.\n"
 
 
 def test_skill_package_loads_a_declared_nested_instruction_file(tmp_path: Path) -> None:
@@ -301,7 +320,12 @@ def test_skill_instruction_symlink_cannot_escape_its_package(tmp_path: Path) -> 
     outside = tmp_path / "private.md"
     outside.write_text("private procedure", encoding="utf-8")
     skill_dir = tmp_path / "skills" / "review"
-    (skill_dir / "instructions.md").symlink_to(outside)
+    try:
+        (skill_dir / "instructions.md").symlink_to(outside)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+        raise
 
     with pytest.raises(ConfigError, match="cannot resolve outside"):
         Agent(_definition(agent_file, ["review"]), model=object())  # type: ignore[arg-type]

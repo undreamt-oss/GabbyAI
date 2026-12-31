@@ -10,15 +10,14 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
 # Host approval and audit
 
-Gabby pauses a sensitive tool call and asks the injected `ApprovalHandler` for a decision. The
+GabbyAI pauses a sensitive tool call and asks the injected `ApprovalHandler` for a decision. The
 application owns reviewer identity, notification, UI, database path, retention, and access controls.
-Approval decisions are transient and scoped to one tool call; Gabby does not retain them as agent
+Approval decisions are transient and scoped to one tool call; GabbyAI does not retain them as agent
 memory.
 
 ## Select an audit backend
@@ -47,12 +46,12 @@ The database remains host-owned. The application must set filesystem permissions
 and backup policies, and restrict access. This is a local single-host SQLite option.
 
 The sink implements `ApprovalAuditSink` and must finish recording before returning. If it
-raises or times out, Gabby fails closed and does not execute the tool. The host remains responsible
+raises or times out, GabbyAI fails closed and does not execute the tool. The host remains responsible
 for backend durability, idempotency, availability, retention, and access control.
-`AuditedApprovalHandler` does not catch backend exceptions; Gabby's runtime turns them into a
+`AuditedApprovalHandler` does not catch backend exceptions; GabbyAI's runtime turns them into a
 sanitized approval-unavailable tool failure.
 
-See [the runnable example](../examples/approval_audit.py),
+See [the runnable example](SOURCE_EXAMPLES.md#approval-audit),
 [the approval decision](architecture/adr/0025-host-owned-tool-approval.md), and
 [ADR 0093](architecture/adr/0093-reusable-sqlite-approval-audit.md) and
 [ADR 0102](architecture/adr/0102-approval-audit-sink-contract.md).

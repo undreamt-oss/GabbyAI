@@ -10,7 +10,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
 Copyright 2026-present Gabby Contributors.
 -->
 
@@ -21,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby skill archives are intended to install on Linux, macOS, and Windows. Existing path validation
+GabbyAI skill archives are intended to install on Linux, macOS, and Windows. Existing path validation
 rejects traversal, reserved Windows names, and other non-portable components, but it still permits
 distinct paths that alias on case-insensitive or Unicode-normalizing filesystems. Such an archive
 can install on one host and fail or address the same file twice on another.
@@ -31,7 +30,7 @@ can install on one host and fail or address the same file twice on another.
 - Validate source trees before packaging and archive entry names before extraction.
 - Reject paths that collide after per-component Unicode NFC normalization and case folding.
 - Reject file/directory prefix conflicts after the same normalization.
-- Include Gabby's reserved package manifest name in source-tree collision checks.
+- Include GabbyAI's reserved package manifest name in source-tree collision checks.
 - Keep archive names and contents unchanged; do not silently rename resources.
 
 ## Consequences
