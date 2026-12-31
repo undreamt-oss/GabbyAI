@@ -14,6 +14,7 @@
 
 """Tests for repository documentation policy checks."""
 
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -54,7 +55,7 @@ def test_markdown_files_only_include_tracked_documents(
     untracked.touch()
     monkeypatch.setattr(check_documentation, "ROOT", tmp_path)
     monkeypatch.setattr(
-        check_documentation.subprocess,
+        subprocess,
         "run",
         lambda *args, **kwargs: SimpleNamespace(stdout=b"docs/guide.md\0"),
     )
