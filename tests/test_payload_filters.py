@@ -25,7 +25,7 @@ from gabby.agent import Agent
 from gabby.config import AgentDefinition
 from gabby.filtered_provider import FilteredModelProvider
 from gabby.models import ModelResponse, ModelResponseSizeError, ModelStreamDelta
-from gabby.payload_filters import DefaultPayloadFilter, PayloadFilterError
+from gabby.payload_filters import DefaultPayloadFilter, PayloadFilterError, redact_sensitive_text
 
 
 class FilterTestModel:
@@ -64,6 +64,7 @@ async def test_default_filter_redacts_sensitive_input_and_output() -> None:
     assert "person@example.com" not in str(sent_messages)
     assert "sk-12345678901234567890" not in str(sent_messages)
     assert "[REDACTED_EMAIL]" in str(sent_messages)
+    assert "[REDACTED_SECRET]" in str(sent_messages)
     assert "person@example.com" not in result.output
     assert "sk-12345678901234567890" not in result.output
 
@@ -80,6 +81,10 @@ def test_default_filter_normalizes_tuple_content_and_redacts_it() -> None:
 
     assert messages == [{"role": "assistant", "content": ["[REDACTED_EMAIL]"]}]
     assert tools == []
+
+
+def test_sensitive_redaction_prefers_whole_email_over_overlapping_credential() -> None:
+    assert redact_sensitive_text("alice+sk-abcdefghijklmnopqrst@example.com") == "[REDACTED_EMAIL]"
 
 
 @pytest.mark.asyncio
@@ -103,7 +108,7 @@ async def test_default_filter_rejects_direct_prompt_override_before_provider_cal
 
 
 @pytest.mark.asyncio
-async def test_default_filter_redacts_each_streamed_text_delta() -> None:
+async def test_default_filter_redacts_streamed_text_before_emitting_response() -> None:
     class ChunkedFilterModel(FilterTestModel):
         async def stream(self, **kwargs: Any) -> Any:
             self.calls.append(kwargs)
@@ -120,7 +125,149 @@ async def test_default_filter_redacts_each_streamed_text_delta() -> None:
     text = "".join(deltas)
     assert "person@example.com" not in text
     assert "[REDACTED_EMAIL]" in text
-    assert deltas == ["Contact ", "[REDACTED_EMAIL]", " for help"]
+    assert deltas == ["Contact ", "[REDACTED_EMAIL] for ", "help"]
+
+
+@pytest.mark.asyncio
+async def test_default_filter_redacts_sensitive_values_split_across_provider_deltas() -> None:
+    class ChunkedFilterModel(FilterTestModel):
+        async def stream(self, **kwargs: Any) -> Any:
+            self.calls.append(kwargs)
+            yield ModelStreamDelta(content_delta="Email: person@")
+            yield ModelStreamDelta(content_delta="example.com; phone +1 212 555")
+            yield ModelStreamDelta(content_delta=" 0123; token: sk-1234567890")
+            yield ModelStreamDelta(content_delta="abcdefghijklmnop")
+            yield ModelStreamDelta(finish_reason="stop")
+
+    model = ChunkedFilterModel("unused")
+    agent = _agent(model)
+    emitted = [event async for event in agent.astream("Draft a reply")]
+
+    deltas = [event.data["text"] for event in emitted if event.type == "text_delta"]
+    text = "".join(deltas)
+    assert "person@example.com" not in text
+    assert "+1 212 555 0123" not in text
+    assert "sk-1234567890abcdefghijklmnop" not in text
+    assert text.count("[REDACTED_EMAIL]") == 1
+    assert text.count("[REDACTED_PHONE]") == 1
+    assert text.count("[REDACTED_SECRET]") == 1
+    assert deltas == [
+        "Email: ",
+        "[REDACTED_EMAIL]; phone ",
+        "[REDACTED_PHONE]; token: ",
+        "[REDACTED_SECRET]",
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal_punctuation", ["", ";"])
+async def test_default_filter_keeps_complete_phone_run_across_delta_boundary(
+    terminal_punctuation: str,
+) -> None:
+    class ChunkedFilterModel(FilterTestModel):
+        async def stream(self, **kwargs: Any) -> Any:
+            self.calls.append(kwargs)
+            yield ModelStreamDelta(content_delta="Call +1 212 555")
+            yield ModelStreamDelta(content_delta=f" 0123{terminal_punctuation}")
+            yield ModelStreamDelta(finish_reason="stop")
+
+    provider = FilteredModelProvider(
+        ChunkedFilterModel("unused"), [DefaultPayloadFilter()], purpose="test"
+    )
+    deltas = [
+        delta
+        async for delta in provider.stream(
+            messages=[{"role": "user", "content": "Call"}],
+            tools=[],
+            model="filter-test",
+        )
+    ]
+
+    output = "".join(delta.content_delta or "" for delta in deltas)
+    assert "+1 212 555 0123" not in output
+    assert output.count("[REDACTED_PHONE]") == 1
+
+
+@pytest.mark.asyncio
+async def test_default_filter_keeps_numeric_credential_suffix_intact_across_deltas() -> None:
+    class ChunkedFilterModel(FilterTestModel):
+        async def stream(self, **kwargs: Any) -> Any:
+            self.calls.append(kwargs)
+            yield ModelStreamDelta(content_delta="key sk-abcdefghijkl-12345678")
+            yield ModelStreamDelta(content_delta=" ok")
+            yield ModelStreamDelta(finish_reason="stop")
+
+    provider = FilteredModelProvider(
+        ChunkedFilterModel("unused"), [DefaultPayloadFilter()], purpose="test"
+    )
+    deltas = [
+        delta
+        async for delta in provider.stream(
+            messages=[{"role": "user", "content": "Keep credentials private"}],
+            tools=[],
+            model="filter-test",
+        )
+    ]
+
+    output = "".join(delta.content_delta or "" for delta in deltas)
+    assert "sk-abcdefghijkl-12345678" not in output
+    assert output == "key [REDACTED_SECRET] ok"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminator", ["+", "/"])
+async def test_default_filter_keeps_phone_run_intact_before_non_delimiter_terminator(
+    terminator: str,
+) -> None:
+    text = f"Call +1 212 555 0123{terminator}"
+
+    class CharacterStreamingModel(FilterTestModel):
+        async def stream(self, **kwargs: Any) -> Any:
+            self.calls.append(kwargs)
+            for character in text:
+                yield ModelStreamDelta(content_delta=character)
+            yield ModelStreamDelta(finish_reason="stop")
+
+    provider = FilteredModelProvider(
+        CharacterStreamingModel("unused"), [DefaultPayloadFilter()], purpose="test"
+    )
+    deltas = [
+        delta
+        async for delta in provider.stream(
+            messages=[{"role": "user", "content": "Check this"}],
+            tools=[],
+            model="filter-test",
+        )
+    ]
+
+    output = "".join(delta.content_delta or "" for delta in deltas)
+    assert output == redact_sensitive_text(text)
+    assert "+1 212 555 0123" not in output
+
+
+@pytest.mark.asyncio
+async def test_default_filter_stream_releases_punctuated_cjk_before_finish() -> None:
+    class CjkStreamingModel(FilterTestModel):
+        async def stream(self, **kwargs: Any) -> Any:
+            self.calls.append(kwargs)
+            yield ModelStreamDelta(content_delta="你好，")
+            yield ModelStreamDelta(content_delta="这是一个")
+            yield ModelStreamDelta(content_delta="很长的回答。")
+            yield ModelStreamDelta(finish_reason="stop")
+
+    provider = FilteredModelProvider(
+        CjkStreamingModel("unused"), [DefaultPayloadFilter()], purpose="test"
+    )
+    stream = provider.stream(
+        messages=[{"role": "user", "content": "请回答"}],
+        tools=[],
+        model="filter-test",
+    )
+
+    first = await anext(stream)
+    second = await anext(stream)
+    assert first.content_delta == "你好，"
+    assert second.content_delta == "这是一个很长的回答。"
 
 
 @pytest.mark.asyncio

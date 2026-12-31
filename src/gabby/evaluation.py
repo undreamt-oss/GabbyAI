@@ -323,8 +323,7 @@ class EvaluationCaseResult:
                     ),
                     "citation_precision": (
                         self.supported_citation_count / self.cited_citation_count
-                        if self.cited_citation_count
-                        and self.supported_citation_count is not None
+                        if self.cited_citation_count and self.supported_citation_count is not None
                         else (1.0 if self.cited_citation_count == 0 else None)
                     ),
                 }

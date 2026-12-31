@@ -681,7 +681,7 @@ def test_model_credentials_and_malformed_urls_are_rejected(model: dict[str, obje
 
 @pytest.mark.parametrize("field", ["adapter_id", "adapter_revision"])
 def test_removed_model_adapter_settings_fail_clearly(field: str) -> None:
-    with pytest.raises(ConfigError, match="does not load or apply model adapters"):
+    with pytest.raises(ConfigError, match="are unsupported"):
         validate_model_credentials({"provider": "huggingface", field: "legacy-value"})
 
 

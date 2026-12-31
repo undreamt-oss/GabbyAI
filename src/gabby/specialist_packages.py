@@ -170,9 +170,7 @@ class _CombinedRetriever:
         batches = await asyncio.gather(
             *(
                 retriever.retrieve(query, limit=min(limit, configured_limit), filters=filters)
-                for retriever, configured_limit in zip(
-                    self._retrievers, self._limits, strict=True
-                )
+                for retriever, configured_limit in zip(self._retrievers, self._limits, strict=True)
             )
         )
         combined: list[Document] = []
@@ -273,9 +271,7 @@ def resolve_specialist(
                 )
             retrievers.append(retriever)
         if limits:
-            definition.knowledge["top_k"] = max(
-                max(limits), definition.knowledge.get("top_k", 1)
-            )
+            definition.knowledge["top_k"] = max(max(limits), definition.knowledge.get("top_k", 1))
         agent = Agent(
             definition,
             retriever=(

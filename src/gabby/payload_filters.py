@@ -77,10 +77,13 @@ def _transform_strings(value: Any, transform: Any) -> Any:
 
 def redact_sensitive_text(value: str) -> str:
     """Redact common email, phone, cloud-key, and token patterns from model payload text."""
+    # Redact complete addresses before credential patterns, so a credential-looking local part
+    # cannot cause the rest of the address to be exposed. Credentials precede phone numbers so a
+    # numeric credential prefix cannot be partially replaced as a phone number.
     value = EMAIL_PATTERN.sub("[REDACTED_EMAIL]", value)
-    value = PHONE_PATTERN.sub("[REDACTED_PHONE]", value)
     for pattern in SECRET_PATTERNS:
         value = pattern.sub("[REDACTED_SECRET]", value)
+    value = PHONE_PATTERN.sub("[REDACTED_PHONE]", value)
     return value
 
 
@@ -152,8 +155,9 @@ class DefaultPayloadFilter:
         """Redact one text fragment without treating it as a complete JSON document.
 
         Stream fragments are not response boundaries. Parsing each fragment as JSON can rewrite
-        whitespace or object keys, so structured JSON is passed through this text-only redactor.
-        Patterns split across fragments remain subject to the documented streaming limitation.
+        whitespace or object keys, so structured JSON is passed through the complete-response
+        filter instead. Direct calls treat this fragment as complete; ``FilteredModelProvider``
+        retains trailing candidates across deltas before calling this text-only redactor.
         """
         del purpose
         return redact_sensitive_text(content_delta)

@@ -197,9 +197,7 @@ def load_finetuning_job_config(path: str | Path) -> FineTuningConfigValidationRe
         "float16",
         "float32",
     }:
-        raise FineTuningConfigError(
-            "model.dtype must be auto, bfloat16, float16, or float32"
-        )
+        raise FineTuningConfigError("model.dtype must be auto, bfloat16, float16, or float32")
 
     dataset = _mapping(value.get("dataset"), "dataset")
     _reject_unknown(dataset, "dataset", frozenset({"train", "validation"}))

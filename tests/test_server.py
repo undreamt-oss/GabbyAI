@@ -624,7 +624,7 @@ async def test_sqlite_stream_journal_attaches_to_live_run_from_another_app(
         async def stream(self, **_: Any) -> Any:
             self.stream_calls += 1
             self.started.set()
-            yield ModelStreamDelta(content_delta="first")
+            yield ModelStreamDelta(content_delta="first ")
             await self.release.wait()
             yield ModelStreamDelta(content_delta="last")
 
@@ -788,7 +788,7 @@ async def test_idempotent_stream_can_reattach_at_full_execution_capacity() -> No
         async def stream(self, **_: Any) -> Any:
             self.stream_calls += 1
             self.started.set()
-            yield ModelStreamDelta(content_delta="first")
+            yield ModelStreamDelta(content_delta="first ")
             await self.release.wait()
             yield ModelStreamDelta(content_delta="last")
 
@@ -1000,7 +1000,7 @@ async def test_fastapi_sse_stream_emits_typed_events_and_completion() -> None:
     assert response.headers["content-type"].startswith("text/event-stream")
     assert "Cache-Control" in response.headers and response.headers["cache-control"] == "no-store"
     assert "event: run_started\n" in response.text
-    assert 'event: text_delta\ndata: {"type":"text_delta","data":{"text":"o"}}' in response.text
+    assert 'event: text_delta\ndata: {"type":"text_delta","data":{"text":"ok"}}' in response.text
     assert "event: completed\n" in response.text
     assert '"output":"ok"' in response.text
 
@@ -1055,7 +1055,7 @@ async def test_fastapi_sse_stream_sends_sanitized_error_event() -> None:
 
     assert response.status_code == 200
     assert "event: error\n" in response.text
-    assert "partial provider output" in response.text
+    assert "partial provider output" not in response.text
     assert '"error":"agent execution failed"' in response.text
     assert '"error_type":"AgentExecutionError"' in response.text
     assert "ProviderCredentialParseFailure" not in response.text
@@ -1074,7 +1074,7 @@ async def test_sse_transport_send_failure_cancels_run_and_releases_capacity() ->
 
         async def stream(self, **_: Any) -> Any:
             try:
-                yield ModelStreamDelta(content_delta="transport-failure marker")
+                yield ModelStreamDelta(content_delta="transport-failure marker ")
                 await asyncio.Event().wait()
             finally:
                 provider_cancelled.set()
@@ -1174,7 +1174,7 @@ async def test_sse_run_deadline_emits_error_and_releases_capacity() -> None:
     ):
         response = await client.post("/v1/agents/test-agent/stream", json={"input": "slow"})
         assert response.status_code == 200
-        assert "partial before timeout" in response.text
+        assert "partial before timeout" not in response.text
         assert '"error_type":"AgentRuntimeError"' in response.text
         assert "event: completed\n" not in response.text
         assert provider_started.is_set()
@@ -1255,7 +1255,7 @@ async def test_fastapi_sse_keepalive_and_disconnect_cancel_provider_stream(
         async def stream(self, **_: Any) -> Any:
             provider_started.set()
             try:
-                yield ModelStreamDelta(content_delta="first chunk")
+                yield ModelStreamDelta(content_delta="first chunk ")
                 await asyncio.Event().wait()
             finally:
                 provider_cancelled.set()
@@ -1338,7 +1338,7 @@ async def test_sse_asgi_disconnect_cancels_run_and_releases_capacity() -> None:
         async def stream(self, **_: Any) -> Any:
             provider_started.set()
             try:
-                yield ModelStreamDelta(content_delta="disconnect marker")
+                yield ModelStreamDelta(content_delta="disconnect marker ")
                 await asyncio.Event().wait()
             finally:
                 provider_cancelled.set()
