@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -33,15 +33,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _platform_job() -> dict[str, Any]:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
-    return deepcopy(workflow["jobs"]["platform"])
+    return cast(dict[str, Any], deepcopy(workflow["jobs"]["platform"]))
 
 
 def _step_with_run(job: dict[str, Any], command: str) -> dict[str, Any]:
-    return next(step for step in job["steps"] if step.get("run") == command)
+    return cast(dict[str, Any], next(step for step in job["steps"] if step.get("run") == command))
 
 
 def _upload_step(job: dict[str, Any]) -> dict[str, Any]:
-    return next(step for step in job["steps"] if step.get("name") == "Upload platform test results")
+    return cast(
+        dict[str, Any],
+        next(step for step in job["steps"] if step.get("name") == "Upload platform test results"),
+    )
 
 
 def test_platform_tests_pair_commands_with_complementary_os_conditions() -> None:
