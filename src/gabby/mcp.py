@@ -175,10 +175,10 @@ def create_mcp_server(
         token_verifier=token_verifier,
     )
 
-    @server.tool()
     async def run_agent(task: str) -> dict[str, Any]:
         """Run this governed agent once for the supplied task."""
         result = await agent.arun(task)
         return {"output": result.output, "trace_id": result.trace.trace_id}
 
+    server.tool()(run_agent)
     return server
