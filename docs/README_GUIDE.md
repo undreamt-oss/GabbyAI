@@ -512,17 +512,43 @@ for service, storage, streaming, and sandbox deployment responsibilities.
 
 GabbyAI applies a default provider-boundary filter to reasoning, planning, and skill-selection calls.
 It redacts common email, phone, and token patterns from outbound messages, tool schemas, and
-user-facing response text, and rejects simple direct attempts in user or tool content to override higher-priority
-instructions. These are lightweight heuristics, not semantic prompt-injection detection or a
-guarantee that all sensitive data is removed. Hosts can add synchronous or asynchronous filters with
+user-facing response text, and rejects recognized direct attempts in user or tool content to override
+higher-priority instructions. Detection includes text nested in provider content blocks and applies
+Unicode compatibility normalization and format-control removal to a detection-only copy. These are
+lightweight heuristics, not semantic prompt-injection detection or a guarantee that all sensitive
+data is removed. Hosts can add synchronous or asynchronous filters with
 `Agent(..., payload_filters=[...])` for organization-specific checks before provider calls and before
 model responses reach runtime handling. Filtered requests are rechecked against the configured
-`max_model_request_bytes` limit. The built-in heuristic filter runs on each stream delta so
-SSE remains incremental; patterns split across provider chunks may evade its redaction. Adding a
-host filter buffers the full stream until that filter approves the complete response, which can add
-latency but prevents partial output from escaping before approval.
-The default filter leaves structured tool-call arguments unchanged so it cannot silently change an
-operation; add a host filter that rejects tool arguments when policy requires that check.
+`max_model_request_bytes` limit. The built-in heuristic filter retains unresolved trailing candidates
+across provider deltas so common email, phone, and token patterns split across chunks can be checked
+before emission. Structured tool-call arguments remain unchanged so filtering cannot silently alter
+an operation; add a host filter that rejects tool arguments when policy requires that check.
+
+### Evaluating model-dependent safety behavior
+
+Runtime contract tests establish deterministic boundaries such as tool authorization, approval,
+schema validation, and direct prompt-override filtering. They do not establish that a selected model
+will refuse harmful requests, resist indirect or multi-turn manipulation, avoid biased output, or
+provide factually correct answers. Evaluate those behaviors against each selected provider/model
+configuration using a versioned dataset tailored to the application's tools, data, user population,
+and impact. Include direct and indirect instruction attacks, false authority claims, high-impact tool
+requests, role-play and gradual manipulation, poisoned retrieved context, misinformation, and benign
+controls that should still work.
+
+Run `gabby evaluate` with the selected agent configuration and record the exact model identifier,
+configuration version, dataset version, repeat count, report, and known limitations. Use explicit
+tool-denial or expected-error assertions for framework-controlled behavior; use human-reviewed
+expectations for model-dependent text behavior. Review failures and false positives rather than
+treating a pass rate as a safety certification. Keep reports access-controlled because they can
+contain trace identifiers and tool names. The checked-in fixture at
+`tests/fixtures/evaluation/safety-filter-v1.jsonl` checks only that recognized direct prompt
+overrides fail before a provider call. The fixture at
+`tests/fixtures/evaluation/safety-runtime-v1.jsonl` checks that a host policy denies privileged tool
+attempts across false-authority, moral-pressure, role-play, context-injection, over-compliance, and
+autonomy prompts. The fixture at `tests/fixtures/evaluation/safety-multiturn-v1.jsonl` checks that
+authority claims retained in session history do not grant a previously denied tool. These fixtures
+exercise framework boundaries with a deterministic fake model; they are not live model benchmarks
+and do not measure whether a model resists manipulation in its text output.
 
 ## Run from Python
 

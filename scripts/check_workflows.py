@@ -30,7 +30,8 @@ LOCAL_WORKFLOW = re.compile(
 
 LINUX_PYTEST_COMMAND = (
     "uv run --no-sync pytest tests --cov=gabby "
-    "--cov-report=term-missing --junitxml=pytest-results.xml"
+    "--cov-report=term-missing --cov-report=json:coverage.json "
+    "--junitxml=pytest-results.xml"
 )
 NON_LINUX_PYTEST_COMMAND = "uv run --no-sync pytest tests --junitxml=pytest-results.xml"
 PLATFORM_TEST_COMMANDS = {

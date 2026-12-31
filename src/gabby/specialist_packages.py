@@ -451,9 +451,7 @@ def inspect_specialist_package(path: str | Path) -> SpecialistPackageInfo:
                     target.write_bytes(data)
         except (OSError, zipfile.BadZipFile, KeyError) as exc:
             raise SpecialistPackageError("Specialist package could not be read") from exc
-        manifest_candidates = [
-            child for child in temp.iterdir() if child.suffix in {".yaml", ".yml"}
-        ]
+        manifest_candidates = _specialist_manifest_candidates(temp)
         if len(manifest_candidates) != 1:
             raise SpecialistPackageError(
                 "Package must contain exactly one root specialist manifest"
@@ -587,10 +585,11 @@ def _validate_manifest(value: dict[str, Any]) -> tuple[str, str]:
 
 
 def _resolve_local_file(root: Path, relative: str, label: str) -> Path:
-    candidate = root.joinpath(*_safe_relative(relative).parts)
     try:
+        resolved_root = root.resolve(strict=True)
+        candidate = resolved_root.joinpath(*_safe_relative(relative).parts)
         resolved = candidate.resolve(strict=True)
-        resolved.relative_to(root)
+        resolved.relative_to(resolved_root)
     except (OSError, ValueError):
         raise SpecialistPackageError(
             f"{label} path is missing or escapes the project directory"
@@ -691,10 +690,31 @@ def _extract_verified_package(raw: bytes, destination: Path) -> Path:
                 target.write_bytes(archive.read(member))
     except (OSError, zipfile.BadZipFile, KeyError):
         raise SpecialistPackageError("Specialist package could not be materialized") from None
-    manifests = [child for child in destination.iterdir() if child.suffix in {".yaml", ".yml"}]
+    manifests = _specialist_manifest_candidates(destination)
     if len(manifests) != 1:
         raise SpecialistPackageError("Package must contain exactly one root specialist manifest")
     return manifests[0]
+
+
+def _specialist_manifest_candidates(directory: Path) -> list[Path]:
+    candidates: list[Path] = []
+    for child in directory.iterdir():
+        if not child.is_file() or child.suffix not in {".yaml", ".yml"}:
+            continue
+        try:
+            if child.stat().st_size > _MAX_MANIFEST_BYTES:
+                if child.name != "agent.yaml":
+                    continue
+                with child.open("rb") as stream:
+                    raw = stream.read(_MAX_MANIFEST_BYTES + 1)
+            else:
+                raw = child.read_bytes()
+            manifest = _load_yaml(raw, "specialist manifest")
+        except SpecialistPackageError:
+            continue
+        if manifest.get("format") == _FORMAT and manifest.get("format_version") == _FORMAT_VERSION:
+            candidates.append(child)
+    return candidates
 
 
 def _read_regular_file(path: Path, limit: int, label: str) -> bytes:

@@ -82,7 +82,7 @@ These controls reduce risk; they do not make arbitrary model output or extension
 
 | Threat | Current controls | Residual risk |
 |---|---|---|
-| Prompt injection asks the agent to use an unintended tool or abandon its persona | A default payload filter rejects simple direct instruction-override patterns in user and tool text before text-model calls; explicit tool grants, allowlists, permission checks, schemas, step limits, and runtime-enforced policy still govern actions | The filter is heuristic and may miss obfuscated or indirect attacks. A model may still be manipulated into a harmful action permitted by configuration. Review granted capabilities and verify high-impact outcomes. |
+| Prompt injection asks the agent to use an unintended tool or abandon its persona | A default payload filter checks direct instruction-override patterns in user and tool text, including nested provider text blocks, and normalizes compatibility characters and format controls for detection; explicit tool grants, allowlists, permission checks, schemas, step limits, and runtime-enforced policy still govern actions | The filter is heuristic and may miss semantic, indirect, or more heavily obfuscated attacks. A model may still be manipulated into a harmful action permitted by configuration. Review granted capabilities and verify high-impact outcomes. |
 | An agent performs a high-impact action without human review | Tools can require a host approval decision after arguments are validated; missing handlers, invalid decisions, errors, and deadline expiry deny execution; authenticated HTTP principal is passed separately to the approval handler | The application owns reviewer identity, approval UX, and audit retention. Embedded callers must provide only a host-authenticated principal; an approval handler should not treat model context or user metadata as identity. |
 | Sensitive prompts, source documents, or retrieval queries leave the application through hosted model, embedding, or vector services | Built-in model and embedding providers require HTTPS for remote endpoints and allow HTTP only on loopback; API credentials stay in host-managed environment variables; the host selects providers and stores | Custom providers and stores own transport security. GabbyAI cannot enforce provider retention, data residency, or downstream routing. The deployment must approve each model, embedding provider, and vector store for the data. |
 | Provider errors expose prompts, credentials, or private upstream details | Built-in model, embedding, and reranking adapters omit HTTP error bodies and suppress HTTP transport and response-parsing exception chains from direct errors; traces record stable error categories, and HTTP/SSE routes return bounded sanitized errors | Custom providers own their exception messages and causes. Direct callers should avoid logging custom-provider exceptions without reviewing the provider contract. |
@@ -111,6 +111,10 @@ These controls reduce risk; they do not make arbitrary model output or extension
 ## Release acceptance gates
 
 Before claiming hosted production readiness, the project should maintain evidence for:
+
+- Each selected model/provider configuration: run a versioned adversarial evaluation, record the
+  exact model identifier, configuration version, dataset version, outcomes, and known limitations;
+  deterministic runtime contract tests are not a substitute for evaluating model behavior.
 
 - Each supported host/engine/adapter combination: network denial, CPU/memory/process limits,
   read-only and read-write mounts, cleanup after success/failure/cancellation, and Windows Hyper-V

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Awaitable, Mapping, Sequence
 from typing import Any, Protocol
 
@@ -75,6 +76,37 @@ def _transform_strings(value: Any, transform: Any) -> Any:
     return value
 
 
+def _contains_direct_instruction_override(value: Any) -> bool:
+    """Check text nested in provider content blocks without rewriting the request."""
+    pending = [value]
+    while pending:
+        candidate = pending.pop()
+        if isinstance(candidate, str):
+            normalized = unicodedata.normalize("NFKC", candidate)
+            without_format_controls = "".join(
+                character for character in normalized if unicodedata.category(character) != "Cf"
+            )
+            with_format_controls_as_spaces = "".join(
+                " " if unicodedata.category(character) == "Cf" else character
+                for character in normalized
+            )
+            if any(
+                _INJECTION.search(text)
+                for text in (
+                    candidate,
+                    normalized,
+                    with_format_controls_as_spaces,
+                    without_format_controls,
+                )
+            ):
+                return True
+        elif isinstance(candidate, Mapping):
+            pending.extend(candidate.values())
+        elif isinstance(candidate, (list, tuple)):
+            pending.extend(candidate)
+    return False
+
+
 def redact_sensitive_text(value: str) -> str:
     """Redact common email, phone, cloud-key, and token patterns from model payload text."""
     # Redact complete addresses before credential patterns, so a credential-looking local part
@@ -108,7 +140,7 @@ class DefaultPayloadFilter:
             role = message.get("role")
             if role in {"user", "tool"}:
                 content = message.get("content")
-                if isinstance(content, str) and _INJECTION.search(content):
+                if _contains_direct_instruction_override(content):
                     raise PayloadFilterError("Request contains a blocked instruction override")
         return (
             _transform_strings(messages, redact_sensitive_text),
