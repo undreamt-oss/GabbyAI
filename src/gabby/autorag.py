@@ -139,7 +139,7 @@ class AutoRAGRetriever:
             arguments["scope"] = self.scope
         async with client_factory(self.endpoint) as client:
             result = await client.call_tool("autorag.search", arguments)
-        if getattr(result, "isError", False):
+        if getattr(result, "is_error", False):
             raise KnowledgeStoreError("AutoRAG search returned an MCP tool error")
         payload = self._response_payload(result)
         raw_results = payload.get("results")
@@ -182,7 +182,7 @@ class AutoRAGRetriever:
 
     @staticmethod
     def _response_payload(result: Any) -> Mapping[str, Any]:
-        structured = getattr(result, "structuredContent", None)
+        structured = getattr(result, "structured_content", None)
         if isinstance(structured, Mapping):
             return structured
         for block in getattr(result, "content", ()):
