@@ -123,9 +123,7 @@ def _token(private_key: Any, *, key_id: str = "test-key", **overrides: Any) -> s
         "exp": now + 300,
     }
     claims.update(overrides)
-    return cast(
-        str, jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": key_id})
-    )
+    return cast(str, jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": key_id}))
 
 
 @pytest.mark.parametrize(
