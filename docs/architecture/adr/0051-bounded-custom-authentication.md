@@ -21,7 +21,7 @@ Copyright 2026-present Gabby Contributors.
 ## Context
 
 `create_app` accepts host-provided asynchronous authenticators. The request admission slot is
-acquired before authentication, but Gabby previously awaited an authenticator without a deadline.
+acquired before authentication, but GabbyAI previously awaited an authenticator without a deadline.
 A stalled identity service could therefore occupy process capacity until the host or client
 disconnected.
 

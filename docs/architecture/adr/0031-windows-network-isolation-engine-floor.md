@@ -20,11 +20,11 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby requires its tool containers to start with networking disabled. Native Windows Docker
+GabbyAI requires its tool containers to start with networking disabled. Native Windows Docker
 containers use Docker's `none` network mode through either the CLI or Engine API adapter. Moby
 29.1.3 and earlier could panic while starting a Windows container in this mode; Moby 29.1.4 fixed
 that failure ([release notes](https://github.com/moby/moby/discussions/51834)). Starting an
-unsupported container can affect the daemon beyond the current Gabby run.
+unsupported container can affect the daemon beyond the current GabbyAI run.
 
 ## Decision
 
@@ -47,7 +47,7 @@ network isolation, Hyper-V isolation, resource controls, mounts, and cleanup on 
 
 - **Start the container and rely on Docker's error handling:** rejected because versions before the
   fix could panic the daemon.
-- **Fall back to the default network:** rejected because it violates Gabby's disabled-network
+- **Fall back to the default network:** rejected because it violates GabbyAI's disabled-network
   sandbox policy.
 - **Reject all native Windows containers:** rejected because the accepted initial platform scope
   includes Docker native Windows containers with Hyper-V isolation.

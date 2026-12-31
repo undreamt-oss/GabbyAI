@@ -22,7 +22,7 @@ Superseded by ADR 0125.
 ## Context
 
 YAML is a common format for operational policies, event schedules, product catalogs, research
-metadata, and application data. Gabby's ingestion registry supports JSON, JSON Lines, CSV, and XML,
+metadata, and application data. GabbyAI's ingestion registry supports JSON, JSON Lines, CSV, and XML,
 but treats standalone YAML files as ordinary text. Indexing source YAML verbatim makes nested fields
 and their labels less useful for lexical retrieval. Reusing the Markdown front matter parser would
 also apply metadata-specific semantics to complete data files.

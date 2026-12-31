@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby exposed a `Reranker` protocol but had no adapter to compose it with a retriever. Hosts had to
+GabbyAI exposed a `Reranker` protocol but had no adapter to compose it with a retriever. Hosts had to
 write their own wrapper, and each wrapper would need to decide how to bound candidates and preserve
 retrieved evidence. The protocol should compose with lexical, hybrid, and host-defined retrievers
 without adding a reranking provider or database dependency to core.
@@ -33,7 +33,7 @@ without adding a reranking provider or database dependency to core.
 - Ask the reranker for at most the caller's requested result count.
 - Accept only a list of unique documents from the original candidate set, with no more entries than
   requested. Fail on malformed results rather than silently dropping invalid entries.
-- Give the reranker copies of candidates and return copies of Gabby's preserved originals, so the
+- Give the reranker copies of candidates and return copies of GabbyAI's preserved originals, so the
   extension can reorder or omit documents without rewriting their evidence.
 - Keep model weights and provider selection outside core. Optional first-party HTTP adapters may
   implement the protocol when hosts explicitly inject them; see ADR 0044 for the Cohere adapter.

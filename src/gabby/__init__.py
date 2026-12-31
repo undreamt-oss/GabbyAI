@@ -14,12 +14,12 @@
 
 """Build and execute specialized, stateless AI agents.
 
-Gabby composes a model with an environment, reusable skills, registered tools, optional
+GabbyAI composes a model with an environment, reusable skills, registered tools, optional
 knowledge retrieval, instructions, runtime-enforced policies, and verification. The same
 resolved definition can be run directly with :class:`Agent` or exposed through the FastAPI
 service factory :func:`create_app`.
 
-Each run receives its task and any caller-owned context explicitly. Gabby keeps transient
+Each run receives its task and any caller-owned context explicitly. GabbyAI keeps transient
 planning and tool observations only for that execution; it does not persist conversations or
 user memory. Applications decide what state to retain and pass it to a later run.
 
@@ -45,7 +45,7 @@ from .auth import (
     TokenRevocationChecker,
 )
 from .autorag import AutoRAGRetriever
-from .client import GabbyAPIError, GabbyClient, RunResult, StreamEvent
+from .client import GabbyAPIError, GabbyClient, HealthResult, RunResult, StreamEvent
 from .composition import AgentTool
 from .config import (
     AgentDefinition,
@@ -135,6 +135,34 @@ from .execution import (
     ExecutionVersionConflict,
 )
 from .execution_sqlite import SQLiteCheckpointStore
+from .finetuning_adapter import (
+    FineTuningAdapterError,
+    FineTuningAdapterInspection,
+    inspect_finetuning_adapter,
+)
+from .finetuning_config import (
+    FineTuningConfigError,
+    FineTuningConfigValidationReport,
+    FineTuningJobConfig,
+    load_finetuning_job_config,
+)
+from .finetuning_data import (
+    SFTDatasetError,
+    SFTDatasetSplitReport,
+    SFTDatasetValidationReport,
+    load_sft_dataset,
+    split_sft_dataset,
+)
+from .finetuning_preflight import (
+    FineTuningPreflightReport,
+    inspect_finetuning_environment,
+)
+from .finetuning_runtime import HuggingFacePeftProvider
+from .finetuning_trainer import (
+    FineTuningRunReport,
+    FineTuningTrainingError,
+    train_finetuning_job,
+)
 from .host_context import HostContext
 from .hybrid import HybridRetriever, RerankingRetriever
 from .indexing import (
@@ -149,6 +177,7 @@ from .ingestion import (
     FileIngestor,
     FileParser,
     IngestionReport,
+    LlamaIndexSentenceChunker,
     MarkupTextParser,
     ParagraphChunker,
     ParsedPage,
@@ -172,6 +201,19 @@ from .knowledge import (
     SQLiteFTS5Store,
     VectorStore,
 )
+from .knowledge_backends import (
+    KnowledgeBackendFactory,
+    available_knowledge_backends,
+    create_knowledge_store,
+)
+from .knowledge_bases import (
+    KnowledgeBaseDefinition,
+    KnowledgeBaseError,
+    create_knowledge_base,
+    forget_knowledge_base,
+    list_knowledge_bases,
+    load_knowledge_base,
+)
 from .mcp import create_mcp_server, load_mcp_tools
 from .models import (
     AnthropicProvider,
@@ -188,6 +230,12 @@ from .models import (
     StreamingModelProvider,
     ensure_model_request_size,
     ensure_model_response_size,
+)
+from .optimization import (
+    ChunkingCandidateResult,
+    ChunkingOptimizationReport,
+    ChunkingStrategy,
+    optimize_chunking,
 )
 from .orchestrators import crewai_tool, langgraph_node, n8n_request
 from .payload_filters import DefaultPayloadFilter, PayloadFilter, PayloadFilterError
@@ -292,6 +340,14 @@ from .skill_trust import (
     SkillTrustPolicy,
     load_skill_trust_keys,
 )
+from .specialist_packages import (
+    KnowledgeResolver,
+    ResolvedSpecialist,
+    SpecialistKnowledgeReference,
+    SpecialistPackageError,
+    SpecialistPackageInfo,
+    resolve_specialist,
+)
 from .sqlite_tools import sqlite_query_tool
 from .tools import (
     CancellationToken,
@@ -323,6 +379,7 @@ __all__ = [
     "Agent",
     "GabbyAPIError",
     "GabbyClient",
+    "HealthResult",
     "RunResult",
     "StreamEvent",
     "AgentDefinition",
@@ -391,6 +448,12 @@ __all__ = [
     "SessionStoreError",
     "SessionTurn",
     "SessionVersionConflict",
+    "ResolvedSpecialist",
+    "KnowledgeResolver",
+    "SpecialistKnowledgeReference",
+    "SpecialistPackageError",
+    "SpecialistPackageInfo",
+    "resolve_specialist",
     "AgentStreamEvent",
     "Authenticator",
     "AuthenticationUnavailable",
@@ -411,18 +474,41 @@ __all__ = [
     "RetrievalEvaluationCase",
     "RetrievalEvaluationError",
     "RetrievalEvaluationReport",
+    "ChunkingCandidateResult",
+    "ChunkingOptimizationReport",
+    "ChunkingStrategy",
     "EmbeddingError",
     "EmbeddingCandidate",
     "EmbeddingCaseResult",
     "EmbeddingEvaluationCase",
     "EmbeddingEvaluationError",
     "EmbeddingEvaluationReport",
+    "SFTDatasetError",
+    "SFTDatasetSplitReport",
+    "SFTDatasetValidationReport",
+    "FineTuningConfigError",
+    "FineTuningConfigValidationReport",
+    "FineTuningJobConfig",
+    "FineTuningPreflightReport",
+    "FineTuningRunReport",
+    "FineTuningTrainingError",
+    "FineTuningAdapterError",
+    "FineTuningAdapterInspection",
     "EmbeddingInputFormat",
     "EmbeddingResponseSizeError",
     "GeminiEmbeddingProvider",
     "HuggingFaceFeatureExtractionProvider",
     "OpenAICompatibleEmbeddingProvider",
     "ActiveGenerationReader",
+    "KnowledgeBaseDefinition",
+    "KnowledgeBaseError",
+    "KnowledgeBackendFactory",
+    "available_knowledge_backends",
+    "create_knowledge_store",
+    "create_knowledge_base",
+    "list_knowledge_bases",
+    "load_knowledge_base",
+    "forget_knowledge_base",
     "AsymmetricEmbeddingProvider",
     "AutoRAGRetriever",
     "EmbeddingProvider",
@@ -433,6 +519,7 @@ __all__ = [
     "ExecutionTrace",
     "FileIngestor",
     "FileParser",
+    "LlamaIndexSentenceChunker",
     "MarkupTextParser",
     "ModelProvider",
     "ModelRequestSizeError",
@@ -441,6 +528,7 @@ __all__ = [
     "ModelResponse",
     "ModelStreamDelta",
     "HuggingFaceInferenceProvider",
+    "HuggingFacePeftProvider",
     "GeminiProvider",
     "HybridRetriever",
     "RerankingRetriever",
@@ -553,7 +641,14 @@ __all__ = [
     "audit_skill_registry",
     "verify_installed_skill",
     "evaluate_retriever",
+    "optimize_chunking",
     "load_retrieval_evaluation_dataset",
+    "load_sft_dataset",
+    "split_sft_dataset",
+    "load_finetuning_job_config",
+    "inspect_finetuning_environment",
+    "train_finetuning_job",
+    "inspect_finetuning_adapter",
     "evaluate_embeddings",
     "load_embedding_evaluation_dataset",
     "SkillTrustPolicy",

@@ -22,14 +22,14 @@ Copyright 2026-present Gabby Contributors.
 
 The built-in JWT authenticator verifies signatures and validity claims, but without a revocation
 check a stolen token remains valid until `exp`. Token storage and revocation state vary by host, so
-Gabby should not add a Redis, SQL, or other state-store dependency to core. Revocation checks are
+GabbyAI should not add a Redis, SQL, or other state-store dependency to core. Revocation checks are
 security-sensitive and must not fail open or silently accept malformed checker results.
 
 ## Decision
 
 - Define and export an asynchronous `TokenRevocationChecker` protocol with
   `is_revoked(issuer, token_id, expires_at) -> bool` semantics.
-- Allow a host to inject a checker into `JWTBearerAuthenticator`; Gabby does not own or close it.
+- Allow a host to inject a checker into `JWTBearerAuthenticator`; GabbyAI does not own or close it.
 - When configured, require a non-empty, visible-ASCII `jti` value no longer than 512 characters.
 - Query the checker for every successfully validated JWT before producing its principal. Do not
   cache positive or negative revocation results.
@@ -43,7 +43,7 @@ security-sensitive and must not fail open or silently accept malformed checker r
 ## Consequences
 
 Deployments can connect the verifier to their own revocation store without adding a storage backend
-to Gabby's dependencies. Enabling the feature requires issuers to emit unique `jti` claims and the
+to GabbyAI's dependencies. Enabling the feature requires issuers to emit unique `jti` claims and the
 host store to key entries by issuer and token ID. Each authentication adds one bounded backend call;
 store latency and availability are part of the service authentication path.
 
@@ -52,7 +52,7 @@ store latency and availability are part of the service authentication path.
 - **Accept token expiry as the only revocation mechanism:** simple, but does not support prompt
   invalidation of compromised credentials.
 - **Bundle a Redis or SQL revocation database:** rejected because it imposes deployment state and
-  lifecycle on every Gabby user.
+  lifecycle on every GabbyAI user.
 - **Fail open on store errors:** rejected because an outage would disable revocation without an
   operator-visible authentication failure.
 - **Cache non-revoked results:** rejected because it creates a revocation delay window that is hard

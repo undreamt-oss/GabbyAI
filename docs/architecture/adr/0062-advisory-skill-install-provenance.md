@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby verifies detached package signatures when a signed skill is installed, but previously kept
+GabbyAI verifies detached package signatures when a signed skill is installed, but previously kept
 the signer ID only in the immediate `SkillPackageInfo` result. A later key revocation could block
 future installs but could not help operators identify packages already present in a local registry.
 

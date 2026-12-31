@@ -48,7 +48,7 @@ uv run --frozen pytest tests/integration/test_docker_sandbox_live.py \
 The matrix uses `python:3.14-slim`, pulling it when needed. Each run creates temporary containers
 and workspaces, and asserts that each created container has been removed. Host/engine combinations
 other than the Linux Docker and Podman runs still need separate acceptance evidence.
-Native Windows Docker runs additionally require Docker Engine 29.1.4 or newer; Gabby checks this
+Native Windows Docker runs additionally require Docker Engine 29.1.4 or newer; GabbyAI checks this
 before starting a Windows container with networking disabled.
 
 The Docker API checks discover a local Unix socket from `DOCKER_HOST=unix://...`, then try
@@ -70,7 +70,7 @@ coverage to run on macOS; a passing Linux Docker run does not verify it.
 Run this acceptance on a Windows host with the Hyper-V feature enabled, a Windows-container Docker
 daemon at version 29.1.4 or newer, and an image compatible with that host. The image must contain
 PowerShell and `cmd.exe`; read/write workspace acceptance also requires the image user to have
-permission to write to the temporary bind mount. Gabby checks Hyper-V isolation, CPU and memory
+permission to write to the temporary bind mount. GabbyAI checks Hyper-V isolation, CPU and memory
 settings, network denial from inside the container, read-only and read/write workspace behavior,
 and per-run cleanup, including cancellation. These checks are opt-in. The API adapter connects to
 Docker Desktop's named pipe and requires the `windows-sandbox` extra:

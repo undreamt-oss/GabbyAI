@@ -195,7 +195,7 @@ class CompositeTracer:
 
 
 class OpenTelemetryTracer:
-    """Export Gabby trace events as OpenTelemetry spans.
+    """Export GabbyAI trace events as OpenTelemetry spans.
 
     Install ``gabby-ai[opentelemetry]`` and pass an SDK tracer. Only event
     names, durations, and caller-selected safe attributes are exported; event payloads
@@ -274,7 +274,7 @@ def create_otlp_tracer(
 class SignedAuditExporter:
     """Write hash-chained, Ed25519-signed audit evidence for policy/persona decisions.
 
-    The JSONL format is Gabby's audit format, not a claim of TRACE conformance. The key
+    The JSONL format is GabbyAI's audit format, not a claim of TRACE conformance. The key
     must be protected and chain heads should be anchored outside this process for resistance
     to whole-file replacement. One exporter owns a path at a time; close it after the host
     stops exporting so another worker can acquire the path lock.
@@ -444,12 +444,12 @@ class SignedAuditExporter:
 
 
 class LFTraceExporter:
-    """Emit signed LF TRACE v0.2 Trust Records plus Gabby persona/policy evidence.
+    """Emit signed LF TRACE v0.2 Trust Records plus GabbyAI persona/policy evidence.
 
     ``claims`` must contain deployment-owned TRACE fields such as ``subject``, ``model``,
-    ``runtime``, ``policy``, ``data_class``, ``build_provenance``, and ``appraisal``. Gabby
+    ``runtime``, ``policy``, ``data_class``, ``build_provenance``, and ``appraisal``. GabbyAI
     derives the tool-transcript commitment from policy outcomes. Persona-verifier outcomes are
-    written to a separate signed Gabby audit chain because TRACE v0.2 has no persona claim.
+    written to a separate signed GabbyAI audit chain because TRACE v0.2 has no persona claim.
     """
 
     _RESERVED = frozenset({"eat_profile", "iat", "tool_transcript", "signature"})

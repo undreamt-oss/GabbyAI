@@ -17,11 +17,11 @@ Copyright 2026-present Gabby Contributors.
 
 - **Status:** Proposed
 - **Date:** 2026-12-20
-- **Decision owners:** Gabby maintainers
+- **Decision owners:** GabbyAI maintainers
 
 ## Context
 
-Gabby exposes agent setup, validation, local execution, knowledge operations, evaluation, and
+GabbyAI exposes agent setup, validation, local execution, knowledge operations, evaluation, and
 serving through the `gabby` command. Users also need a guided terminal path for common workflows.
 The CLI needs interactive prompts and clear help while preserving existing command-line invocations,
 including argument delimiters and exit statuses used by scripts.

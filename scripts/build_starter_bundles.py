@@ -13,7 +13,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Build and sign the reviewed starter-skill packages for a Gabby release."""
+"""Build and sign the reviewed starter-skill packages for a GabbyAI release."""
 
 from __future__ import annotations
 

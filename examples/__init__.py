@@ -12,4 +12,4 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Runnable and hostable Gabby examples."""
+"""Runnable and hostable GabbyAI examples."""

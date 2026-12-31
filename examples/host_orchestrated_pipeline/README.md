@@ -15,14 +15,14 @@ Copyright 2026-present Gabby Contributors.
 
 # Host-Orchestrated Pipeline Example
 
-This reference shows a host service coordinating four separate Gabby `/v1` services:
+This reference shows a host service coordinating four separate GabbyAI `/v1` services:
 
 1. `triage.yaml` returns a JSON-schema-validated plan with a knowledge query and/or finance task.
 2. The host checks caller scopes and retrieves tenant-filtered evidence through its own retriever.
 3. `rag.yaml` and `analyst.yaml` run concurrently when authorized and useful.
 4. `synthesis.yaml` streams a response based on the worker statuses and bounded results.
 
-Gabby remains stateless between each call. The host owns authentication, tenant routing, the
+GabbyAI remains stateless between each call. The host owns authentication, tenant routing, the
 retriever, execution leases, durable checkpoints, credentials, the finance data tool, and any
 workflow-wide budget ledger. This example contains interfaces for token issuance, retrieval, and
 checkpoints, not implementations of those infrastructure services. It is a starting point for a
@@ -33,7 +33,7 @@ host integration, not a deployable production service.
 Each YAML file configures one agent and should be deployed as a separate service or separately
 configured application instance:
 
-The templates use a placeholder model ID with Gabby's OpenAI-compatible adapter. The orchestration,
+The templates use a placeholder model ID with GabbyAI's OpenAI-compatible adapter. The orchestration,
 authorization, retrieval, and governance boundaries are the same with each supported model
 provider. To use GPT, Claude, or Gemini, apply the corresponding `model` block below to each of the
 four role definitions. Keep credentials in the service environment or secret manager; do not add
@@ -123,7 +123,7 @@ async def create_analyst_app():
 
 Implement the factory and `build_finance_tool_registry()` in the analyst deployment, not in the
 shared host coordinator. Other roles load their matching YAML and audience. Configure scope mapping
-at the authenticator if the identity provider's claim names differ from Gabby's capabilities.
+at the authenticator if the identity provider's claim names differ from GabbyAI's capabilities.
 
 ## Host wiring
 
@@ -197,7 +197,7 @@ else:
     await workflow_store.complete(lease, result_status=result.status)
 ```
 
-`identity_service`, `workflow_store`, and `request` above are host application concepts, not Gabby
+`identity_service`, `workflow_store`, and `request` above are host application concepts, not GabbyAI
 APIs. The `release` and `complete` calls represent host-specific lease cleanup and terminal status
 updates. The lease must prevent two host replicas from concurrently executing the same tenant-scoped
 execution ID. Apply an HTTP request-size limit before parsing a potentially large request. The

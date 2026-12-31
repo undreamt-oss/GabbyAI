@@ -15,18 +15,31 @@ Copyright 2026-present Gabby Contributors.
 
 # Changelog
 
-User-visible changes are recorded here. Unreleased work is grouped under its planned release;
-published releases use dated version headings.
+User-visible changes are recorded here. Unreleased changes are grouped under the planned release;
+tagged releases use dated version headings.
 
 ## Unreleased
 
-### Planned 0.1.0b7 beta
+### Planned v0.1.0 stable
 
-This is another beta, not the v0.1.0 stable release or a production certification. The source
-declares `0.1.0b7`; publication and attestations still require the matching tag workflow to pass.
+The stable release requires an exact candidate commit, completed release gates, verified publisher
+controls, and post-publication checks. The [v0.1.x compatibility contract](docs/API_STABILITY.md)
+applies to the stable release only when its final notes explicitly adopt it.
+
+## 0.1.0b7 — 2026-12-10 (GitHub pre-release)
+
+This beta release is not the v0.1.0 stable release or a production certification. The source
+version is `0.1.0b7`; check the release page for distribution assets and the v0.1.x compatibility
+policy for the supported API surface.
 
 **Changes since the `v0.1.0b5` tag**
 
+- Added an authenticated MCP client factory example and a local validation path for extending agents, skills, policies, and MCP tools.
+- Documented SDK error types, response-limit behavior, and caller-owned stream reconnect rules across languages.
+- Added labeled evaluation expectations and confusion metrics for configured verifier fallback behavior.
+- Expanded the client SDK guide with resumable stream examples for TypeScript, Go, and Rust.
+- Added an extension path table linking tool, skill, policy, MCP, and starter-pack authors to the
+  relevant contracts and validation guidance, and clarified the MCP client lifecycle.
 - Added an optional AutoRAG retriever that uses its read-only MCP search, preserves source metadata,
   and binds each retriever instance to one tenant's AutoRAG endpoint and index.
 - Added Typer and Rich based interactive CLI workflows for agent setup, validation, execution,
@@ -38,13 +51,28 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   orchestration remain host responsibilities.
 - Aligned the hosted Compose and Kubernetes model credential with the example agent's
   `MODEL_API_KEY` setting and added a contract check to prevent the examples drifting apart.
-- Added a single-agent Lambda smoke deployment with IAM-protected HTTPS, a separate Gabby token
+- Added a single-agent Lambda smoke deployment with IAM-protected HTTPS, a separate GabbyAI token
   header, locked-dependency packaging, and bounded authentication checks. This does not certify
   streaming, live model calls, or the container deployment on AWS.
 - Added fixed tenant-bound model routes, model-assisted persona drafts that require approval, and an
   optional greeting returned to the host rather than added to the model prompt.
 - Enabled safer HTTP response defaults and worker-local per-caller rate limiting. Bounded SDK SSE
   parsing and preserved the generated TypeScript lockfile during regeneration.
+- Added a Rust SDK builder method for injecting a configured `reqwest::Client`, so hosts can set
+  their own timeout, proxy, TLS, and transport options.
+- Added per-client custom headers to the Rust SDK for greeting, run, and stream requests, matching
+  the existing TypeScript and Go configuration options.
+- Aligned Go and Rust greeting response validation with the TypeScript and Python clients, rejecting
+  responses that omit `greeting_message` or provide a non-string value.
+- Added a configurable 4 MiB default response limit to the TypeScript, Go, and Rust SDKs for HTTP
+  responses and total SSE streams.
+- Made the TypeScript, Go, and Rust SDKs reject successful stream responses that do not use the
+  `text/event-stream` media type.
+- Aligned SDK validation of SSE idempotency keys and last-event IDs with the server contract.
+- Added matching runtime schema checks for successful run responses in the TypeScript, Go, and Rust
+  SDKs.
+- Added asynchronous and synchronous health checks to the Python HTTP client.
+- Aligned Python, TypeScript, Go, and Rust clients on successful JSON response media-type checks.
 - Tightened MCP tool exposure and starter-pack prerequisites; validated all three source packs and
   exercised signed package verification and installation with a temporary key. Signed release
   assets remain conditional on the publisher signing job and independently trusted key identity.
@@ -81,9 +109,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   gates without tagging or publishing.
 - Rehearsed the release workflow on the merged beta-version commit and verified both distribution
   archives and their provenance and runtime SBOM attestations before preparing this candidate.
-- Aligned the project overview, roadmaps, architecture references, and scorecard with the current
-  implementation and release evidence; classified core, optional, experimental, and host-owned
-  capabilities without treating the historical score as current readiness.
+- Aligned the project overview, roadmap, and architecture references with the implementation and
+  release evidence; classified core, optional, experimental, and host-owned capabilities.
 - Validated all three starter pack configurations before signing, including pinned skill versions,
   tool grants, and the Git pack's read-only digest-pinned sandbox.
 - Documented source and signed starter onboarding, publisher trust, host prerequisites, and the
@@ -95,8 +122,8 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
 **Compatibility and upgrades**
 
 - `gabby-ai` remains the distribution name; `gabby` remains the import and CLI. Package metadata
-  requires Python 3.11–3.14. Review the [upgrade checklist](docs/OPERATIONS.md#upgrade-to-the-v010-target)
-  and revalidate host-owned tools, credentials, tenant resources, and installed skill trust keys.
+  requires Python 3.11–3.14. Review the [upgrade guide](docs/OPERATIONS.md) and revalidate
+  host-owned tools, credentials, tenant resources, and installed skill trust keys.
 - The named Python, YAML, skill-package, and HTTP subset in the v0.1.x policy is intended for
   compatibility once the final release adopts it. Other public extension and generated SDK APIs
   remain experimental. A security fix can require an earlier incompatible change with migration
@@ -111,17 +138,10 @@ declares `0.1.0b7`; publication and attestations still require the matching tag 
   but are not certified across every deployment. Review the [operations guide](docs/OPERATIONS.md),
   [support evidence](docs/CI.md), and exact tag's CI results before production use.
 
-### Planned v0.1.0 stable
-
-The stable release remains pending. Confirm the exact stable candidate, release gates, external
-publisher controls, and published artifacts before changing this heading to a dated release. The
-named [v0.1.x compatibility contract](docs/API_STABILITY.md) applies to the stable release only
-when its final notes explicitly confirm adoption.
-
 ## 0.1.0b5 — 2026-11-15
 
 - Renamed the Python distribution to `gabby-ai`; the import package and CLI remain `gabby`.
-- Removed Gabby's local Transformers model, embedding, and reranking loaders. Model execution now
+- Removed GabbyAI's local Transformers model, embedding, and reranking loaders. Model execution now
   uses host-injected or hosted providers; RAG remains available through host-selected retrieval,
   embedding, and vector-store contracts.
 - Limited built-in knowledge ingestion to bounded UTF-8 plain text, logs, and Markdown. Hosts can
@@ -129,12 +149,12 @@ when its final notes explicitly confirm adoption.
 - Retained bounded synchronous tool-pool capacity errors and opt-in live completion and streaming
   acceptance for hosted model providers.
 - Removed the built-in PostgreSQL stores and journals. SQLite remains the built-in persistence
-  option; hosts may implement Gabby's storage interfaces for their own infrastructure.
+  option; hosts may implement GabbyAI's storage interfaces for their own infrastructure.
 - Added optional MCP client/server support, OpenTelemetry spans, signed audit records, LF TRACE
   evidence, and lightweight LangGraph, CrewAI, and n8n HTTP integration helpers.
 - Added starter skill bundle sources, an optional prewarmed container pool, and TypeScript, Go, and
   Rust HTTP/SSE client SDK sources. These remain unreleased until reviewed, tested, and published.
-- Added a reference host-orchestrated multi-agent pipeline with separate Gabby service roles,
+- Added a reference host-orchestrated multi-agent pipeline with separate GabbyAI service roles,
   bounded handoffs, scope checks, tenant-scoped retrieval interfaces, and checkpoint recovery.
 - Prevented synthesis without specialist evidence and aligned streamed pipeline output with its
   bounded saved result; added offline coverage for authorization, checkpoint reuse, cancellation,
@@ -144,12 +164,12 @@ when its final notes explicitly confirm adoption.
 
 ## 0.1.0a1 — 2026-10-10
 
-This was Gabby's first public alpha. It was intended for developer evaluation and feedback;
+This was GabbyAI's first public alpha. It was intended for developer evaluation and feedback;
 the public extension API and operational behavior may change before 1.0. The implementation has
 extensive local contract coverage and release automation, but this alpha is not a production
 certification. Review the [threat model](docs/THREAT_MODEL.md), [operations guide](docs/OPERATIONS.md),
-and [project scorecard](docs/PROJECT_SCORECARD.md) before using it with sensitive data or exposing
-it to network traffic.
+and [release validation](docs/CI.md) before using it with sensitive data or exposing it to network
+traffic.
 
 - Added bounded OPML 1.0/1.1/2.0 ingestion with one cited page per outline, searchable category
   paths, safe subscription URLs, `.opml` support, and `.xml` root detection without fetching links.
@@ -183,7 +203,7 @@ it to network traffic.
 - Added an optional bounded SQLite journal for resumable SSE runs, allowing workers on one host to
   replay committed events across processes and service restarts without rerunning inference.
 - Added the async `StreamJournal` extension contract so hosts can inject shared SSE journal
-  backends; Gabby manages only the optional SQLite backend it constructs itself.
+  backends; GabbyAI manages only the optional SQLite backend it constructs itself.
 - Added a Kubernetes deployment reference for the single-tenant hosted research agent, with a
   digest-pinned image slot, external secrets, TLS ingress, pod hardening, resource bounds, and
   ingress/DNS/HTTPS network policy.
@@ -197,9 +217,9 @@ it to network traffic.
 - Added the public async `ApprovalAuditSink` contract so hosts can connect shared audit backends to
   `AuditedApprovalHandler`; the bundled SQLite sink remains the single-host option.
 - Added `PostgresApprovalAudit`, a bounded parameterized async PostgreSQL sink over a host-owned
-  pool, without adding a PostgreSQL driver dependency to Gabby.
+  pool, without adding a PostgreSQL driver dependency to GabbyAI.
 - Added `RedisSkillRevocationStore` over a host-owned async Redis client for bounded shared signer
-  revocation checks and management, without adding a Redis dependency to Gabby.
+  revocation checks and management, without adding a Redis dependency to GabbyAI.
 - Added opt-in resumable SSE runs keyed by idempotency key, with request/principal binding,
   sequential event IDs, bounded process-local journals, and reconnect support in `GabbyClient`.
 - Added bounded standalone TOML knowledge ingestion with strict parsing, structural and output
@@ -211,7 +231,7 @@ it to network traffic.
 - Added bounded concurrent dispatch for explicitly parallel-safe host tools, with sequential
   defaults, all-safe batch eligibility, deterministic result ordering, and a per-agent concurrency cap.
 - Added a host-injected MCP client bridge that imports bounded remote tool catalogs, retains
-  host-owned connection lifecycle, applies Gabby tool policy and permissions, and rejects unsupported
+  host-owned connection lifecycle, applies GabbyAI tool policy and permissions, and rejects unsupported
   remote result content.
 - Added reusable async SQLite approval auditing with bounded argument hashing, optional principal
   subject retention, bounded reads, and fail-closed handling before an approved tool can proceed.
@@ -396,7 +416,7 @@ it to network traffic.
 - Propagated client disconnect cancellation from both stateless HTTP execution routes and ensured
   canceled work releases its process-local capacity slot.
 - Redacted host-trusted tool handler exception messages and class names from model observations,
-  traces, and stream events while preserving Gabby-generated validation and policy details.
+  traces, and stream events while preserving GabbyAI-generated validation and policy details.
 - Made asynchronous agent shutdown reject new runs, drain active runs and streams, then close owned
   provider resources; async runs and closure now enforce event-loop affinity.
 - Added an injectable async `Tracer` that receives ordered event snapshots during runs, with bounded
@@ -446,7 +466,6 @@ it to network traffic.
 - Added root-confined UTF-8 Markdown/plain-text ingestion with deterministic paragraph chunks and atomic source reindexing.
 - Made the domain-neutral agent scope clearer and documented research, support, and data-agent patterns alongside the initial coding tools.
 - Made the bounded synchronous callback bridge poll for worker completion so embedded event loops reliably observe cross-thread results.
-- Added a machine-readable weighted project scorecard and CI validation to keep category weights, evidence, and reported progress synchronized.
 - Added a CI documentation policy for public package docstrings, Markdown structure and links, and unresolved work markers.
 - Added an Ollama provider using the OpenAI-compatible chat completion and streaming contract, defaulting to the local `/v1` endpoint.
 - Added model-delta streaming and a stateless SSE route at `POST /v1/agents/{agent_name}/stream`, with skill/tool progress, completion, sanitized errors, and disconnect cancellation.

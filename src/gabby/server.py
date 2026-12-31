@@ -164,7 +164,7 @@ class ResponseSizeLimitError(ValueError):
 
 
 def _public_execution_error_type(error: Exception) -> str:
-    """Return a stable Gabby error type without exposing extension class names."""
+    """Return a stable GabbyAI error type without exposing extension class names."""
     if isinstance(error, SkillIntegrityError):
         return "SkillIntegrityError"
     if isinstance(error, SkillRevokedError):
@@ -1223,8 +1223,8 @@ def create_app(
     ``run_scopes`` and ``stream_scopes`` require every configured principal scope on
     their respective routes; the greeting route uses ``run_scopes``. Both default to no additional
     scope requirement. Supply either
-    ``stream_journal_path`` for Gabby's owned same-host SQLite journal or ``stream_journal`` for
-    a host-owned backend implementing :class:`StreamJournal`. Gabby manages the SQLite journal's
+    ``stream_journal_path`` for GabbyAI's owned same-host SQLite journal or ``stream_journal`` for
+    a host-owned backend implementing :class:`StreamJournal`. GabbyAI manages the SQLite journal's
     lifecycle; injected journal lifecycle remains with the host. ``warm_sandbox_pool_size`` can
     prestart single-use Linux containers for a workspace-free sandbox profile; the pool is owned by
     this app's lifespan and each worker process has its own pool. An optional ``request_guard``
@@ -1362,7 +1362,7 @@ def create_app(
                         owned_stream_journal.close()
 
     app = FastAPI(
-        title="Gabby Agent API",
+        title="GabbyAI Agent API",
         version="1.0.0",
         lifespan=lifespan,
         docs_url="/docs" if expose_docs else None,

@@ -30,9 +30,9 @@ policy, which is enforced by code and cannot be delegated to prompt text.
 - Add an optional `global_instructions` string to `Agent` construction and `Agent.from_file()`.
 - Capture the string at construction so one agent's behavior does not change if the caller later
   changes its source variable.
-- Present instructions in this order: Gabby runtime requirements and environment capabilities,
+- Present instructions in this order: GabbyAI runtime requirements and environment capabilities,
   global instructions, agent instructions, active skill instructions, then the caller task.
-- Apply global and agent instructions to Gabby's built-in model-based skill selector and planner;
+- Apply global and agent instructions to GabbyAI's built-in model-based skill selector and planner;
   each auxiliary prompt retains its fixed output and capability constraints. Injected custom
   selectors and planners own their internal prompt construction.
 - Keep caller context and memory, retrieved documents, and tool observations as untrusted data.

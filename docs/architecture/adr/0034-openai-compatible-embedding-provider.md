@@ -20,10 +20,10 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby exposes an `EmbeddingProvider` contract and a local vector store, but applications need to
+GabbyAI exposes an `EmbeddingProvider` contract and a local vector store, but applications need to
 write an adapter before they can run the documented hybrid retrieval flow against common hosted or
 local inference endpoints. Embedding implementations still need to remain replaceable, and sending
-large documents or receiving unbounded vectors must respect Gabby's provider-call size limits.
+large documents or receiving unbounded vectors must respect GabbyAI's provider-call size limits.
 
 ## Decision
 
@@ -51,7 +51,7 @@ endpoint, respect its token limits, and verify compatibility for their deploymen
 
 - **Keep all embedding clients host supplied:** rejected because it leaves the first-party hybrid
   retrieval path incomplete for common endpoints.
-- **Bundle a local embedding model:** rejected because loading model weights is outside Gabby's
+- **Bundle a local embedding model:** rejected because loading model weights is outside GabbyAI's
   runtime and governance boundary; hosts may inject an `EmbeddingProvider` when needed.
 - **Add a Hugging Face-specific feature-extraction client now:** deferred; it is a separate API and
   should be added as another `EmbeddingProvider` adapter with its own contract and acceptance tests.

@@ -24,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "sdks" / "templates"
+WIRE_CONTRACT_FIXTURE = ROOT / "sdks" / "fixtures" / "wire-contract.json"
 
 
 def _replace_generated_tree(
@@ -31,6 +32,7 @@ def _replace_generated_tree(
     destination: Path,
     *,
     preserve_files: tuple[str, ...] = (),
+    additional_files: tuple[tuple[Path, str], ...] = (),
 ) -> None:
     """Build beside the destination and restore its previous tree if installation fails."""
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +48,10 @@ def _replace_generated_tree(
                 original = destination / filename
                 if original.is_file():
                     shutil.copy2(original, staged / filename)
+            for source_file, relative_destination in additional_files:
+                generated_file = staged / relative_destination
+                generated_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source_file, generated_file)
         except OSError as exc:
             raise RuntimeError(
                 f"Could not stage generated SDK for {destination}; "
@@ -101,6 +107,7 @@ def main() -> None:
             source,
             destination,
             preserve_files=("Cargo.lock",) if language == "rust" else (),
+            additional_files=((WIRE_CONTRACT_FIXTURE, "testdata/wire-contract.json"),),
         )
     print("Generated TypeScript, Go, and Rust clients from sdks/templates.")
 

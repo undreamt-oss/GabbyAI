@@ -20,9 +20,9 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby has an explicit pre-1.0 policy but its extension reference says the stable interface set and
+GabbyAI has an explicit pre-1.0 policy but its extension reference says the stable interface set and
 deprecation window are still to be decided. External applications need a concrete migration path
-before Gabby makes a stable release, especially because Python protocols, HTTP/SSE, configuration,
+before GabbyAI makes a stable release, especially because Python protocols, HTTP/SSE, configuration,
 and CLI behavior have different ways of communicating deprecations.
 
 ## Decision
@@ -49,7 +49,7 @@ and CLI behavior have different ways of communicating deprecations.
 
 ## Consequences
 
-Consumers get a predictable migration and support window after the stable release, while Gabby can
+Consumers get a predictable migration and support window after the stable release, while GabbyAI can
 still refine its public surface throughout `0.x`. The guarantee is limited to contracts named in
 the v1.0 release; documentation presence alone does not freeze an interface. Provider and host
 platform support remains conditional on the release's acceptance evidence.

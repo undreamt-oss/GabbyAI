@@ -24,11 +24,15 @@ Include the affected version or commit, component, a minimal technical descripti
 and any mitigation identified. Redact credentials, personal data, customer content, and production
 endpoints from reports.
 
-Gabby is pre-release software. Maintainers will acknowledge reports as soon as practical and
+GabbyAI is pre-release software. Maintainers will acknowledge reports as soon as practical and
 coordinate a fix and disclosure with the reporter. Support for a version is stated in its release
 notes. Security behavior in provider adapters, tool handlers, operating-system sandboxes, and hosting
-environments remains the responsibility of those implementations unless Gabby explicitly documents
+environments remains the responsibility of those implementations unless GabbyAI explicitly documents
 and verifies a guarantee.
+
+The optional multi-tenant router requires an authenticator that supplies a verified tenant claim.
+It authorizes fixed route bindings but does not isolate host-provided tool handlers, retrievers,
+credentials, or storage; review those components before sharing a service process across tenants.
 
 The HTTP run endpoint requires an authenticator unless an embedded caller explicitly opts into
 unauthenticated use. The built-in bearer-token authenticator is single-tenant and is not a substitute

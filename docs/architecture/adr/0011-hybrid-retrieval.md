@@ -21,7 +21,7 @@ Copyright 2026-present Gabby Contributors.
 ## Context
 
 SQLite FTS5 provides useful persistent lexical search without requiring a model or vector database.
-Semantic search needs an embedding model and a vector index, and Gabby is intended to keep both
+Semantic search needs an embedding model and a vector index, and GabbyAI is intended to keep both
 replaceable. A hybrid retriever should combine lexical and semantic candidates without forcing a
 provider, database, or reranking service into the core.
 
@@ -40,7 +40,7 @@ provider, database, or reranking service into the core.
   return copies of indexed documents to callers.
 - Keep concrete embedding models, vector databases, and rerankers out of core dependencies.
 - Keep indexing explicit through each store interface. Each backend must replace a source atomically
-  on its own, but Gabby does not claim a transaction spanning independent lexical and vector stores.
+  on its own, but GabbyAI does not claim a transaction spanning independent lexical and vector stores.
   Hosts must reconcile both indexes after a partial indexing failure.
 
 ## Consequences
@@ -57,7 +57,7 @@ semantic index. That local capability was later added by
 ## Alternatives considered
 
 - **Bundle a local embedding model and SQLite vector extension:** gives a turnkey local path, but
-  adds heavy optional dependencies and commits Gabby to model-loading, device, and database choices.
+  adds heavy optional dependencies and commits GabbyAI to model-loading, device, and database choices.
 - **Require an external vector database:** provides production scale options, but makes a specific
   service or adapter a prerequisite for hybrid retrieval.
 - **Defer hybrid retrieval:** avoids new contracts, but leaves the existing embedding and reranking

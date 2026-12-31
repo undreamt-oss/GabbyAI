@@ -29,15 +29,23 @@ def test_generated_tree_preserves_lockfile_and_replaces_template_files(tmp_path:
     destination.mkdir()
     (source / "src").mkdir()
     (source / "src" / "lib.rs").write_text("new source", encoding="utf-8")
+    fixture = tmp_path / "wire-contract.json"
+    fixture.write_text('{"input":"example"}', encoding="utf-8")
     (destination / "Cargo.lock").write_text("pinned dependencies", encoding="utf-8")
     (destination / "old-file").write_text("stale", encoding="utf-8")
 
     generate_client_sdks._replace_generated_tree(
-        source, destination, preserve_files=("Cargo.lock",)
+        source,
+        destination,
+        preserve_files=("Cargo.lock",),
+        additional_files=((fixture, "testdata/wire-contract.json"),),
     )
 
     assert (destination / "Cargo.lock").read_text(encoding="utf-8") == "pinned dependencies"
     assert (destination / "src" / "lib.rs").read_text(encoding="utf-8") == "new source"
+    assert (destination / "testdata" / "wire-contract.json").read_text(encoding="utf-8") == (
+        '{"input":"example"}'
+    )
     assert not (destination / "old-file").exists()
 
 

@@ -36,7 +36,7 @@ have a common result limit. Truncating JSON or structured data can silently chan
   context. Report an oversized result as a `ToolError`; do not truncate it.
 - Replace `ToolError` messages longer than 512 characters with a fixed generic message before
   adding the failure observation to model context.
-- Preserve concise messages from Gabby-generated validation and policy errors, but redact both the
+- Preserve concise messages from GabbyAI-generated validation and policy errors, but redact both the
   message and exception class for exceptions raised by host-trusted tool handlers. Those become a
   generic `ToolExecutionError` in model observations, traces, and stream events.
 - Preserve the limit when a tool is snapshotted into an agent-local registry.
@@ -53,7 +53,7 @@ large results should use pagination, filtered retrieval, or a separate streaming
 
 - Use one agent-wide limit: simpler to configure, but a single value is too restrictive for tools
   with materially different result shapes.
-- Leave all limits to tool authors: flexible, but easy to omit and impossible for Gabby to enforce
+- Leave all limits to tool authors: flexible, but easy to omit and impossible for GabbyAI to enforce
   consistently.
 - Truncate oversized results: preserves some output but can corrupt structured results or hide
   which records were omitted.

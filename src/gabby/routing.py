@@ -299,7 +299,7 @@ def create_multi_tenant_app(
                 await stack.enter_async_context(child.router.lifespan_context(child))
             yield
 
-    app = FastAPI(title="Gabby Multi-Tenant Agent API", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="GabbyAI Multi-Tenant Agent API", version="1.0.0", lifespan=lifespan)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

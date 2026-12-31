@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Examples
 
-These examples demonstrate Gabby's scope: configuring an agent runtime, enforcing tool and
+These examples demonstrate GabbyAI's scope: configuring an agent runtime, enforcing tool and
 request boundaries, executing bounded work, and returning results or traces. They are learning
 materials, not production deployments. Host applications still own identity, durable state,
 tenant-aware data access, and deployment security.
@@ -30,7 +30,7 @@ uv run --frozen python examples/agent_composition.py
 uv run --frozen python examples/planning_revisions.py
 ```
 
-These scripts use small local test doubles that implement Gabby's model-provider interface. They
+These scripts use small local test doubles that implement GabbyAI's model-provider interface. They
 return scripted responses; they do not call an AI model, download weights, train or fine-tune a
 model, or demonstrate model manipulation. Their purpose is to make the runtime behavior repeatable
 without credentials or network access.
@@ -56,7 +56,7 @@ uv run --frozen python examples/sqlite_data_agent.py
 
 [`sqlite_data_agent.py`](SOURCE_EXAMPLES.md#sqlite-data-agent) creates synthetic records in a temporary SQLite
 database, exposes a parameterized read-only query tool, and removes the data when it exits. SQLite
-is only the sample application's data source here; Gabby does not require applications to use
+is only the sample application's data source here; GabbyAI does not require applications to use
 SQLite. Read the [SQLite data tool guide](SQLITE_DATA.md) before adapting it.
 
 For isolated Python tool execution, run:
@@ -66,14 +66,14 @@ uv run --frozen python examples/python_sandboxed_agent.py
 ```
 
 [`python_sandboxed_agent.py`](SOURCE_EXAMPLES.md#sandboxed-python-agent) requires a local Docker daemon and runs a
-bounded calculation in a per-run container. This demonstrates Gabby's configured sandbox boundary;
+bounded calculation in a per-run container. This demonstrates GabbyAI's configured sandbox boundary;
 it does not mean every registered Python handler is sandboxed automatically. See the
 [Python tool guide](PYTHON_TOOL.md).
 
 ## Host integration examples
 
 [`host_orchestrated_pipeline/`](SOURCE_EXAMPLES.md#host-orchestrated-pipeline) demonstrates a host coordinating four
-separate Gabby service calls: triage, a knowledge worker, a read-only analyst, and synthesis. The
+separate GabbyAI service calls: triage, a knowledge worker, a read-only analyst, and synthesis. The
 host owns routing, identity, tenant-scoped retrieval, durable checkpoints, and workflow-wide budget
 accounting. Its interfaces and YAML files are a reference template, not a standalone deployable
 system. Each YAML file has a placeholder model configuration. The example README gives equivalent
@@ -112,7 +112,7 @@ manager, and configure rate limits and process supervision. A successful health 
 the inference provider; the run route does. See the [operations guide](OPERATIONS.md).
 
 [`stateless_sse_client.py`](SOURCE_EXAMPLES.md#stateless-sse-client) shows a Python host client sending input,
-context, and memory on each request and consuming Gabby's typed SSE events. Conversation history
+context, and memory on each request and consuming GabbyAI's typed SSE events. Conversation history
 and durable user state remain with the host. With the service above running, try:
 
 ```sh
@@ -130,20 +130,20 @@ for loopback development and requires HTTPS for remote service URLs.
 ## Optional integrations
 
 - [`redis_skill_revocation.py`](SOURCE_EXAMPLES.md#redis-skill-revocation) demonstrates using a host-owned Redis
-  client for shared publisher revocation across Gabby processes. Install `redis>=5`, set
-  `GABBY_REDIS_URL`, and use a Redis 6.2+ service. Redis is optional and is not Gabby's conversation
+  client for shared publisher revocation across GabbyAI processes. Install `redis>=5`, set
+  `GABBY_REDIS_URL`, and use a Redis 6.2+ service. Redis is optional and is not GabbyAI's conversation
   store. See the [operations guide](OPERATIONS.md#enforce-skill-publisher-revocations).
 - [`n8n/gabby-http-node.json`](SOURCE_EXAMPLES.md#n8n-http-node-template) is an importable HTTP Request node template
   for an external n8n workflow. It is an adapter example, not an orchestration feature built into
-  Gabby. Configure the endpoint and authentication in n8n before use.
+  GabbyAI. Configure the endpoint and authentication in n8n before use.
 
 ## Model and provider references
 
-Gabby executes model calls through its `ModelProvider` interface, so examples that exercise the
+GabbyAI executes model calls through its `ModelProvider` interface, so examples that exercise the
 agent loop need either a deterministic test double or a configured inference provider. The offline
 examples contain mock provider classes solely to script reproducible behavior. The hosted service
 and host-pipeline templates include placeholder configurations. The host-pipeline README shows
 equivalent GPT (`openai_compatible`), Claude (`anthropic`), and Gemini (`gemini`) configurations.
 Other providers can be selected through the same `ModelProvider` interface or injected by the host.
 No example trains models, changes weights, loads model adapters, or requires a particular provider
-for Gabby's governance and tool-execution features.
+for GabbyAI's governance and tool-execution features.

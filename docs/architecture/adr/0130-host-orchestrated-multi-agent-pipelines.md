@@ -17,12 +17,12 @@ Copyright 2026-present Gabby Contributors.
 
 - **Status:** Accepted
 - **Date:** 2026-11-12
-- **Decision owners:** Gabby maintainers
+- **Decision owners:** GabbyAI maintainers
 
 ## Context
 
 Applications may need to route one user request through a classifier, tenant-scoped retrieval,
-specialist agents, and a response synthesizer. Gabby provides a stateless HTTP/SSE API, typed
+specialist agents, and a response synthesizer. GabbyAI provides a stateless HTTP/SSE API, typed
 request context, route authentication, scope-aware policies, per-run limits, and a Python client.
 This host-owned pipeline keeps workflow choice, durable application state, and stage routing in the
 host. `create_app()` serves one configured agent per service instance; the optional
@@ -31,7 +31,7 @@ own workflow decisions or tenant data resources. `AgentTool` composition
 already supports a parent model invoking a child agent, but that is model-selected delegation rather
 than deterministic host-owned fan-out/fan-in.
 
-The reference architecture must not imply capabilities Gabby does not provide. In particular,
+The reference architecture must not imply capabilities GabbyAI does not provide. In particular,
 request context is not authentication; a local retrieval store does not enforce cross-service tenant
 isolation; route scopes and agent tool scopes are separate controls; approvals are per-call callbacks
 rather than a durable pause/resume workflow; and token/USD limits apply to each run, not an entire
@@ -43,16 +43,16 @@ Document and provide a reference example for host-owned multi-agent orchestratio
 
 1. authenticate the caller and resolve subject, tenant, and scopes;
 2. claim and persist a workflow execution using a host-owned durable store;
-3. call separately configured Gabby services through fixed deployment endpoints;
+3. call separately configured GabbyAI services through fixed deployment endpoints;
 4. validate bounded structured routing output and independently authorize each stage;
 5. perform tenant-filtered retrieval in the host or a trusted host service and pass relevant text
    through `HostContext`;
 6. carry the host-verified tenant ID in short-lived signed worker tokens, bound retrieval latency,
    and run independent authorized work concurrently;
 7. checkpoint bounded results and traces, recover only from matching workflow/request/agent
-   revisions, and synthesize completed or partial results through a separate Gabby service.
+   revisions, and synthesize completed or partial results through a separate GabbyAI service.
 
-The reference does not add a general workflow engine or durable state to Gabby's runtime. It uses
+The reference does not add a general workflow engine or durable state to GabbyAI's runtime. It uses
 the existing versioned HTTP/SSE and Python client contracts. Each worker endpoint in this reference
 uses one configured agent; deployments that choose the optional router use fixed host-configured
 bindings. The host remains responsible for distributed admission and leases, secret/key management,
@@ -77,7 +77,7 @@ workflow-wide budgets, retrieval authorization, side-effect idempotency, and fin
 - Protect checkpoint content with tenant partitioning, encryption, access controls, conditional
   writes, and retention/deletion policy. Do not persist credentials or raw prompts in ordinary
   traces or metadata.
-- Enforce one active workflow owner per execution ID in the host. Gabby's process-local capacity
+- Enforce one active workflow owner per execution ID in the host. GabbyAI's process-local capacity
   gate is not a distributed workflow lock or tenant quota.
 - Configure per-run token/USD limits on each agent. A host-wide hard spend cap requires a separate
   atomic reservation and usage-reconciliation ledger; per-run limits do not add up to a workflow
@@ -86,7 +86,7 @@ workflow-wide budgets, retrieval authorization, side-effect idempotency, and fin
 ## Consequences
 
 The host can deterministically skip unauthorized workers, parallelize independent read-only stages,
-store durable checkpoints, and recover without making Gabby stateful. One worker failure can yield a
+store durable checkpoints, and recover without making GabbyAI stateful. One worker failure can yield a
 partial result without misrepresenting that worker as successful. Fixed single-agent services also
 make each worker's tools, model, policy, and credentials independently deployable.
 
@@ -97,5 +97,5 @@ provider, or finance tool. Stage result data is sensitive and requires host-defi
 access policies.
 
 `AgentTool` remains the supported option for model-selected, bounded child-agent delegation. This
-decision does not merge that mechanism with host orchestration or make Gabby a general agent
+decision does not merge that mechanism with host orchestration or make GabbyAI a general agent
 orchestrator. See [the host pipeline guide](../../HOST_ORCHESTRATED_PIPELINES.md).

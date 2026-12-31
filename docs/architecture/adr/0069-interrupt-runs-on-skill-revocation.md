@@ -42,7 +42,7 @@ typed failure behavior.
   cancellation; synchronous host callbacks must cooperate with the provided cancellation token,
   and an uncooperative callback may continue in its worker after the agent request ends.
 - Checkers and their storage must provide the consistency promised by the deployment. Polling is
-  process-local; Gabby does not create distributed revocation propagation guarantees.
+  process-local; GabbyAI does not create distributed revocation propagation guarantees.
 
 ## Consequences
 

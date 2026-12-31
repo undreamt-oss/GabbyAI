@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-The v1 detached skill signature authenticates exact archive bytes during installation. Gabby then
+The v1 detached skill signature authenticates exact archive bytes during installation. GabbyAI then
 discards the signature sidecar. The local `.gabby-install.json` file records that verification
 occurred, but the registry owner can edit that record, and a later audit cannot verify either the
 original signature or whether installed files have changed.
@@ -56,4 +56,4 @@ trust-map distribution, revocation, and runtime admission policies.
 - Sign only the archive digest and label metadata advisory: preserves the current behavior but
   cannot verify installed content later.
 - Require a signed transparency log: stronger publisher history, but needs a log service and
-  consistency protocol outside Gabby's current local registry scope.
+  consistency protocol outside GabbyAI's current local registry scope.

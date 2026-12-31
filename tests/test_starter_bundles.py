@@ -396,6 +396,8 @@ def test_generated_sdks_match_repository_templates(language: str) -> None:
         )
         and path.name != "Cargo.lock"
     )
+    fixture_path = Path("testdata/wire-contract.json")
+    expected_files = sorted([*expected_files, fixture_path])
     generated_files = sorted(
         path.relative_to(generated_root)
         for path in generated_root.rglob("*")
@@ -406,9 +408,16 @@ def test_generated_sdks_match_repository_templates(language: str) -> None:
         and path.name != "Cargo.lock"
     )
     assert generated_files == expected_files
-    assert all(
+    template_files_match = all(
         filecmp.cmp(template_root / path, generated_root / path, shallow=False)
         for path in expected_files
+        if path != fixture_path
+    )
+    assert template_files_match
+    assert filecmp.cmp(
+        ROOT / "sdks" / "fixtures" / "wire-contract.json",
+        generated_root / fixture_path,
+        shallow=False,
     )
 
 
@@ -421,7 +430,8 @@ def test_generated_sdk_sources_implement_run_sse_and_resume_contracts() -> None:
         assert "run" in source and "stream" in source
         assert "Idempotency-Key" in source
         assert "Last-Event-ID" in source
-    assert '"v1").push("agents' in rust
+    rust_without_whitespace = "".join(rust.split())
+    assert '"v1").push("agents' in rust_without_whitespace
     assert "run" in rust and "stream" in rust
     assert "Idempotency-Key" in rust
     assert "Last-Event-ID" in rust

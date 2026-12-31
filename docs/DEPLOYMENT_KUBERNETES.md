@@ -75,12 +75,12 @@ kubectl -n gabby-research get pods,service,ingress,networkpolicy
 ```
 
 The Ingress uses NGINX annotations for HTTPS redirect, request-size, streaming, timeouts, and
-per-IP connection/request limits. The body limit is slightly above Gabby's 1,000,000-byte API limit;
+per-IP connection/request limits. The body limit is slightly above GabbyAI's 1,000,000-byte API limit;
 the application enforces the exact bound. These controls require the NGINX Ingress Controller and
 its standard annotation prefix. The default ingress-nginx controller returns 503 for its rate and
 connection limits; operators can set `limit-req-status-code: "429"` and
 `limit-conn-status-code: "429"` in the controller ConfigMap if they want edge limits to match
-Gabby's 429 overload response. Those ConfigMap values affect the controller's other Ingress rules
+GabbyAI's 429 overload response. Those ConfigMap values affect the controller's other Ingress rules
 too. The `/health` probes check the HTTP process only, not provider reachability. A failed dependency
 should be diagnosed through service telemetry and a real authenticated model request.
 
@@ -92,7 +92,7 @@ that boundary if required. It also depends on a CNI that enforces Kubernetes Net
 pod selectors, namespace labels, IPv6 behavior, DNS labels, ingress controller settings, and cloud
 egress controls for the target cluster.
 
-The manifest uses one replica. Gabby remains stateless per request, but SSE replay journals and
+The manifest uses one replica. GabbyAI remains stateless per request, but SSE replay journals and
 concurrency limits are process-local. If you scale horizontally, configure ingress affinity for
 reconnecting streams and size total concurrency, provider quotas, and resource limits across all
 replicas. The readiness and liveness probes do not test the model provider. Set rollout and

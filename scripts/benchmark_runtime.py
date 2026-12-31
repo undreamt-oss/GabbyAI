@@ -74,7 +74,7 @@ class MockModel:
 
 
 class MockSandboxAdapter:
-    """No-I/O adapter for measuring Gabby's sandbox setup orchestration only."""
+    """No-I/O adapter for measuring GabbyAI's sandbox setup orchestration only."""
 
     async def daemon_os(self, *, timeout: float) -> str:
         return "linux"

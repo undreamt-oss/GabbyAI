@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Python HTTP client
 
-`GabbyClient` lets another Python application call a local or hosted Gabby service using the
+`GabbyClient` lets another Python application call a local or hosted GabbyAI service using the
 versioned stateless API. The client does not store conversation history. Each call supplies its own
 task and optional caller-owned `context`, `memory`, and `metadata`.
 
@@ -31,6 +31,8 @@ async def main() -> None:
     async with GabbyClient(
         "https://agents.example.com", "researcher", bearer_token="read-from-your-secret-store"
     ) as client:
+        health = await client.ahealth()
+        print(health.status)
         greeting = await client.agreeting()
         if greeting:
             print(greeting)  # display in the host application's chat UI
@@ -51,7 +53,9 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Synchronous applications can use `greeting()`, `run()`, and `stream()` with the same connection.
+Synchronous applications can use `health()`, `greeting()`, `run()`, and `stream()` with the same
+connection. `ahealth()` and `health()` check the service-wide `/health` endpoint and return a
+`HealthResult`; this request does not require an agent route or send the configured bearer token.
 `agreeting()` and `greeting()` return the optional configured host-display text, or `None` when it is
 unset. The greeting is fetched from `GET /v1/agents/{agent_name}/greeting` and is never inserted
 into the model prompt or run response. A client must use either the async or sync interface
@@ -78,8 +82,9 @@ bounded in-process journal is retained. Resumption requires routing to the same 
 survive process restarts or service-side retention expiry. Without an idempotency key, a disconnected
 stream is cancelled as before. The client leaves retry timing and policy to the caller.
 HTTP failures are exposed as `GabbyAPIError` with a status code and the service's sanitized error
-type. Stream events arrive as `StreamEvent` objects; an `error` event is yielded to the caller as
-part of the stream.
+type. Successful health, greeting, and run responses must use `application/json`; stream responses
+must use `text/event-stream`. Stream events arrive as `StreamEvent` objects; an `error` event is
+yielded to the caller as part of the stream.
 
 See the [v0.1.x API stability policy](API_STABILITY.md) for the client and wire contract, and
 [API serving](ARCHITECTURE.md#deployment) for server-side authentication and deployment boundaries.

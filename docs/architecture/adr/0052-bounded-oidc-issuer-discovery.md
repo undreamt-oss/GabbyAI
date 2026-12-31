@@ -24,7 +24,7 @@ Accepted
 `JWTBearerAuthenticator` previously required operators to copy the signing-key URL from their
 identity provider into service configuration. This is easy to misconfigure and makes common OIDC
 deployments harder to embed. Discovery metadata is remote input and must not be trusted to change
-the configured identity issuer or redirect Gabby to an unsafe key endpoint.
+the configured identity issuer or redirect GabbyAI to an unsafe key endpoint.
 
 ## Decision
 
@@ -44,7 +44,7 @@ the configured identity issuer or redirect Gabby to an unsafe key endpoint.
 - Keep the direct `jwks_url` constructor path for operators who manage endpoint configuration
   out-of-band. Never derive an issuer or endpoint from an untrusted token.
 - Leave WebFinger identity discovery, dynamic/multi-issuer routing, and role/group claim mapping out
-  of scope; Gabby receives the issuer identifier from trusted host configuration.
+  of scope; GabbyAI receives the issuer identifier from trusted host configuration.
 
 ## Consequences
 

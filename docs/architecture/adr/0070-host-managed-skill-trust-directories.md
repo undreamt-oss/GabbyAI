@@ -53,7 +53,7 @@ host responsibilities.
 
 - Store trusted keys in agent YAML: rejected because agent authors must not control the trust policy
   of the consuming application.
-- Add a Gabby-owned key-generation and private-key management CLI: rejected because private signing
+- Add a GabbyAI-owned key-generation and private-key management CLI: rejected because private signing
   key provisioning and custody belong to publisher secret-management systems.
 - Add a mutable process-wide trust registry: rejected because it would break immutable agent plans
   and make concurrent runs observe different signer policies.

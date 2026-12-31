@@ -36,7 +36,7 @@ could also be copied before the model request-size guard ran.
   `RunRequest` values use the 4 MiB default.
 - Reject malformed or oversized request data before skill selection, retrieval, tracing callbacks,
   or provider calls. Preserve `None` as the only shorthand for an empty mapping in `Agent` methods.
-- Keep the snapshot request-local. Gabby does not persist context or memory after the run.
+- Keep the snapshot request-local. GabbyAI does not persist context or memory after the run.
 
 ## Consequences
 

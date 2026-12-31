@@ -56,7 +56,7 @@ the configured run; tool side effects already completed cannot be rolled back.
   default model behavior; it does not provide a separate structured planning trace or a bounded
   planner interface.
 - **Send the full conversation to the planner:** rejected because it can duplicate large context
-  and unrelated observations. Gabby sends only the most recent bounded tool batch.
+  and unrelated observations. GabbyAI sends only the most recent bounded tool batch.
 
 ## Compatibility and evidence
 

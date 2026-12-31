@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Reference host-owned fan-out/fan-in orchestration with Gabby services."""
+"""Reference host-owned fan-out/fan-in orchestration with GabbyAI services."""
 
 from .orchestrator import (
     AgentEndpoint,

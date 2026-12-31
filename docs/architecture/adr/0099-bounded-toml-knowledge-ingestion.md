@@ -23,7 +23,7 @@ Superseded by ADR 0125.
 
 TOML is widely used for project metadata and application configuration, including Python project
 metadata. Treating it as plain text loses the association between nested values and their keys.
-Gabby's knowledge ingestion already provides bounded parsers for YAML and JSON, with replaceable
+GabbyAI's knowledge ingestion already provides bounded parsers for YAML and JSON, with replaceable
 parser contracts and source-scoped indexing.
 
 ## Decision

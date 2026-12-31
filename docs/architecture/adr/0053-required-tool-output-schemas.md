@@ -21,7 +21,7 @@ Accepted
 
 ## Context
 
-The public tool contract calls for input and output schemas. Gabby already required input schemas,
+The public tool contract calls for input and output schemas. GabbyAI already required input schemas,
 but treated output schemas as optional. A tool without one could return any JSON value without
 runtime validation, allowing malformed observations to reach a model or downstream consumer.
 

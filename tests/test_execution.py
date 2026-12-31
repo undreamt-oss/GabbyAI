@@ -39,6 +39,22 @@ from gabby import (
 )
 
 
+@pytest.mark.parametrize(
+    "path,timeout",
+    [
+        ("", 5.0),
+        (":memory:", 5.0),
+        ("executions.sqlite3", 0),
+        ("executions.sqlite3", 31),
+        ("executions.sqlite3", True),
+        ("executions.sqlite3", float("inf")),
+    ],
+)
+def test_sqlite_checkpoint_store_rejects_invalid_configuration(path: str, timeout: Any) -> None:
+    with pytest.raises(ValueError):
+        SQLiteCheckpointStore(path, busy_timeout_seconds=timeout)
+
+
 @pytest.mark.asyncio
 async def test_checkpoint_lifecycle_resumes_after_store_and_manager_restart(tmp_path: Path) -> None:
     database = tmp_path / "executions.sqlite3"
