@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn shared_cross_language_wire_contract_matches_public_types() {
         let fixture: Value = serde_json::from_str(include_str!(
-            "../../fixtures/wire-contract.json"
+            "../testdata/wire-contract.json"
         ))
         .expect("shared wire fixture is valid JSON");
         let request = RunRequest {
@@ -623,7 +623,9 @@ mod tests {
         assert_eq!(response.output, "Ticket 42 is ready for review.");
         assert_eq!(response.metadata["category"], "support");
         assert_eq!(response.trace_id, "trace-42");
-        assert_eq!(response.trace.as_ref().expect("trace exists")["steps"], 2);
+        let trace = response.trace.as_ref().expect("trace exists");
+        assert_eq!(trace["trace_id"], "trace-42");
+        assert_eq!(trace["events"][0]["kind"], "model_response");
 
         let sse_block = fixture["sse_block"].as_str().expect("SSE fixture is a string");
         let event = parse_sse_block(sse_block.as_bytes())

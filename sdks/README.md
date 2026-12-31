@@ -141,26 +141,26 @@ for await (const event of client.stream(
 ## Go
 
 ```go
-ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-defer cancel()
-
 client, err := gabby.New("https://agents.example.com", "support-agent")
 if err != nil { panic(err) }
 client.Token = os.Getenv("GABBY_API_TOKEN")
 client.MaxResponseBytes = 8 << 20
-health, err := client.Health(ctx)
+health, err := client.Health(context.Background())
 if err != nil { return err }
 fmt.Println(health.Status)
-greeting, err := client.Greeting(ctx)
+greeting, err := client.Greeting(context.Background())
 if err != nil { return err }
 if greeting != nil { fmt.Println(*greeting) }
-result, err := client.Run(ctx, gabby.Request{Input: "Triage this ticket"})
+runCtx, cancelRun := context.WithTimeout(context.Background(), 30*time.Second)
+result, err := client.Run(runCtx, gabby.Request{Input: "Triage this ticket"})
+cancelRun()
 if err != nil { return err }
 fmt.Println(result.Output)
 
-events, streamErrors, err := client.Stream(ctx,
+streamCtx, cancelStream := context.WithTimeout(context.Background(), 30*time.Second)
+events, streamErrors, err := client.Stream(streamCtx,
 	gabby.Request{Input: "Summarize this report"}, "request-42", "")
-if err != nil { return err }
+if err != nil { cancelStream(); return err }
 var lastEventID string
 for events != nil || streamErrors != nil {
 	select {
@@ -171,21 +171,33 @@ for events != nil || streamErrors != nil {
 		if !ok { streamErrors = nil; continue }
 		if streamErr != nil {
 			// Reconnect with the same request and key, and lastEventID.
+			cancelStream()
 			return streamErr
 		}
 	}
 }
-resumedEvents, resumedErrors, err := client.Stream(ctx,
+cancelStream()
+resumeCtx, cancelResume := context.WithTimeout(context.Background(), 30*time.Second)
+resumedEvents, resumedErrors, err := client.Stream(resumeCtx,
 	gabby.Request{Input: "Summarize this report"}, "request-42", lastEventID)
-if err != nil { return err }
-_ = resumedEvents
-_ = resumedErrors
+if err != nil { cancelResume(); return err }
+for resumedEvents != nil || resumedErrors != nil {
+	select {
+	case event, ok := <-resumedEvents:
+		if !ok { resumedEvents = nil; continue }
+		lastEventID = event.ID
+	case streamErr, ok := <-resumedErrors:
+		if !ok { resumedErrors = nil; continue }
+		if streamErr != nil { cancelResume(); return streamErr }
+	}
+}
+cancelResume()
 
 tenantClient, err := gabby.NewForRoute("https://agents.example.com", "team-7", "support")
 if err != nil { return err }
 tenantClient.ModelAlias = "fast"
 tenantClient.Token = os.Getenv("GABBY_API_TOKEN")
-tenantResult, err := tenantClient.Run(ctx, gabby.Request{Input: "Triage this ticket"})
+tenantResult, err := tenantClient.Run(context.Background(), gabby.Request{Input: "Triage this ticket"})
 if err != nil { return err }
 fmt.Println(tenantResult.Output)
 ```

@@ -18,7 +18,7 @@ import test from "node:test";
 import { GabbyClient } from "../dist/index.js";
 
 const wireContract = JSON.parse(
-  readFileSync(new URL("../../fixtures/wire-contract.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../testdata/wire-contract.json", import.meta.url), "utf8"),
 );
 
 test("matches the shared cross-language request, response, and SSE fixture", async () => {
