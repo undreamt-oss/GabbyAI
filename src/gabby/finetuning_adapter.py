@@ -22,7 +22,7 @@ import math
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 MAX_ADAPTER_CONFIG_BYTES = 1024 * 1024
 MAX_TRAINING_RESULT_BYTES = 4 * 1024 * 1024
@@ -220,13 +220,13 @@ def _positive_number(value: Any, field_name: str) -> int | float:
         or value <= 0
     ):
         raise FineTuningAdapterError(f"adapter config {field_name} must be a positive number")
-    return cast(int | float, value)
+    return value
 
 
 def _dropout(value: Any) -> int | float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < 1:
         raise FineTuningAdapterError("adapter config lora_dropout must be from 0 to less than 1")
-    return cast(int | float, value)
+    return value
 
 
 def _target_modules(value: Any) -> str | tuple[str, ...] | None:

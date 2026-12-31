@@ -123,7 +123,10 @@ def _token(private_key: Any, *, key_id: str = "test-key", **overrides: Any) -> s
         "exp": now + 300,
     }
     claims.update(overrides)
-    return jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": key_id})
+    token = jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": key_id})
+    if not isinstance(token, str):
+        raise TypeError("PyJWT returned a non-string token")
+    return token
 
 
 @pytest.mark.parametrize(
