@@ -13,10 +13,10 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-# Gabby skill registries
+# GabbyAI skill registries
 
-Gabby supports static HTTPS skill registries. A registry can be hosted from object storage, a static
-web server, or a Git repository site; it does not need a Gabby server process. Discovery metadata is
+GabbyAI supports static HTTPS skill registries. A registry can be hosted from object storage, a static
+web server, or a Git repository site; it does not need a GabbyAI server process. Discovery metadata is
 public and untrusted. Every remotely fetched package must have a detached Ed25519 signature from a
 public key the consuming host already trusts.
 
@@ -56,7 +56,7 @@ registry-root/
 
 `generated_at` is an optional RFC 3339 timestamp emitted by `gabby skill catalog build`; older
 catalogs without it remain readable unless the client requires a maximum age. IDs and versions are
-validated against Gabby's skill definition rules. IDs are case-sensitive. The catalog is limited to
+validated against GabbyAI's skill definition rules. IDs are case-sensitive. The catalog is limited to
 4 MiB, 10,000 skills, 1,000 versions per skill, and 16 KiB per description.
 Each package and its adjacent signature are served from the fixed paths above. Catalog values never
 provide arbitrary package URLs.
@@ -113,10 +113,10 @@ the skill identity and version from the signed package, and writes the catalog a
 paths shown above. Every output version must be unique; the output directory must not already exist.
 The command caps the input set at 10,000 packages, the combined archives at 1 GiB, and the catalog
 at 4 MiB. Serve the generated directory as the registry root so `v1/catalog.json` is available at
-`/v1/catalog.json`. Gabby generates files only; static hosting, access control, and atomic deployment
+`/v1/catalog.json`. GabbyAI generates files only; static hosting, access control, and atomic deployment
 remain with the publisher.
 
-When `--existing` is supplied, Gabby reads the prior bounded catalog, rejects symlinked or special
+When `--existing` is supplied, GabbyAI reads the prior bounded catalog, rejects symlinked or special
 files, verifies every referenced archive against the same trusted publisher keys, and includes only
 the cataloged exact versions in the new tree. The destination is still a new directory; publishers
 can validate it and switch their static-host release pointer after the build succeeds. Existing
@@ -150,7 +150,7 @@ gabby skill uninstall support/triage 1.2.0 --registry ./skills --yes
 ```
 
 The trust directory is host-managed and contains raw 32-byte Ed25519 public keys named
-`KEY_ID.pub`. Gabby rejects symlinks, subdirectories, unexpected files, malformed IDs, empty
+`KEY_ID.pub`. GabbyAI rejects symlinks, subdirectories, unexpected files, malformed IDs, empty
 directories, and more than 256 keys. Embedded hosts can load the same directory with
 `load_skill_trust_keys(path)` or construct `SkillTrustPolicy.from_directory(path)`; the policy
 copies the key mapping at construction. For rotation, add the new public key and reconstruct agents
@@ -158,7 +158,7 @@ before publishing skills signed by it, then remove the old key and reconstruct a
 Emergency revocation uses `SQLiteSkillRevocationStore` or a host-provided
 `SkillRevocationChecker`, which can cancel active runs without waiting for agent reconstruction.
 SQLite is a single-host option and requires a local filesystem with SQLite locking semantics. For
-multiple Gabby hosts, inject a shared checker (or implement `SkillRevocationStore` for a backend
+multiple GabbyAI hosts, inject a shared checker (or implement `SkillRevocationStore` for a backend
 that also needs management operations). That backend must define durable writes and a bounded
 read-after-write propagation guarantee; every instance polls it during active runs, so detection
 also includes each agent's configured poll interval and checker latency. Trusted public keys remain
@@ -186,7 +186,7 @@ catalogs, duplicate JSON keys, mismatched package identities, oversized response
 exceed their configured deadline. It streams package downloads to private temporary files. Remote
 installation always verifies the detached signature before writing to the caller's skill registry.
 The client verifies and validates the package identity in a private scratch registry before making
-the final install, then installs the same signed archive through Gabby's normal atomic installer.
+the final install, then installs the same signed archive through GabbyAI's normal atomic installer.
 Each installation records its archive digest and detached signature evidence in a reserved
 `.gabby-install.json` file. New v2 signatures bind both the archive digest and the canonical package
 manifest. Give `gabby skill audit` the same host-owned public keys used for installation; it hashes

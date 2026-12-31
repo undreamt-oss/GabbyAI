@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Contract tests for the public Gabby HTTP client."""
+"""Contract tests for the public GabbyAI HTTP client."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 import pytest
 
-from gabby import GabbyAPIError, GabbyClient, RunResult, StreamEvent
+from gabby import GabbyAPIError, GabbyClient, HealthResult, RunResult, StreamEvent
 
 
 def _transport(handler: Any) -> httpx.MockTransport:
@@ -64,6 +64,66 @@ async def test_async_run_posts_stateless_context_and_parses_result() -> None:
         "host_context": {"user_preferences": {"locale": "en-AU"}},
         "include_trace": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_tenant_route_run_uses_bound_route_and_model_alias() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"output": "done", "metadata": {}, "trace_id": "trace-1", "trace": None},
+        )
+
+    async with GabbyClient(
+        "http://localhost:8787/prefix",
+        tenant_id="team-7",
+        route_name="support",
+        model_alias="fast",
+        bearer_token="secret",
+        transport=_transport(handle),
+    ) as client:
+        result = await client.arun("task", context={"ticket": "42"})
+
+    assert result.output == "done"
+    assert requests[0].url.path == "/prefix/v1/tenants/team-7/routes/support/run"
+    assert requests[0].headers["authorization"] == "Bearer secret"
+    assert requests[0].headers["x-gabby-model"] == "fast"
+    assert json.loads(requests[0].content)["context"] == {"ticket": "42"}
+
+
+@pytest.mark.asyncio
+async def test_async_health_uses_public_endpoint_without_authentication() -> None:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"status": "ok"})
+
+    async with GabbyClient(
+        "http://localhost", "agent", bearer_token="secret", transport=_transport(handle)
+    ) as client:
+        assert await client.ahealth() == HealthResult("ok")
+
+    assert len(requests) == 1
+    assert requests[0].method == "GET"
+    assert requests[0].url.path == "/health"
+    assert requests[0].headers["accept"] == "application/json"
+    assert "authorization" not in requests[0].headers
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{}, {"status": "degraded"}, []])
+async def test_async_health_rejects_invalid_response_schema(body: object) -> None:
+    async with GabbyClient(
+        "http://localhost",
+        "agent",
+        transport=_transport(lambda request: httpx.Response(200, json=body)),
+    ) as client:
+        with pytest.raises(ValueError, match="health response did not match"):
+            await client.ahealth()
 
 
 @pytest.mark.asyncio
@@ -122,7 +182,7 @@ async def test_http_errors_are_typed_and_responses_are_bounded() -> None:
 
     def large(request: httpx.Request) -> httpx.Response:
         del request
-        return httpx.Response(200, content=b"x" * 32)
+        return httpx.Response(200, headers={"content-type": "application/json"}, content=b"x" * 32)
 
     async with GabbyClient(
         "http://localhost", "agent", max_response_bytes=16, transport=_transport(large)
@@ -151,6 +211,15 @@ def test_sync_wrappers_reuse_client_and_close_cleanly() -> None:
         assert client.run("one").output == "ok"
         assert [event.type for event in client.stream("two")] == ["completed"]
     assert calls == 2
+
+
+def test_sync_health_is_available_to_route_free_clients() -> None:
+    with GabbyClient(
+        "http://localhost",
+        "agent",
+        transport=_transport(lambda request: httpx.Response(200, json={"status": "ok"})),
+    ) as client:
+        assert client.health() == HealthResult("ok")
 
 
 @pytest.mark.parametrize(

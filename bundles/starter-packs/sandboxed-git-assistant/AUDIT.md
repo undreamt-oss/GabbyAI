@@ -22,7 +22,7 @@ Copyright 2026-present Gabby Contributors.
 - Required host controls: install and run Docker, place a disposable checkout under `workspace/`,
   keep credentials and engine sockets out of the sandbox, and replace the image placeholder with
   a reviewed immutable image digest containing Git. `require_image_digest: true` rejects mutable
-  image tags, but the checked-in all-zero digest is only a placeholder. Gabby registers `shell_run`
+  image tags, but the checked-in all-zero digest is only a placeholder. GabbyAI registers `shell_run`
   automatically when the sandbox is configured.
 - Review status: source reviewed for the declared scope; the skill prompt cannot prevent arbitrary
   shell arguments by itself.

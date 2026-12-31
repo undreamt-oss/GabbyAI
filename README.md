@@ -15,13 +15,13 @@ Copyright 2026-present Gabby Contributors.
 
 <div align="center">
 
-<img width="180" height="180" alt="Background=Square Fill" src="https://github.com/user-attachments/assets/19cec955-a3f9-410d-ab91-10559e63eb3b" />
+<img width="180" height="180" alt="Background=No Fill" src="https://github.com/user-attachments/assets/6cc20793-6a6a-406e-adee-2e0855a90b44" />
 
-# Gabby
+# GabbyAI
 
 **A governed execution runtime for AI agents**
 
-Gabby turns model-driven agent workflows into controlled, inspectable executions. Define an agent’s capabilities, connect it to approved tools and skills, and apply runtime policies, approvals, execution limits, and optional verification around every run. Use the same runtime from Python or through an HTTP API, with the host application retaining ownership of identity, conversation history, and durable state.
+GabbyAI turns model-driven agent workflows into controlled, inspectable executions. Define an agent’s capabilities, connect it to approved tools and skills, and apply runtime policies, approvals, execution limits, and optional verification around every run. Use the same runtime from Python or through an HTTP API, with the host application retaining ownership of identity, conversation history, and durable state.
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -36,13 +36,21 @@ Gabby turns model-driven agent workflows into controlled, inspectable executions
 
 ## About
 
-Gabby gives developers a clear runtime boundary for agent execution. A host application supplies a request and the context or memory it chooses to use. Gabby resolves the agent definition, enforces configured policies, runs model and tool calls within defined limits, and returns a result with an optional execution trace. This lets teams build agent workflows around explicit capabilities and observable controls while keeping application state in the host.
+The host application supplies a request and selected context. GabbyAI resolves the agent definition,
+enforces configured policies, runs model and tool calls within defined limits, and returns a result
+with an optional execution trace. The host retains caller identity, conversation history, and durable
+application state.
 
-Shape an agent’s role and response style through its instructions, skills, and host-provided preferences or reference material. Gabby carries that context into each run and applies configured controls to tool access and execution. The model generates the response; Gabby supplies the governed runtime around it. It works with existing models and does not train them or modify their weights.
+Define an agent's role and response style through instructions, skills, and host-provided preferences
+or reference material. The runtime uses configured models for inference and applies controls to
+tool access and execution. A separate specialist workflow supports local SFT LoRA/QLoRA training
+for one existing foundation model per run; it does not train a foundation model from scratch.
 
 The custom persona builder uses the configured model provider to draft and review a role, behavior profile, and requested capabilities. Drafts require human approval, and tool and skill selections stay within the template's configured allowlists. See the [persona builder guide](docs/PERSONA_BUILDER.md).
 
-Gabby is complementary to agent orchestration frameworks such as LangChain, CrewAI, and IBM BeeAI. Those frameworks help developers compose agents and workflows; Gabby focuses on the runtime boundary for a configured agent: enforcing tool permissions and policies, applying approvals and verification, bounding execution, and returning traceable results. Gabby does not aim to replace an application's orchestration layer. It can serve as the governed execution runtime for an agent or workflow selected and coordinated by the host application.
+GabbyAI complements orchestration frameworks such as LangChain, CrewAI, and IBM BeeAI. Those tools
+help developers compose agents and workflows. GabbyAI provides governed execution for agents selected
+and coordinated by the host application.
 
 The runtime is asynchronous first, with synchronous convenience methods and a FastAPI service. The same agent definition can be used from Python or through the versioned HTTP API. Model providers, tools, retrieval, policy engines, verification, and tracing are replaceable through Python interfaces.
 
@@ -51,7 +59,9 @@ host-configured model aliases selected per request. The router requires a verifi
 does not provision tenants or isolate host-owned tools and data stores. See the
 [multi-tenant routing guide](docs/MULTI_TENANT_ROUTING.md) for setup and security boundaries.
 
-Gabby governs agent execution inside the runtime. It is not a hosted multi-tenant control plane, an identity-management system, or the owner of application conversations and durable memory. Host applications remain responsible for caller identity, long-term state, and deployment-level isolation. See the [architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md) for these boundaries.
+GabbyAI does not provide a hosted tenant control plane. Host applications configure tenant isolation
+and deployment controls. See the [architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md)
+for these boundaries.
 
 ## Architecture
 
@@ -60,7 +70,7 @@ Host application
   ├── owns conversation history and durable state
   └── sends request + selected context
         ↓
-Gabby governance and execution runtime
+GabbyAI governance and execution runtime
   ├── resolved agent definition and skills
   ├── model provider and knowledge retrieval
   ├── policy checks and bounded tool execution
@@ -70,19 +80,23 @@ Gabby governance and execution runtime
 Host application
 ```
 
-An agent definition composes a model, environment, skills, tools, knowledge sources, instructions, policies, and verification. At construction, Gabby validates and resolves configuration into an immutable execution plan. Each run receives its own transient state and ends with a result; it does not implicitly create a chat session or persistent memory. Stateless execution is the runtime's state-ownership model; governance and controlled tool execution are the product's central purpose.
+An agent definition combines a model, environment, skills, tools, knowledge sources, instructions,
+policies, and verification. GabbyAI validates the definition at construction and resolves it into an
+immutable execution plan. Each run has transient state and returns a result. GabbyAI does not create
+a chat session or persistent memory. It keeps execution stateless and enforces configured governance
+and tool controls.
 
 ## Runtime capabilities
 
 | Classification | Capabilities and responsibility |
 |---|---|
-| Core | Stateless Python agent execution; validated definitions; bounded model and tool calls; declared tool grants and policies; versioned skills; Python client; FastAPI run and SSE routes; local BM25/SQLite retrieval and bounded text/Markdown ingestion. |
-| Optional | Structured personas and greetings, approval and verification hooks, planning and retries, package signing and revocation, Docker/Podman isolation, SQLite journals, fixed embedded tenant/model routes, MCP, OpenTelemetry, signed audit, LF TRACE, and orchestration helpers. These require configuration, extras, or host-provided services. |
-| Experimental | Public interfaces outside the named beta-supported v0.1.x contract, including provider-specific adapters, sandbox and registry interfaces, resumable streams, the embedded tenant router, starter packs, warm sandbox pool, and generated TypeScript, Go, and Rust client APIs. Implemented does not mean verified on every provider or host. |
+| Core | Stateless Python execution, validated definitions, bounded model and tool calls, declared tool grants and policies, versioned skills, a Python client, FastAPI run and SSE routes, and local BM25 and SQLite retrieval with bounded text and Markdown ingestion. |
+| Optional | Structured personas and greetings, approval and verification hooks, planning and retries, package signing and revocation, Docker and Podman isolation, SQLite journals, embedded tenant and model routes, MCP, OpenTelemetry, signed audit, LF TRACE, and orchestration helpers. These require configuration, optional extras, or host-provided services. |
+| Experimental | Public interfaces outside the named beta-supported v0.1.x contract. These include provider-specific adapters, sandbox and registry interfaces, resumable streams, the embedded tenant router, starter packs, the warm sandbox pool, and generated TypeScript, Go, and Rust clients. Availability does not mean verification on every provider or host. |
 | Host-owned | Caller identity, tenant authorization and data separation, conversation history, durable application state, credentials, provider accounts, tool handlers, fleet-wide limits, deployment, and monitoring. |
 
-The [feature catalog](docs/FEATURES.md) maps the implemented capability set to setup guides,
-including optional extras, built-in tools, starter bundles, CLI commands, and host responsibilities.
+The [feature catalog](docs/FEATURES.md) maps supported capabilities to setup guides, including
+optional extras, built-in tools, starter bundles, CLI commands, and host responsibilities.
 
 Review the [starter bundle pack](bundles/README.md) for source-reviewed support, SQL analyst, and
 sandboxed Git examples. Signed release artifacts require a maintainer-provisioned signing key.
@@ -90,7 +104,13 @@ Optional prewarmed single-use containers are described in the
 [scaling guide](docs/SCALING_AND_OPERATIONS.md#prewarmed-sandbox-pools). Lightweight TypeScript,
 Go, and Rust HTTP/SSE clients are available under [sdks/](sdks/README.md).
 
-Controls are configurable to fit the deployment. Publisher signatures are required by default when installing or inspecting skill packages; Ed25519 operations need the optional `skill-signing` extra and trusted public keys. Sandboxing requires explicit configuration, and host-provided tool handlers are trusted code unless a sandboxed implementation is supplied. The effective security boundary depends on the selected controls and target environment. See the [threat model](docs/THREAT_MODEL.md), [scaling and operational tradeoffs](docs/SCALING_AND_OPERATIONS.md), and [current limitations](docs/PROJECT_SCORECARD.md).
+Controls are configurable for each deployment. Skill package installation and inspection require
+publisher signatures by default. Signature operations need the optional `skill-signing` extra and
+trusted public keys. Sandboxing also requires explicit configuration. Host-provided tool handlers
+remain trusted code unless the application supplies a sandboxed implementation. The security
+boundary depends on the selected controls and target environment. See the [threat model](docs/THREAT_MODEL.md),
+[scaling and operational tradeoffs](docs/SCALING_AND_OPERATIONS.md), and
+[operations guide](docs/OPERATIONS.md).
 
 ## Quick start
 
@@ -100,11 +120,11 @@ Install the published package from PyPI with:
 pip install gabby-ai
 ```
 
-The PyPI distribution is named `gabby-ai`; the Python import and command-line tool remain
+The PyPI distribution is named `gabby-ai`. The Python import and command-line tool remain
 `gabby`. Add an extra when you need optional functionality, for example
 `pip install "gabby-ai[server,auth]"` to run the HTTP server with JWT authentication.
 
-To work on Gabby's source code, clone the repository and install the checkout in editable mode.
+To work on GabbyAI's source code, clone the repository and install the checkout in editable mode.
 Changes made in the checkout will then be used immediately:
 
 ```sh
@@ -140,26 +160,26 @@ export MODEL_API_KEY="..."
 gabby run ./agent.yaml "Summarize this request"
 ```
 
-In Windows PowerShell, set the variable with `$env:MODEL_API_KEY = "..."` before running Gabby.
+In Windows PowerShell, set the variable with `$env:MODEL_API_KEY = "..."` before running GabbyAI.
 
 The generated starter uses a placeholder model and grants no tools by default. Add the correct provider credential variable and explicitly register tools in the consuming application before granting them to an agent. See the [complete user guide](docs/README_GUIDE.md) for provider-specific setup, configuration, tools, skills, knowledge, Python embedding, API serving, and deployment.
 
-## Project status
+## Release and compatibility
 
-The declared package version in this tree is `0.1.0b7`; **this is an unpublished beta-release
-candidate**, not a published or production-certified release. The [v0.1.x API stability policy](docs/API_STABILITY.md)
-names a beta-supported subset; other public extension APIs remain experimental. Local tests and
-static checks establish only the behaviors they exercise; they do not certify a hosted deployment,
-every provider/model pairing, or every container host and engine combination. Review the
-[release notes](CHANGELOG.md), [readiness scorecard](docs/PROJECT_SCORECARD.md), and
-[threat model](docs/THREAT_MODEL.md) before evaluating it for sensitive or production workloads.
+GabbyAI is pre-1.0 beta software. The version in this source tree is declared in `pyproject.toml`;
+published distributions and release notes are listed on [PyPI](https://pypi.org/project/gabby-ai/)
+and in the [changelog](CHANGELOG.md). The [v0.1.x API stability policy](docs/API_STABILITY.md)
+identifies the supported beta interfaces; other public extension APIs may change. Automated checks
+cover their stated scope and do not certify a deployment, provider/model pairing, or host and
+container-engine combination. Review the [threat model](docs/THREAT_MODEL.md),
+[operations guide](docs/OPERATIONS.md), and [release validation](docs/CI.md) before deployment.
 
 ## Open source and contributing
 
 See the [runtime integrations guide](docs/INTEGRATIONS.md) for MCP, OpenTelemetry, signed audit,
 and orchestration adapters.
 
-Gabby is maintained in the [undreamt-oss](https://github.com/undreamt-oss) organization. Contributions are welcome across runtime behavior, providers, documentation, examples, accessibility, security, and developer experience.
+GabbyAI is maintained in the [undreamt-oss](https://github.com/undreamt-oss) organization. Contributions are welcome across runtime behavior, providers, documentation, examples, accessibility, security, and developer experience.
 
 Before contributing, read the [contributing guide](CONTRIBUTING.md), [governance](GOVERNANCE.md), and [security policy](SECURITY.md). See the [documentation index](docs/index.md) for architecture, extension contracts, operations, and release guidance.
 

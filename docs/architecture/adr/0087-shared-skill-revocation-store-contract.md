@@ -35,7 +35,7 @@ would not establish propagation guarantees for every deployment topology.
 - Have `SQLiteSkillRevocationStore` implement the complete store protocol for durable single-host
   use. Multi-host deployments inject a store or checker backed by their shared authority.
 - Require shared implementations to document durable-write and read-after-write propagation bounds.
-  Active runs poll on each instance at the configured interval; Gabby does not cache revocation
+  Active runs poll on each instance at the configured interval; GabbyAI does not cache revocation
   decisions or claim distributed consistency on behalf of a backend.
 
 ## Consequences

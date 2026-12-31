@@ -43,7 +43,7 @@ def sandboxed_python_tool(
 
     The handler must be importable from the configured sandbox image. Pass a ``module:function``
     reference or a top-level Python function; closures and local functions are rejected. The host
-    never executes the handler in its own process. The image must include both Gabby and the
+    never executes the handler in its own process. The image must include both GabbyAI and the
     handler's package.
     """
     if isinstance(handler, str):
@@ -99,7 +99,7 @@ def python_run_tool(
 ) -> Tool:
     """Create a Python tool whose source and process execute inside the agent container.
 
-    The selected sandbox image must contain the configured interpreter. Gabby stages each source
+    The selected sandbox image must contain the configured interpreter. GabbyAI stages each source
     file in the sandbox's private, read-only tool-input mount, runs it with Python isolated mode,
     and removes the staged source after execution. The container's workspace, network, deadline,
     CPU, memory, and process policies remain in force.

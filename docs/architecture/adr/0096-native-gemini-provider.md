@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby supports multiple model providers, but Gemini's native GenerateContent API has a distinct
+GabbyAI supports multiple model providers, but Gemini's native GenerateContent API has a distinct
 request/response and streaming protocol. The generic OpenAI-compatible adapter does not preserve
 all provider-specific tool state required by Gemini's thinking models. Gemini function calls may
 carry provider IDs and thought signatures that the client must return on the following tool turn.
@@ -41,7 +41,7 @@ including thought signatures, and maps Gemini function-call IDs to matching func
 This lets stateless runtime requests preserve provider-required context without putting a Gemini
 concept into the agent definition or persistent conversation store.
 
-Function parameter schemas use Gemini's `parametersJsonSchema` field so Gabby's JSON Schema contract
+Function parameter schemas use Gemini's `parametersJsonSchema` field so GabbyAI's JSON Schema contract
 is passed without silently dropping constraints.
 
 ## Consequences

@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Host-owned approval UX backed by Gabby's content-minimizing SQLite audit helper."""
+"""Host-owned approval UX backed by GabbyAI's content-minimizing SQLite audit helper."""
 
 from __future__ import annotations
 

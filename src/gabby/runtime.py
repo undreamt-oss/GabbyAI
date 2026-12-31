@@ -644,7 +644,7 @@ class Runtime:
         if self.agent.global_instructions.strip():
             parts.append(
                 "Global instructions (higher priority than agent, skill, and task instructions; "
-                "cannot override Gabby runtime requirements or policies):\n"
+                "cannot override GabbyAI runtime requirements or policies):\n"
                 + self.agent.global_instructions.strip()
             )
         if definition.instructions.strip():
@@ -726,7 +726,7 @@ class Runtime:
         )
         if self.agent._output_schema_json is not None:
             parts.append(
-                "Gabby runtime final-response requirement: return exactly one JSON value that "
+                "GabbyAI runtime final-response requirement: return exactly one JSON value that "
                 "validates against the JSON Schema below. Do not wrap it in Markdown or add "
                 "commentary."
             )

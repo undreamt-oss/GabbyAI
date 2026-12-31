@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 import sys
 import tokenize
 from pathlib import Path
@@ -42,11 +43,19 @@ def python_files() -> list[Path]:
 
 
 def markdown_files() -> list[Path]:
-    """Return project Markdown files, excluding generated files and agent instructions."""
+    """Return Git-tracked project Markdown files covered by the checks."""
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.md"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    ).stdout.decode("utf-8").split("\0")
     return sorted(
-        path
-        for path in ROOT.rglob("*.md")
-        if not {
+        ROOT / relative
+        for name in tracked
+        if name
+        and (relative := Path(name)).name != "AGENTS.md"
+        and not {
             ".git",
             ".venv",
             ".venv-docs",
@@ -54,8 +63,7 @@ def markdown_files() -> list[Path]:
             "build",
             "site",
             "node_modules",
-        }.intersection(path.parts)
-        and path.name != "AGENTS.md"
+        }.intersection(relative.parts)
     )
 
 

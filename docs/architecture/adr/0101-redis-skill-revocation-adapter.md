@@ -21,7 +21,7 @@ Accepted
 
 ## Context
 
-Gabby defines `SkillRevocationStore` so multi-instance deployments can check and manage publisher
+GabbyAI defines `SkillRevocationStore` so multi-instance deployments can check and manage publisher
 revocations through one authority. The standard-library SQLite implementation is intended for one
 host and local filesystems with SQLite locking semantics. Hosts can supply their own shared store,
 but there was no concrete adapter demonstrating the protocol against a common shared service.
@@ -32,13 +32,13 @@ Provide `RedisSkillRevocationStore` as an optional adapter that accepts a host-o
 client through the minimal `AsyncRedisCommands.execute_command` protocol. Use Redis 6.2+ `SMISMEMBER`
 for fresh signer checks, `SADD`/`SREM` for management, and bounded `SSCAN` for operator listings.
 Do not add a Redis runtime dependency to the core package or construct, configure, or close the
-client in Gabby. Validate key IDs and backend responses, cap the number of IDs per check and the
+client in GabbyAI. Validate key IDs and backend responses, cap the number of IDs per check and the
 management listing size, and convert backend failures to sanitized `SkillRevocationUnavailable`
 errors so agent executions fail closed.
 
 ## Consequences
 
-- Applications can use a shared Redis set from multiple Gabby processes without writing a basic
+- Applications can use a shared Redis set from multiple GabbyAI processes without writing a basic
   storage adapter.
 - Redis credentials, TLS, client timeouts, persistence, backups, namespacing, replica routing, and
   read-after-write consistency remain host responsibilities.

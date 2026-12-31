@@ -21,7 +21,7 @@ Accepted
 
 ## Context
 
-Gabby exposes a host-owned `ApprovalHandler` so applications can connect their own reviewer
+GabbyAI exposes a host-owned `ApprovalHandler` so applications can connect their own reviewer
 identity and UX. A documented example showed how to write minimal approval metadata to SQLite, but
 each adopter otherwise needed to copy its persistence and argument-hashing behavior. Audit writes
 must complete before an approval decision returns to the runtime, and raw arguments should not be
@@ -40,10 +40,10 @@ does not run the approved tool. Reads have a caller-selected limit capped at 1,0
 
 Applications can reuse a small local audit adapter while preserving host ownership of approval UX
 and persistence policy. SQLite is suitable for a single host and is not a distributed audit backend.
-The helper becomes part of Gabby's proposed v1.0 package-root API.
+The helper becomes part of GabbyAI's proposed v1.0 package-root API.
 
 ## Alternatives considered
 
 - Keep only the example. This requires consumers to copy persistence and privacy-sensitive code.
 - Add a hosted approval UI or remote database backend to core. This would assign reviewer identity,
-  access control, retention, and deployment policy to Gabby instead of the consuming application.
+  access control, retention, and deployment policy to GabbyAI instead of the consuming application.

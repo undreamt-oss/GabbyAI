@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby clients can search and install from a static skill registry, and publishers can pack and sign
+GabbyAI clients can search and install from a static skill registry, and publishers can pack and sign
 individual skill archives. Publishers still had to assemble the catalog and exact-version file tree
 by hand, which made it easy to publish malformed metadata or a package whose identity did not match
 its path.
@@ -52,7 +52,7 @@ registries still require a future paginated catalog format.
 
 - **Continue manual catalog and path assembly:** rejected because it duplicates a machine-readable
   contract and makes package/path mismatches easy.
-- **Add a Gabby registry server:** deferred; static hosting remains sufficient for the current
+- **Add a GabbyAI registry server:** deferred; static hosting remains sufficient for the current
   format and avoids introducing a hosted service and its operational contract.
 - **Trust the package's self-reported key or signature without a host trust map:** rejected because
   the publisher key must be authenticated outside registry-controlled files.

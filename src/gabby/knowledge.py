@@ -249,7 +249,7 @@ class SQLiteFTS5Store:
     """Persistent lexical knowledge store backed by SQLite FTS5.
 
     Every database operation runs in a worker thread and opens a short-lived connection,
-    so retrieval and ingestion do not block Gabby's async runtime or keep a loop-bound
+    so retrieval and ingestion do not block GabbyAI's async runtime or keep a loop-bound
     connection alive. The database file can be shared across store instances and processes.
     """
 
@@ -476,6 +476,32 @@ class SQLiteFTS5Store:
             return cursor.rowcount
 
         return await self._run(delete)
+
+    async def summary(self) -> dict[str, Any]:
+        """Return deterministic document and generation counts, grouped by source."""
+
+        def summarize(connection: sqlite3.Connection) -> dict[str, Any]:
+            rows = connection.execute(
+                """SELECT source, COUNT(*), COUNT(DISTINCT generation)
+                   FROM gabby_documents
+                   GROUP BY source
+                   ORDER BY source COLLATE BINARY"""
+            ).fetchall()
+            sources = [
+                {
+                    "source": str(row[0]),
+                    "document_count": int(row[1]),
+                    "generation_count": int(row[2]),
+                }
+                for row in rows
+            ]
+            return {
+                "document_count": sum(source["document_count"] for source in sources),
+                "source_count": len(sources),
+                "sources": sources,
+            }
+
+        return await self._run(summarize)
 
     async def retrieve(
         self,

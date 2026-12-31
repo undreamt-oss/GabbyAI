@@ -985,8 +985,8 @@ async def test_agent_streams_text_and_completion_events() -> None:
 
     assert events[0].type == "run_started"
     assert [event.data["text"] for event in events if event.type == "text_delta"] == [
-        "Hello",
-        " world",
+        "Hello ",
+        "world",
     ]
     assert events[-1].type == "completed"
     assert events[-1].data["result"]["output"] == "Hello world"
@@ -1082,7 +1082,7 @@ async def test_runtime_retry_policy_covers_planning_stage() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_retries_before_output_but_never_replays_partial_text() -> None:
+async def test_stream_retries_after_unreleased_partial_candidate_without_emitting_it() -> None:
     class FlakyStream:
         name = "flaky-stream"
 
@@ -1117,17 +1117,14 @@ async def test_stream_retries_before_output_but_never_replays_partial_text() -> 
         after_output,
         policies={"max_steps": 1, "timeout_seconds": 1, "max_model_retries": 1},
     )
-    events = []
-    with pytest.raises(RetryableModelError):
-        async for event in agent.astream("respond"):
-            events.append(event)
-    assert after_output.calls == 1
-    assert [event.data["text"] for event in events if event.type == "text_delta"] == ["partial"]
-    assert not any(event.type == "model_retry" for event in events)
+    events = [event async for event in agent.astream("respond")]
+    assert after_output.calls == 2
+    assert [event.data["text"] for event in events if event.type == "text_delta"] == ["complete"]
+    assert any(event.type == "model_retry" for event in events)
 
 
 @pytest.mark.asyncio
-async def test_agent_stream_drains_a_full_event_queue_before_finishing() -> None:
+async def test_agent_stream_buffers_and_filters_many_provider_deltas_before_finishing() -> None:
     class ManyDeltasModel:
         name = "many-deltas"
 
@@ -1141,7 +1138,8 @@ async def test_agent_stream_drains_a_full_event_queue_before_finishing() -> None
     agent = _agent(ManyDeltasModel())
     events = [event async for event in agent.astream("emit many deltas")]
 
-    assert len([event for event in events if event.type == "text_delta"]) == 63
+    text_deltas = [event.data["text"] for event in events if event.type == "text_delta"]
+    assert text_deltas == ["x" * 63]
     assert events[-1].type == "completed"
 
 

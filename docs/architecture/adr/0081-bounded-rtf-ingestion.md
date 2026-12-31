@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby ingests modern OpenXML and OpenDocument formats, but rejects Rich Text Format files that
+GabbyAI ingests modern OpenXML and OpenDocument formats, but rejects Rich Text Format files that
 remain common in archived business, support, and research documents. RTF is a control-word and
 group-based text format; binary objects and formatting destinations must not be mistaken for body
 text or allowed to bypass parser bounds. The implementation follows the Microsoft
@@ -46,7 +46,7 @@ formatting or object rendering. Hosts can replace it through `FileIngestor(parse
 
 ## Alternatives considered
 
-- **Add a full RTF rendering dependency:** rejected because Gabby needs retrieval text, not document
+- **Add a full RTF rendering dependency:** rejected because GabbyAI needs retrieval text, not document
   layout, and a renderer would expand the core's dependency and attack surface.
 - **Treat RTF bytes as plain text:** rejected because control words, groups, code pages, Unicode
   fallback, and binary payloads would pollute results and could make structural bytes appear as text.

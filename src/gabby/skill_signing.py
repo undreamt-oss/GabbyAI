@@ -12,7 +12,7 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Detached Ed25519 signatures for portable Gabby skill packages."""
+"""Detached Ed25519 signatures for portable GabbyAI skill packages."""
 
 from __future__ import annotations
 

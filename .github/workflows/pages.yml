@@ -19,6 +19,11 @@ on:
     branches: [main]
     paths:
       - .github/workflows/pages.yml
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - HANDOFF.md
+      - LICENSE
+      - SECURITY.md
       - docs/**
   workflow_dispatch:
 
@@ -53,6 +58,10 @@ jobs:
         run: npm ci
         working-directory: docs
 
+      - name: Test documentation Markdown includes
+        run: npm test
+        working-directory: docs
+
       - name: Build VitePress site
         run: npm run docs:build
         working-directory: docs
@@ -68,10 +77,10 @@ jobs:
               <meta charset="utf-8">
               <meta http-equiv="refresh" content="0; url=/gabby/">
               <link rel="canonical" href="https://docs.undreamt.in/gabby/">
-              <title>Gabby documentation</title>
+              <title>GabbyAI documentation</title>
             </head>
             <body>
-              <p>Redirecting to the <a href="/gabby/">Gabby documentation</a>.</p>
+              <p>Redirecting to the <a href="/gabby/">GabbyAI documentation</a>.</p>
             </body>
           </html>
           EOF

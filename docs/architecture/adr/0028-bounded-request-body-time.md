@@ -44,7 +44,7 @@ this resource lifetime.
 Slow or stalled uploads cannot retain a request task indefinitely in this middleware. Clients with
 large contexts on slow links can raise the timeout deliberately. ASGI server and ingress settings
 remain necessary to bound simultaneous connections and protect resources before the request enters
-Gabby's application.
+GabbyAI's application.
 
 ## Alternatives considered
 

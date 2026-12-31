@@ -16,6 +16,7 @@ import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { registerMarkdownIncludePlugin } from './markdown-include.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const siteBase = '/gabby/'
@@ -50,6 +51,7 @@ const sections = [
       ['Multi-tenant model routing', 'MULTI_TENANT_ROUTING'], ['Build and preview this site', 'BUILDING_DOCS'],
       ['Examples', 'EXAMPLES'], ['Integration checks', 'INTEGRATION_TESTS'],
       ['Example source files', 'SOURCE_EXAMPLES'], ['Starter bundles', 'STARTER_BUNDLES'],
+      ['Specialist development', 'SPECIALIST_DEVELOPMENT'],
     ],
   },
   {
@@ -81,7 +83,6 @@ const sections = [
   {
     text: 'Project',
     items: [
-      ['Readiness scorecard', 'PROJECT_SCORECARD'], ['OpenSSF audit', 'OPENSSF_AUDIT'],
       ['Repository governance', 'REPOSITORY_GOVERNANCE'], ['AI usage', 'AI_USAGE'],
       ['Releasing', 'RELEASING'], ['Contributing', 'CONTRIBUTING'], ['Roadmap', 'ROADMAP'],
       ['Maintainer handoff', 'HANDOFF'], ['Security policy', 'SECURITY'],
@@ -104,7 +105,10 @@ export default defineConfig({
   markdown: {
     theme: { light: 'github-light', dark: 'github-dark' },
     lineNumbers: true,
-    config(md) { sourceSnippetPlugin(md) },
+    config(md) {
+      sourceSnippetPlugin(md)
+      registerMarkdownIncludePlugin(md, repoRoot)
+    },
   },
   themeConfig: {
     logo: '/assets/logo/svg/Background=No%20Fill.svg',
@@ -112,7 +116,20 @@ export default defineConfig({
     outline: { label: 'On this page' },
     search: { provider: 'local' },
     socialLinks: [{ icon: 'github', link: 'https://github.com/undreamt-oss/gabby' }],
-    editLink: { pattern: 'https://github.com/undreamt-oss/gabby/edit/main/docs/:path', text: 'Edit this page on GitHub' },
+    editLink: {
+      pattern: ({ filePath }) => {
+        const rootSources: Record<string, string> = {
+          'docs/CHANGELOG.md': 'CHANGELOG.md',
+          'docs/CONTRIBUTING.md': 'CONTRIBUTING.md',
+          'docs/HANDOFF.md': 'HANDOFF.md',
+          'docs/LICENSE.md': 'LICENSE',
+          'docs/SECURITY.md': 'SECURITY.md',
+        }
+        const source = rootSources[filePath] ?? filePath
+        return `https://github.com/undreamt-oss/gabby/edit/main/${source}`
+      },
+      text: 'Edit this page on GitHub',
+    },
     footer: { message: 'Released under the Apache-2.0 License.', copyright: 'Copyright © 2026-present Gabby Contributors' },
     nav: [
       { text: 'Guide', link: '/README_GUIDE' },

@@ -21,7 +21,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from ._sync import run_sync_callback
 from .knowledge import Document, SourceKnowledgeWriter
@@ -192,6 +192,44 @@ class ParagraphChunker:
             while start < len(paragraph) and paragraph[start].isspace():
                 start += 1
         return pieces
+
+
+class LlamaIndexSentenceChunker:
+    """Use LlamaIndex's sentence-aware, token-bounded splitter as a Gabby chunker.
+
+    LlamaIndex is imported only when this optional adapter is constructed. The default
+    ``ParagraphChunker`` therefore remains available without installing LlamaIndex.
+    """
+
+    def __init__(self, *, chunk_size: int = 1024, chunk_overlap: int = 200) -> None:
+        if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size < 1:
+            raise ValueError("chunk_size must be a positive integer")
+        if (
+            isinstance(chunk_overlap, bool)
+            or not isinstance(chunk_overlap, int)
+            or chunk_overlap < 0
+            or chunk_overlap >= chunk_size
+        ):
+            raise ValueError("chunk_overlap must be a non-negative integer smaller than chunk_size")
+        try:
+            from llama_index.core.node_parser import SentenceSplitter
+        except ImportError as exc:
+            raise ImportError(
+                "LlamaIndex sentence chunking requires the optional 'llama-index' extra; "
+                'install it with `pip install "gabby-ai[llama-index]"`'
+            ) from exc
+        self.chunk_size = chunk_size
+        self.chunk_overlap = chunk_overlap
+        self._splitter = SentenceSplitter(
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+        )
+
+    def chunk(self, text: str) -> list[str]:
+        """Return sentence-aware chunks bounded by the configured LlamaIndex token budget."""
+        if not isinstance(text, str):
+            raise TypeError("text must be a string")
+        return cast(list[str], self._splitter.split_text(text))
 
 
 @dataclass(frozen=True)

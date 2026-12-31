@@ -12,9 +12,9 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Use one host-owned Redis authority to share skill revocations across Gabby processes.
+"""Use one host-owned Redis authority to share skill revocations across GabbyAI processes.
 
-Install ``redis>=5`` in the host environment. Gabby itself has no Redis dependency; it consumes
+Install ``redis>=5`` in the host environment. GabbyAI itself has no Redis dependency; it consumes
 the async client's ``execute_command`` method through ``RedisSkillRevocationStore``.
 """
 

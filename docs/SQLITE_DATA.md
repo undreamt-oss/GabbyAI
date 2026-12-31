@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Read-only SQLite tool
 
-Gabby includes `sqlite_query_tool()` as an opt-in data-environment tool. It runs parameterized SQL
+GabbyAI includes `sqlite_query_tool()` as an opt-in data-environment tool. It runs parameterized SQL
 against a SQLite database file supplied as a named host environment resource. It does not create,
 own, or persist a database, and it does not add database access to an agent unless the host registers
 the tool and grants its permission.

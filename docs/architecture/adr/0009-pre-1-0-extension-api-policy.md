@@ -20,14 +20,14 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby is an early-stage open-source framework. It exposes multiple extension points for models,
+GabbyAI is an early-stage open-source framework. It exposes multiple extension points for models,
 retrieval, tools, authentication, sandboxing, and skill selection, while those contracts are still
 being exercised by real consumers. Promising compatibility too early can freeze incomplete
 interfaces and make the framework harder to improve.
 
 ## Decision
 
-- Treat public extension APIs as pre-1.0 until Gabby reaches v1.0.
+- Treat public extension APIs as pre-1.0 until GabbyAI reaches v1.0.
 - Make no SemVer compatibility guarantee for `0.x` releases. Public signatures, lifecycle behavior,
   error types, and extension points may change incompatibly.
 - Treat names re-exported from `gabby` as intentional public entry points, but not as stable
@@ -38,7 +38,7 @@ interfaces and make the framework harder to improve.
 
 ## Consequences
 
-Early consumers can experiment with Gabby without relying on accidental internal APIs, and the
+Early consumers can experiment with GabbyAI without relying on accidental internal APIs, and the
 project can improve extension contracts before freezing them. Consumers should pin a tested `0.x`
 version range and review the changelog and ADRs when upgrading. The project must define the named
 stable contracts and deprecation policy before declaring v1.0.

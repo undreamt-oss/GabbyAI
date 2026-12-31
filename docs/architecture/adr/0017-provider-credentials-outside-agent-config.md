@@ -28,7 +28,7 @@ lookups or inject their secret-aware provider.
 ## Decision
 
 Agent configuration cannot contain `model.api_key`, credential-bearing model headers, URL
-userinfo, or provider URL query parameters with credential-like names. Gabby enforces this for
+userinfo, or provider URL query parameters with credential-like names. GabbyAI enforces this for
 YAML-loaded and in-memory `AgentDefinition` objects, and built-in provider `from_config` factories
 reject the same fields. Providers resolve credentials through the
 configured `model.api_key_env` variable or through a provider injected by the consuming host.

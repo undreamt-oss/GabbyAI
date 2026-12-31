@@ -15,7 +15,7 @@ Copyright 2026-present Gabby Contributors.
 
 # Custom persona builder
 
-`Agent.create_persona_draft()` turns a plain-language job request into a structured draft using the model already configured on that agent. It makes two primary model calls: one to draft the job and persona, and one to review their fit, consistency, boundaries, and capability choices. If a model response does not match the required JSON schema, Gabby makes one bounded repair call for that response and validates it again.
+`Agent.create_persona_draft()` turns a plain-language job request into a structured draft using the model already configured on that agent. It makes two primary model calls: one to draft the job and persona, and one to review their fit, consistency, boundaries, and capability choices. If a model response does not match the required JSON schema, GabbyAI makes one bounded repair call for that response and validates it again.
 
 See [`examples/persona_builder.py`](https://github.com/undreamt-oss/gabby/blob/main/examples/persona_builder.py) for a runnable host-side example. In brief:
 
@@ -35,7 +35,7 @@ candidate = draft.to_agent_definition(
 
 The identifiers passed to `Agent.create_persona_draft()` can only narrow the tools and skills already declared in the definition and permitted by its static environment and policy allowlists. The model receives their IDs and descriptions; it cannot execute them while creating or reviewing a draft. Any capability ID it invents is reported in `blocked_tools` or `blocked_skills` and prevents activation.
 
-`to_agent_definition()` requires explicit approval, a passing model review, and no blocked capability requests. It returns a copy of the supplied template, replacing only the agent name, description, persona, and selected declared tools and skills. The model, instructions, environment, and organization policies remain from the host template. It also enables `verification.persona_compliance` on the candidate; unless a custom `PersonaVerifier` is injected, Gabby uses the same configured provider to review each generated response. A failed or unavailable runtime review blocks that response. This adds another model call per run and can reject a response; it is a probabilistic check, not a guarantee of perfect persona consistency.
+`to_agent_definition()` requires explicit approval, a passing model review, and no blocked capability requests. It returns a copy of the supplied template, replacing only the agent name, description, persona, and selected declared tools and skills. The model, instructions, environment, and organization policies remain from the host template. It also enables `verification.persona_compliance` on the candidate; unless a custom `PersonaVerifier` is injected, GabbyAI uses the same configured provider to review each generated response. A failed or unavailable runtime review blocks that response. This adds another model call per run and can reject a response; it is a probabilistic check, not a guarantee of perfect persona consistency.
 
 The configured provider is reused for drafting, review, and optional runtime checks. For example, `ollama` can use a local Ollama endpoint, `huggingface` uses the configured Hugging Face Inference Providers endpoint, and `openai_compatible`, `anthropic`, and `gemini` use their configured API adapters. Provider credentials continue to come from host environment variables or injected providers, not from the persona request.
 

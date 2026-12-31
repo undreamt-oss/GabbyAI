@@ -30,7 +30,7 @@ is a runtime control when enabled, so malformed verifier output must not be trea
 - Define a public `Verifier` protocol for `verify(request, output, trace)`.
 - Require a structured `VerificationResult` with `passed`, `method`, `details`, and optional
   `evidence` fields.
-- Support async verifier methods directly and synchronous implementations through Gabby's bounded
+- Support async verifier methods directly and synchronous implementations through GabbyAI's bounded
   callback bridge.
 - Apply the run deadline to verification and normalize verifier exceptions into a sanitized
   `AgentRuntimeError` while preserving the cause for host-side diagnosis.

@@ -24,7 +24,7 @@ Superseded by ADR 0125.
 Research agents can ingest local documents and calendars, but external feed content required each
 host to write its own RSS or Atom parser. Generic XML indexing preserves markup paths but does not
 give each feed entry a useful citation or searchable metadata. Feed ingestion must not imply network
-fetching, since Gabby's file ingestor is root-confined and does not own network policy.
+fetching, since GabbyAI's file ingestor is root-confined and does not own network policy.
 
 ## Decision
 

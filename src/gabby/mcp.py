@@ -98,10 +98,10 @@ def _mcp_tool_handler(
 async def load_mcp_tools(
     configuration: Mapping[str, Any], *, client_factory: Callable[[str], Any] | None = None
 ) -> ToolRegistry:
-    """Discover explicitly allowed remote tools and adapt them to Gabby's tool contracts.
+    """Discover explicitly allowed remote tools and adapt them to GabbyAI's tool contracts.
 
     A fresh client session is used for discovery and each invocation. This avoids retaining
-    subprocesses or network sessions across runs and works with Gabby's explicit async lifecycle.
+    subprocesses or network sessions across runs and works with GabbyAI's explicit async lifecycle.
     """
     if client_factory is None:
         Client = _client_type()
@@ -124,7 +124,7 @@ async def load_mcp_tools(
             remote = remote_tools[remote_name]
             name = f"{server_name}_{remote_name}"
             if len(name) > 64:
-                raise ValueError(f"MCP tool name {name!r} exceeds Gabby's 64-character limit")
+                raise ValueError(f"MCP tool name {name!r} exceeds GabbyAI's 64-character limit")
             parameters = remote.inputSchema
             if not isinstance(parameters, dict):
                 raise ValueError(f"MCP tool {name!r} did not provide a JSON Schema object")
@@ -154,10 +154,10 @@ def create_mcp_server(
     token_verifier: Any = None,
     trusted_transport: bool = False,
 ) -> Any:
-    """Expose one configured Gabby agent as an MCP ``run_agent`` tool.
+    """Expose one configured GabbyAI agent as an MCP ``run_agent`` tool.
 
     The tool delegates to ``Agent.arun``; agent tool policies, approvals, sandboxing,
-    output checks, and persona verification therefore remain in Gabby's runtime.
+    output checks, and persona verification therefore remain in GabbyAI's runtime.
     """
     if not agent.definition.mcp.get("expose", False):
         raise ValueError(

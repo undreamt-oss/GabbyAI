@@ -22,7 +22,7 @@ Copyright 2026-present Gabby Contributors.
 
 The runtime passed `knowledge.top_k` to an injected retriever but trusted it to honor the requested
 count and accepted arbitrary document sizes. The provider request limit eventually rejected an
-oversized serialized request, after Gabby had already joined retrieval text into another large
+oversized serialized request, after GabbyAI had already joined retrieval text into another large
 string. A misbehaving retriever could therefore cause avoidable memory growth during context
 construction.
 

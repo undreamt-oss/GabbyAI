@@ -22,7 +22,7 @@ Copyright 2026-present Gabby Contributors.
 
 Research and news agents can already ingest RSS and Atom entries as separately cited pages.
 JSON Feed is another syndication format and is commonly published with the `.json` extension,
-which Gabby already uses for general JSON documents. Assigning a second parser to that extension
+which GabbyAI already uses for general JSON documents. Assigning a second parser to that extension
 would make parser selection ambiguous.
 
 ## Decision

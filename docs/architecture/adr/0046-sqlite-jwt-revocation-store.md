@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby can check JWT revocations through a host-injected asynchronous protocol, but hosts had to
+GabbyAI can check JWT revocations through a host-injected asynchronous protocol, but hosts had to
 implement all persistence themselves. A small single-service deployment benefits from durable local
 revocations without adding a network database dependency. The JWT verifier should continue to depend
 on the protocol, so storage choice does not become part of authentication logic.
@@ -32,7 +32,7 @@ on the protocol, so storage choice does not become part of authentication logic.
 - Make `revoke()` idempotent and retain the later expiry when the same key is revoked again.
 - Provide explicit `cleanup_expired()` for host-managed storage maintenance; authentication lookups do
   not mutate the database.
-- Open a short-lived SQLite connection per operation and run the blocking work through Gabby's
+- Open a short-lived SQLite connection per operation and run the blocking work through GabbyAI's
   bounded synchronous-callback workers. SQLite's transaction and busy-timeout behavior coordinates
   store instances sharing a file.
 - Create a new database file with owner-only permissions where the host platform supports POSIX file

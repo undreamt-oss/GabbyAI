@@ -12,9 +12,9 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-"""Exercise the Nginx ingress reference against a running local Gabby service.
+"""Exercise the Nginx ingress reference against a running local GabbyAI service.
 
-Requires Docker on Linux and a healthy Gabby service published at 127.0.0.1:8787.
+Requires Docker on Linux and a healthy GabbyAI service published at 127.0.0.1:8787.
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def _assert_upstream_health() -> None:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(HEALTH_URL, timeout=3) as response:
         if response.status != 200:
-            raise RuntimeError(f"Gabby health endpoint returned HTTP {response.status}")
+            raise RuntimeError(f"GabbyAI health endpoint returned HTTP {response.status}")
 
 
 def _create_certificate(cert_dir: Path) -> None:

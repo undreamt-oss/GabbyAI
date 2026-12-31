@@ -20,7 +20,7 @@ Copyright 2026-present Gabby Contributors.
 
 ## Context
 
-Gabby has a provider-neutral `EmbeddingProvider` contract, SQLite lexical and vector stores, and a
+GabbyAI has a provider-neutral `EmbeddingProvider` contract, SQLite lexical and vector stores, and a
 bounded OpenAI-compatible embeddings adapter. Hugging Face Inference Providers exposes a separate
 feature-extraction task API; treating it as another `/embeddings` implementation would produce an
 incorrect contract. The task may return sentence vectors or token-level features, and model families
@@ -36,7 +36,7 @@ can require different pooling, prompt, and truncation options.
 - Preserve the shared request/response byte limits and remote HTTPS policy, and bound batches.
 - Accept vector or token-feature response shapes. Mean-pool token features by default, allow CLS
   pooling, and validate dimensions and finite numeric values before exposing vectors.
-- Keep this as runtime inference only. Gabby does not bundle model weights, select an embedding
+- Keep this as runtime inference only. GabbyAI does not bundle model weights, select an embedding
   model, or describe hosted inference as local model training.
 
 ## Consequences

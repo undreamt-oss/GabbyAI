@@ -21,9 +21,9 @@ Copyright 2026-present Gabby Contributors.
 ## Decision
 
 The host defines an agent's role and response style through instructions, skills, and optional
-user-scoped context. Gabby carries this configuration into model requests and applies runtime
+user-scoped context. GabbyAI carries this configuration into model requests and applies runtime
 policies to tool access and execution. Optional output and persona verifiers can reject responses
-that fail configured checks. The model generates the response; Gabby does not train models, modify
+that fail configured checks. The model generates the response; GabbyAI does not train models, modify
 model weights, or load model adapters.
 
 ## Rationale
