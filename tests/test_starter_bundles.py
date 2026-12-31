@@ -396,6 +396,8 @@ def test_generated_sdks_match_repository_templates(language: str) -> None:
         )
         and path.name != "Cargo.lock"
     )
+    fixture_path = Path("testdata/wire-contract.json")
+    expected_files = sorted([*expected_files, fixture_path])
     generated_files = sorted(
         path.relative_to(generated_root)
         for path in generated_root.rglob("*")
@@ -406,9 +408,16 @@ def test_generated_sdks_match_repository_templates(language: str) -> None:
         and path.name != "Cargo.lock"
     )
     assert generated_files == expected_files
-    assert all(
+    template_files_match = all(
         filecmp.cmp(template_root / path, generated_root / path, shallow=False)
         for path in expected_files
+        if path != fixture_path
+    )
+    assert template_files_match
+    assert filecmp.cmp(
+        ROOT / "sdks" / "fixtures" / "wire-contract.json",
+        generated_root / fixture_path,
+        shallow=False,
     )
 
 

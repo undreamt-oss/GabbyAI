@@ -18,11 +18,102 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestSharedCrossLanguageWireContract(t *testing.T) {
+	type fixture struct {
+		RunRequest  json.RawMessage `json:"run_request"`
+		RunResponse json.RawMessage `json:"run_response"`
+		SSEBlock    string          `json:"sse_block"`
+	}
+	data, err := os.ReadFile("testdata/wire-contract.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract fixture
+	if err := json.Unmarshal(data, &contract); err != nil {
+		t.Fatal(err)
+	}
+
+	assertRequest := func(t *testing.T, body []byte) {
+		t.Helper()
+		var received, expected any
+		if err := json.Unmarshal(body, &received); err != nil {
+			t.Errorf("decode received request: %v", err)
+			return
+		}
+		if err := json.Unmarshal(contract.RunRequest, &expected); err != nil {
+			t.Errorf("decode request fixture: %v", err)
+			return
+		}
+		if !reflect.DeepEqual(received, expected) {
+			t.Errorf("request body = %#v, want fixture %#v", received, expected)
+		}
+	}
+	var runRequest Request
+	if err := json.Unmarshal(contract.RunRequest, &runRequest); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Errorf("read request body: %v", err)
+		}
+		assertRequest(t, body)
+		switch request.URL.Path {
+		case "/v1/agents/contract-agent/stream":
+			writer.Header().Set("Content-Type", "text/event-stream")
+			_, _ = writer.Write([]byte(contract.SSEBlock))
+		case "/v1/agents/contract-agent/run":
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write(contract.RunResponse)
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+
+	client, err := New(server.URL, "contract-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Run(context.Background(), runRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	responseJSON, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receivedResponse, expectedResponse any
+	if err := json.Unmarshal(responseJSON, &receivedResponse); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(contract.RunResponse, &expectedResponse); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(receivedResponse, expectedResponse) {
+		t.Fatalf("Run() response = %#v, want fixture %#v", receivedResponse, expectedResponse)
+	}
+	events, streamErrors, err := client.Stream(context.Background(), runRequest, "contract-run", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := <-events
+	if event.ID != "7" || event.Type != "text_delta" || event.Data["text"] != "Ticket 42" {
+		t.Fatalf("shared SSE event = %#v", event)
+	}
+	if streamErr := <-streamErrors; streamErr != nil {
+		t.Fatal(streamErr)
+	}
+}
 
 func TestHealthUsesPublicServiceEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

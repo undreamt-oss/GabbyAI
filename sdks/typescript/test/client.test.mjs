@@ -13,8 +13,41 @@
 // Copyright 2026-present Gabby Contributors.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { GabbyClient } from "../dist/index.js";
+
+const wireContract = JSON.parse(
+  readFileSync(new URL("../testdata/wire-contract.json", import.meta.url), "utf8"),
+);
+
+test("matches the shared cross-language request, response, and SSE fixture", async () => {
+  const requests = [];
+  const client = new GabbyClient({
+    baseUrl: "http://127.0.0.1:8000",
+    agentName: "support-agent",
+    fetch: async (_url, init) => {
+      requests.push(init);
+      if (init.headers.accept === "text/event-stream") {
+        return new Response(wireContract.sse_block, {
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      return Response.json(wireContract.run_response);
+    },
+  });
+
+  assert.deepEqual(await client.run(wireContract.run_request), wireContract.run_response);
+  const events = [];
+  for await (const event of client.stream(wireContract.run_request)) events.push(event);
+  assert.deepEqual(events, [{
+    type: "text_delta",
+    data: { text: "Ticket 42" },
+    event_id: "7",
+  }]);
+  assert.deepEqual(JSON.parse(requests[0].body), wireContract.run_request);
+  assert.deepEqual(JSON.parse(requests[1].body), wireContract.run_request);
+});
 
 test("checks service health without requiring an agent route or bearer token", async () => {
   let request;
