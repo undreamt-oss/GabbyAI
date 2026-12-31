@@ -21,7 +21,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from ._sync import run_sync_callback
 from .knowledge import Document, SourceKnowledgeWriter
@@ -229,7 +229,7 @@ class LlamaIndexSentenceChunker:
         """Return sentence-aware chunks bounded by the configured LlamaIndex token budget."""
         if not isinstance(text, str):
             raise TypeError("text must be a string")
-        return self._splitter.split_text(text)
+        return cast(list[str], self._splitter.split_text(text))
 
 
 @dataclass(frozen=True)

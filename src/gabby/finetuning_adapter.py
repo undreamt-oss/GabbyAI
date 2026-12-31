@@ -293,9 +293,7 @@ def _read_provenance(
             "method": method,
             "base_model": {"id": recorded_id, "revision": recorded_revision},
             "lora": {
-                field_name: (
-                    list(value) if isinstance(value, tuple) else value
-                )
+                field_name: (list(value) if isinstance(value, tuple) else value)
                 for field_name, value in adapter_lora.items()
             },
             "dataset_fingerprints": {

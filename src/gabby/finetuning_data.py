@@ -402,9 +402,7 @@ def _validate_roles(roles: list[str], line_number: int) -> None:
     if any(role not in {"user", "assistant"} for role in roles):
         raise SFTDatasetError(f"line {line_number} system message may appear only first")
     if any(left == right for left, right in zip(roles, roles[1:], strict=False)):
-        raise SFTDatasetError(
-            f"line {line_number} user and assistant messages must alternate"
-        )
+        raise SFTDatasetError(f"line {line_number} user and assistant messages must alternate")
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

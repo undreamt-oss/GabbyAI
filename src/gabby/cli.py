@@ -709,9 +709,7 @@ def _parser() -> argparse.ArgumentParser:
     serve_command.add_argument("agent", type=Path)
     serve_store = serve_command.add_mutually_exclusive_group()
     serve_store.add_argument("--knowledge-db", type=Path, help="SQLite knowledge database")
-    serve_store.add_argument(
-        "--knowledge-base", help="Named knowledge base from the local catalog"
-    )
+    serve_store.add_argument("--knowledge-base", help="Named knowledge base from the local catalog")
     serve_command.add_argument(
         "--knowledge-base-catalog", type=Path, default=Path("./.gabby/knowledge-bases")
     )
@@ -1221,9 +1219,7 @@ def _run_specialist_command(args: argparse.Namespace) -> int:
     trust_policy = SkillTrustPolicy(trusted_keys) if trusted_keys else None
 
     def resolve_reference(reference: Any) -> Retriever:
-        knowledge_base = load_knowledge_base(
-            reference.uri, catalog_dir=args.knowledge_base_catalog
-        )
+        knowledge_base = load_knowledge_base(reference.uri, catalog_dir=args.knowledge_base_catalog)
         if knowledge_base.backend != reference.backend:
             raise ConfigError(
                 f"Knowledge reference {reference.id!r} requires backend "
@@ -1620,7 +1616,7 @@ def _create_specialist_project(args: argparse.Namespace) -> None:
             "gabby specialist dataset validate agent ./evaluations/agent.jsonl\n"
             "gabby evaluate ./agent.yaml --dataset ./evaluations/agent.jsonl "
             "--knowledge-base primary\n"
-            "gabby specialist run ./specialist.yaml \"Ask a representative question\"\n"
+            'gabby specialist run ./specialist.yaml "Ask a representative question"\n'
             "```\n\n"
             "## Prepare fine-tuning data\n\n"
             "Replace the example in `finetuning/sft.jsonl` with conversational SFT examples, "
@@ -2149,9 +2145,9 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
         chunker, chunking = _knowledge_chunker(
             definition.chunker, definition.chunk_size, definition.chunk_overlap
         )
-        report = await FileIngestor(
-            store, definition.source_dir, chunker=chunker
-        ).ingest_directory(metadata=metadata)
+        report = await FileIngestor(store, definition.source_dir, chunker=chunker).ingest_directory(
+            metadata=metadata
+        )
         print(
             json.dumps(
                 {
@@ -2194,9 +2190,7 @@ async def _run_knowledge_base_command(args: argparse.Namespace) -> int:
         )
         return 0
     if action == "delete":
-        deleted = await FileIngestor(
-            store, definition.source_dir
-        ).delete_file(args.source)
+        deleted = await FileIngestor(store, definition.source_dir).delete_file(args.source)
         print(
             json.dumps(
                 {
@@ -2419,8 +2413,7 @@ async def _run_comparison_command(args: argparse.Namespace) -> int:
             or not variant_id.strip()
             or len(variant_id) > 64
             or any(
-                character
-                not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+                character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
                 for character in variant_id
             )
         ):
@@ -2724,9 +2717,7 @@ def _cli_agent_from_args(
             raise ConfigError("Choose either --knowledge-base or --knowledge-db")
         knowledge_base = load_knowledge_base(
             knowledge_base_name,
-            catalog_dir=getattr(
-                args, "knowledge_base_catalog", Path("./.gabby/knowledge-bases")
-            ),
+            catalog_dir=getattr(args, "knowledge_base_catalog", Path("./.gabby/knowledge-bases")),
         )
         return _cli_agent(
             definition,

@@ -149,8 +149,7 @@ def train_finetuning_job(
         if (
             current_validation.config != config
             or current_validation.train_dataset.sha256 != validation.train_dataset.sha256
-            or current_validation.validation_dataset.sha256
-            != validation.validation_dataset.sha256
+            or current_validation.validation_dataset.sha256 != validation.validation_dataset.sha256
         ):
             raise FineTuningTrainingError(
                 "training configuration or dataset changed while preparing the run; restart it"
@@ -269,7 +268,7 @@ def train_finetuning_job(
                     "peft",
                     "transformers",
                     "trl",
-                    *(('bitsandbytes',) if config.method == "qlora" else ()),
+                    *(("bitsandbytes",) if config.method == "qlora" else ()),
                 )
             },
             metrics=metrics,
