@@ -125,7 +125,7 @@ branch = true
 source = ["gabby"]
 
 [tool.coverage.report]
-# Keep the repository-wide gate aligned with the current full-suite baseline.
+# CI enforces 90% statement (line) coverage separately; this remains the branch-inclusive floor.
 fail_under = 80
 show_missing = true
 

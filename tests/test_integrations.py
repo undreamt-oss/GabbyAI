@@ -29,9 +29,11 @@ from gabby import AutoRAGRetriever
 from gabby.agent import Agent
 from gabby.client import GabbyClient
 from gabby.config import AgentDefinition, ConfigError
+from gabby.knowledge import KnowledgeStoreError
 from gabby.mcp import _client_type, create_mcp_server, load_mcp_tools
 from gabby.orchestrators import crewai_tool, langgraph_node
 from gabby.tracing import (
+    CompositeTracer,
     LFTraceExporter,
     OpenTelemetryTracer,
     SignedAuditExporter,
@@ -383,6 +385,92 @@ async def test_autorag_retriever_bounds_content_and_rejects_dynamic_filters() ->
         AutoRAGRetriever("https://autorag.example.test/mcp", token="short")
     with pytest.raises(ValueError, match="at least one non-empty string"):
         AutoRAGRetriever("https://autorag.example.test/mcp", token="x" * 32, datasource_ids=[])
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "kwargs", "error"),
+    [
+        ("ftp://localhost/mcp", {}, "absolute HTTP"),
+        ("https://user:pass@example.test/mcp", {}, "credentials or a fragment"),
+        ("https://example.test/mcp#fragment", {}, "credentials or a fragment"),
+        ("https://example.test:invalid/mcp", {}, "valid port"),
+        ("https://example.test/mcp", {"token": "x" * 31}, "at least 32"),
+        ("https://example.test/mcp", {"token": "x" * 32 + "\n"}, "printable non-space"),
+        ("https://example.test/mcp", {"token": "x" * 32, "datasource_ids": "tenant"}, "sequence"),
+        ("https://example.test/mcp", {"token": "x" * 32, "scope": " "}, "scope must"),
+        ("https://example.test/mcp", {"token": "x" * 32, "client_factory": object()}, "callable"),
+        (
+            "https://example.test/mcp",
+            {"token": "x" * 32, "max_document_chars": True},
+            "max_document_chars",
+        ),
+    ],
+)
+def test_autorag_retriever_rejects_invalid_construction(
+    endpoint: str, kwargs: dict[str, Any], error: str
+) -> None:
+    kwargs.setdefault("token", "x" * 32)
+    with pytest.raises((TypeError, ValueError), match=error):
+        AutoRAGRetriever(endpoint, **kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "limit", "filters", "error"),
+    [
+        (" ", 1, None, "query must"),
+        ("query", True, None, "limit must"),
+        ("query", 101, None, "limit must"),
+        ("query", 1, [], "filters must be a mapping"),
+        ("query", 1, {"source": "other"}, "per-query filters"),
+    ],
+)
+async def test_autorag_retriever_rejects_invalid_search_arguments(
+    query: str, limit: int, filters: Any, error: str
+) -> None:
+    retriever = AutoRAGRetriever("https://autorag.example.test/mcp", token="x" * 32)
+    with pytest.raises((TypeError, ValueError), match=error):
+        await retriever.retrieve(query, limit=limit, filters=filters)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "result",
+    [
+        SimpleNamespace(isError=True, structuredContent={"results": []}, content=[]),
+        SimpleNamespace(isError=False, structuredContent={"results": "invalid"}, content=[]),
+        SimpleNamespace(isError=False, structuredContent={"results": [None]}, content=[]),
+        SimpleNamespace(
+            isError=False, structuredContent={"results": [{"content": "x"}]}, content=[]
+        ),
+        SimpleNamespace(
+            isError=False,
+            structuredContent={"results": [{"source": "src", "content": "x", "metadata": []}]},
+            content=[],
+        ),
+        SimpleNamespace(
+            isError=False,
+            structuredContent={"results": [{"source": "src", "content": "x"}] * 2},
+            content=[],
+        ),
+    ],
+)
+async def test_autorag_retriever_rejects_untrusted_tool_results(result: Any) -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, *_: Any) -> Any:
+            return result
+
+    retriever = AutoRAGRetriever(
+        "https://autorag.example.test/mcp", token="x" * 32, client_factory=lambda _: FakeClient()
+    )
+    with pytest.raises(KnowledgeStoreError):
+        await retriever.retrieve("query", limit=1)
 
 
 def test_mcp_server_can_read_resolved_agent_configuration(monkeypatch: Any) -> None:
@@ -776,3 +864,83 @@ def test_lf_trace_exporter_cleans_failed_runs_and_drops_overflowed_traces(
     assert exporter._tool_entries == {}
     assert exporter.dropped_trace_count == 1
     assert list(tmp_path.glob("*.trace.json")) == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"claims": []},
+        {"claims": {"signature": "caller"}},
+        {"claims": {}, "max_pending_traces": 0},
+        {"claims": {}, "max_pending_traces": True},
+        {"claims": {}, "max_tool_entries_per_trace": 0},
+        {"claims": {}, "max_tool_entries_per_trace": 65537},
+        {"claims": {}, "pending_trace_ttl_seconds": float("nan")},
+        {"claims": {}, "pending_trace_ttl_seconds": 0},
+    ],
+)
+def test_lf_trace_exporter_rejects_invalid_options(tmp_path: Any, kwargs: dict[str, Any]) -> None:
+    from gabby.tracing import LFTraceExporter
+
+    with pytest.raises(ValueError):
+        LFTraceExporter(tmp_path, private_key="key", **kwargs)
+
+
+def test_lf_trace_exporter_expiration_and_trace_validation(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gabby.tracing as tracing_module
+
+    exporter = LFTraceExporter(
+        tmp_path, claims={"subject": "agent"}, private_key="key", pending_trace_ttl_seconds=1
+    )
+    now = [100.0]
+    monkeypatch.setattr(cast(Any, tracing_module).time, "monotonic", lambda: now[0])
+
+    async def record() -> None:
+        with pytest.raises(ValueError, match="trace_id"):
+            await exporter.on_event(
+                trace_id="invalid trace", agent_name="agent", event=TraceEvent("run_completed")
+            )
+        await exporter.on_event(
+            trace_id="expired", agent_name="agent", event=TraceEvent("tool_call")
+        )
+        now[0] = 102.0
+        await exporter.on_event(
+            trace_id="current", agent_name="agent", event=TraceEvent("run_started")
+        )
+        await exporter.on_event(
+            trace_id="expired", agent_name="agent", event=TraceEvent("run_completed")
+        )
+        await exporter.on_event(
+            trace_id="current", agent_name="agent", event=TraceEvent("run_failed")
+        )
+
+    asyncio.run(record())
+    assert exporter.dropped_trace_count == 1
+    assert exporter._tool_entries == {}
+    assert list(tmp_path.glob("*.trace.json")) == []
+
+
+@pytest.mark.asyncio
+async def test_composite_tracer_fans_out_and_sanitizes_exporter_errors() -> None:
+    seen: list[str] = []
+
+    class GoodTracer:
+        async def on_event(self, **_: Any) -> None:
+            seen.append("good")
+
+    class BrokenTracer:
+        async def on_event(self, **_: Any) -> None:
+            seen.append("broken")
+            raise RuntimeError("do not expose details")
+
+    with pytest.raises(ValueError, match="one or more"):
+        CompositeTracer()
+    with pytest.raises(ValueError, match="one or more"):
+        CompositeTracer(cast(Any, object()))
+
+    composite = CompositeTracer(GoodTracer(), BrokenTracer())
+    await composite.on_event(trace_id="trace", agent_name="agent", event=TraceEvent("run"))
+    assert sorted(seen) == ["broken", "good"]
+    assert composite.errors == {"RuntimeError": 1}

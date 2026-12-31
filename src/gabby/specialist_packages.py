@@ -451,9 +451,7 @@ def inspect_specialist_package(path: str | Path) -> SpecialistPackageInfo:
                     target.write_bytes(data)
         except (OSError, zipfile.BadZipFile, KeyError) as exc:
             raise SpecialistPackageError("Specialist package could not be read") from exc
-        manifest_candidates = [
-            child for child in temp.iterdir() if child.suffix in {".yaml", ".yml"}
-        ]
+        manifest_candidates = _specialist_manifest_candidates(temp)
         if len(manifest_candidates) != 1:
             raise SpecialistPackageError(
                 "Package must contain exactly one root specialist manifest"
@@ -691,10 +689,24 @@ def _extract_verified_package(raw: bytes, destination: Path) -> Path:
                 target.write_bytes(archive.read(member))
     except (OSError, zipfile.BadZipFile, KeyError):
         raise SpecialistPackageError("Specialist package could not be materialized") from None
-    manifests = [child for child in destination.iterdir() if child.suffix in {".yaml", ".yml"}]
+    manifests = _specialist_manifest_candidates(destination)
     if len(manifests) != 1:
         raise SpecialistPackageError("Package must contain exactly one root specialist manifest")
     return manifests[0]
+
+
+def _specialist_manifest_candidates(directory: Path) -> list[Path]:
+    candidates: list[Path] = []
+    for child in directory.iterdir():
+        if child.suffix not in {".yaml", ".yml"}:
+            continue
+        try:
+            manifest = _load_yaml(child.read_bytes(), "specialist manifest")
+        except SpecialistPackageError:
+            continue
+        if manifest.get("format") == _FORMAT and manifest.get("format_version") == _FORMAT_VERSION:
+            candidates.append(child)
+    return candidates
 
 
 def _read_regular_file(path: Path, limit: int, label: str) -> bytes:

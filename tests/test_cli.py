@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import os
@@ -36,6 +37,117 @@ from gabby.runtime import ExecutionResult
 from gabby.skill_packages import install_skill, pack_skill
 from gabby.skill_signing import sign_skill_package
 from gabby.tracing import ExecutionTrace
+
+
+@pytest.mark.asyncio
+async def test_comparison_cli_runs_variants_and_writes_comparison_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import argparse
+
+    import gabby.cli as cli_module
+
+    dataset = tmp_path / "cases.jsonl"
+    dataset.write_text(
+        '{"id":"case","input":"question","expected_output":"answer"}\n',
+        encoding="utf-8",
+    )
+    first = tmp_path / "first.yaml"
+    second = tmp_path / "second.yaml"
+    first.write_text("fixture", encoding="utf-8")
+    second.write_text("fixture", encoding="utf-8")
+    manifest = tmp_path / "comparison.yaml"
+    manifest.write_text(
+        "format: gabby-evaluation-comparison/v1\n"
+        "dataset: cases.jsonl\n"
+        "repeat: 2\n"
+        "variants:\n"
+        "  - id: baseline\n    agent: first.yaml\n"
+        "  - id: candidate\n    agent: second.yaml\n",
+        encoding="utf-8",
+    )
+
+    class FakeAgent:
+        def __init__(self, model_name: str) -> None:
+            self.model = {"model": model_name}
+
+    @contextlib.asynccontextmanager
+    async def fake_agent(definition: FakeAgent, *_: Any, **__: Any) -> Any:
+        yield definition
+
+    reports = iter(
+        [
+            SimpleNamespace(
+                as_dict=lambda: {"pass_rate": 1.0},
+                passed_count=1,
+                results=[object()],
+            ),
+            SimpleNamespace(
+                as_dict=lambda: {"pass_rate": 0.0},
+                passed_count=0,
+                results=[object()],
+            ),
+        ]
+    )
+    seen: list[tuple[str, int, int]] = []
+
+    async def evaluate(agent: FakeAgent, cases: list[Any], *, repeat: int) -> Any:
+        seen.append((agent.model["model"], len(cases), repeat))
+        return next(reports)
+
+    monkeypatch.setattr(cli_module, "load_agent", lambda _: FakeAgent("fixture-model"))
+    monkeypatch.setattr(cli_module, "_cli_agent_from_args", fake_agent)
+    monkeypatch.setattr(cli_module, "evaluate_agent", evaluate)
+    output = tmp_path / "report.json"
+    args = argparse.Namespace(config=manifest, trusted_key=[], trusted_key_dir=None, output=output)
+
+    assert await cli_module._run_comparison_command(args) == 1
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["reference_variant"] == "baseline"
+    assert payload["variants"][1]["pass_rate_delta_vs_first"] == -1.0
+    assert all(item[1:] == (1, 2) for item in seen)
+
+    args.output = None
+    reports = iter(
+        [
+            SimpleNamespace(as_dict=lambda: {"pass_rate": 1.0}, passed_count=1, results=[object()]),
+            SimpleNamespace(as_dict=lambda: {"pass_rate": 1.0}, passed_count=1, results=[object()]),
+        ]
+    )
+    assert await cli_module._run_comparison_command(args) == 0
+    assert '"format": "gabby-evaluation-comparison-report/v1"' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("contents", "message"),
+    [
+        ("[]", "unknown fields or is not a YAML object"),
+        ("format: wrong\ndataset: data.jsonl\nvariants: []\n", "format must be"),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: data.jsonl\n"
+            "repeat: true\nvariants: [a, b]\n",
+            "repeat must be an integer",
+        ),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: data.jsonl\nvariants: [a]\n",
+            "between 2 and 8 variants",
+        ),
+    ],
+)
+async def test_comparison_cli_rejects_invalid_manifests(
+    tmp_path: Path, contents: str, message: str
+) -> None:
+    import argparse
+
+    import gabby.cli as cli_module
+
+    manifest = tmp_path / "comparison.yaml"
+    manifest.write_text(contents, encoding="utf-8")
+    with pytest.raises(ConfigError, match=message):
+        await cli_module._run_comparison_command(
+            argparse.Namespace(config=manifest, trusted_key=[], trusted_key_dir=None, output=None)
+        )
 
 
 def test_cli_typer_help_lists_guided_and_existing_commands(
@@ -186,6 +298,298 @@ def test_cli_skill_init_creates_packable_non_overwriting_source(
     assert main(["skill", "init", "research/evidence-synthesis", "--output", str(source)]) == 2
     capsys.readouterr()
     assert {path.name: path.read_bytes() for path in source.iterdir()} == files_before
+
+
+def test_cli_specialist_project_scaffold_is_complete_and_non_overwriting(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from gabby.finetuning_config import load_finetuning_job_config
+    from gabby.finetuning_data import load_sft_dataset
+
+    project = tmp_path / "specialist"
+    assert main(["specialist", "init", "--project", str(project)]) == 0
+    output = capsys.readouterr().out
+    assert "Created specialist project" in output
+    assert (project / "README.md").is_file()
+    assert (project / "specialist.yaml").is_file()
+    assert (project / "knowledge" / ".gitkeep").is_file()
+    assert load_sft_dataset(project / "finetuning" / "sft.jsonl").example_count == 1
+    assert load_agent(project / "agent.yaml").model["api_key_env"] == "OPENAI_API_KEY"
+
+    training = project / "finetuning" / "training.yaml"
+    training.write_text(
+        training.read_text(encoding="utf-8").replace("replace-with-hf-model-id", "org/model"),
+        encoding="utf-8",
+    )
+    (project / "finetuning" / "split").mkdir()
+    (project / "finetuning" / "split" / "train.jsonl").write_text(
+        '{"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}]}\n',
+        encoding="utf-8",
+    )
+    (project / "finetuning" / "split" / "validation.jsonl").write_text(
+        '{"messages":[{"role":"user","content":"q2"},{"role":"assistant","content":"a2"}]}\n',
+        encoding="utf-8",
+    )
+    assert load_finetuning_job_config(training).config.method == "lora"
+
+    before = {
+        path.relative_to(project): path.read_bytes()
+        for path in project.rglob("*")
+        if path.is_file()
+    }
+    assert main(["specialist", "init", "--project", str(project)]) == 2
+    capsys.readouterr()
+    assert before == {
+        path.relative_to(project): path.read_bytes()
+        for path in project.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_cli_specialist_dataset_validate_and_fingerprint_sft(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dataset = tmp_path / "sft.jsonl"
+    dataset.write_text(
+        '{"messages":[{"role":"user","content":"question"},'
+        '{"role":"assistant","content":"answer"}]}\n',
+        encoding="utf-8",
+    )
+    assert main(["specialist", "dataset", "validate", "sft", str(dataset)]) == 0
+    assert "Valid SFT dataset: 1 conversations, 2 messages" in capsys.readouterr().out
+    assert main(["specialist", "dataset", "fingerprint", "sft", str(dataset)]) == 0
+    output = capsys.readouterr().out
+    assert "Valid sft dataset: 1 examples" in output
+    assert "sha256:" in output
+
+
+def test_cli_specialist_package_validate_pack_and_inspect(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "source"
+    project.mkdir()
+    (project / "agent.yaml").write_text(
+        "name: cli-specialist\n"
+        "model: {provider: openai_compatible, model: fixture-model}\n"
+        "instructions: Answer carefully.\ntools: []\n"
+        "policies: {allowed_tools: [], max_steps: 1, timeout_seconds: 5}\n",
+        encoding="utf-8",
+    )
+    (project / "eval.jsonl").write_text(
+        '{"id":"one","input":"question","expected_output":"answer"}\n', encoding="utf-8"
+    )
+    manifest = project / "specialist.yaml"
+    manifest.write_text(
+        "format: gabby-specialist\nformat_version: 1\nname: cli-specialist\n"
+        "version: 1.0.0\nagent: agent.yaml\nknowledge_bases: []\n"
+        "evaluations: [{id: regression, kind: agent, dataset: eval.jsonl}]\n"
+        "compatibility: {gabby: '>=0.1', python: '>=3.11'}\n",
+        encoding="utf-8",
+    )
+    assert main(["specialist", "package", "validate", str(manifest)]) == 0
+    assert json.loads(capsys.readouterr().out)["name"] == "cli-specialist"
+    archive = tmp_path / "specialist.gabsp"
+    assert main(["specialist", "package", "pack", str(manifest), "--output", str(archive)]) == 0
+    assert json.loads(capsys.readouterr().out)["path"] == str(archive.resolve())
+    assert main(["specialist", "package", "inspect", str(archive)]) == 0
+    assert json.loads(capsys.readouterr().out)["model"]["id"] == "fixture-model"
+
+
+def test_cli_specialist_doctor_reports_model_and_credential_without_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from gabby.cli import _specialist_doctor
+
+    definition = SimpleNamespace(
+        name="doctor-agent",
+        model={
+            "provider": "openai_compatible",
+            "model": "fixture-model",
+            "api_key_env": "DOCTOR_TOKEN",
+        },
+    )
+    import gabby.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "load_agent", lambda _path: definition)
+    monkeypatch.delenv("DOCTOR_TOKEN", raising=False)
+    assert _specialist_doctor(tmp_path / "agent.yaml") == 1
+    assert "DOCTOR_TOKEN is not set" in capsys.readouterr().out
+    monkeypatch.setenv("DOCTOR_TOKEN", "secret-is-not-printed")
+    assert _specialist_doctor(tmp_path / "agent.yaml") == 0
+    output = capsys.readouterr().out
+    assert "is set (value hidden)" in output
+    assert "secret-is-not-printed" not in output
+
+
+def test_cli_specialist_finetune_validate_and_preflight_emit_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import gabby.cli as cli_module
+
+    (tmp_path / "train.jsonl").write_text(
+        '{"messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}]}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "validation.jsonl").write_text(
+        '{"messages":[{"role":"user","content":"q2"},{"role":"assistant","content":"a2"}]}\n',
+        encoding="utf-8",
+    )
+    config = tmp_path / "training.yaml"
+    config.write_text(
+        "version: 1\nmodel: {id: org/model}\n"
+        "dataset: {train: train.jsonl, validation: validation.jsonl}\n"
+        "method: lora\noutput_dir: output\n",
+        encoding="utf-8",
+    )
+
+    assert main(["specialist", "finetune", "validate", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["training_started"] is False
+    monkeypatch.setattr(
+        cli_module,
+        "inspect_finetuning_environment",
+        lambda _path: SimpleNamespace(as_dict=lambda: {"status": "missing-local-dependencies"}),
+    )
+    assert main(["specialist", "finetune", "preflight", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "missing-local-dependencies"
+    monkeypatch.setattr(
+        cli_module,
+        "train_finetuning_job",
+        lambda _path, *, resume_from_checkpoint: SimpleNamespace(
+            as_dict=lambda: {
+                "training_started": True,
+                "resumed": resume_from_checkpoint is not None,
+            }
+        ),
+    )
+    assert (
+        main(
+            [
+                "specialist",
+                "finetune",
+                "train",
+                str(config),
+                "--resume-from-checkpoint",
+                str(tmp_path / "checkpoint-1"),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["resumed"] is True
+
+
+def test_cli_sft_dataset_split_writes_json_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dataset = tmp_path / "source.jsonl"
+    dataset.write_text(
+        '{"messages":[{"role":"user","content":"one"},{"role":"assistant","content":"a"}]}\n'
+        '{"messages":[{"role":"user","content":"two"},{"role":"assistant","content":"b"}]}\n',
+        encoding="utf-8",
+    )
+    output = tmp_path / "split"
+
+    assert (
+        main(
+            [
+                "specialist",
+                "dataset",
+                "split",
+                "sft",
+                str(dataset),
+                "--output-dir",
+                str(output),
+                "--seed",
+                "9",
+            ]
+        )
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert report["seed"] == 9
+    assert report["train_example_count"] + report["validation_example_count"] == 2
+    assert (output / "manifest.json").is_file()
+
+
+def test_cli_specialist_adapter_inspection_returns_metadata_only_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text(
+        '{"peft_type":"LORA","base_model_name_or_path":"org/model",'
+        '"revision":"pinned","r":8,"lora_alpha":16}',
+        encoding="utf-8",
+    )
+    (adapter / "adapter_model.safetensors").write_bytes(b"weights")
+
+    assert main(["specialist", "adapter", "inspect", str(adapter)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["base_model"]["id"] == "org/model"
+    assert report["model_loaded"] is False
+
+
+def test_cli_named_knowledge_base_lifecycle_preserves_sources_and_reports_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "docs"
+    source.mkdir()
+    (source / "guide.md").write_text("Password reset instructions for accounts.", encoding="utf-8")
+    catalog = tmp_path / "catalog"
+    database = tmp_path / "store" / "support.db"
+    common = ["--catalog-dir", str(catalog)]
+
+    assert (
+        main(
+            [
+                "knowledge",
+                "base",
+                "init",
+                "support",
+                "--root",
+                str(source),
+                "--database",
+                str(database),
+                *common,
+            ]
+        )
+        == 0
+    )
+    created = json.loads(capsys.readouterr().out)
+    assert created["name"] == "support"
+
+    assert main(["knowledge", "base", "list", *common]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["name"] == "support"
+    assert main(["knowledge", "base", "show", "support", *common]) == 0
+    assert json.loads(capsys.readouterr().out)["database"] == str(database.resolve())
+    assert main(["knowledge", "base", "backends"]) == 0
+    assert "sqlite_fts5" in capsys.readouterr().out
+
+    assert (
+        main(
+            [
+                "knowledge",
+                "base",
+                "ingest",
+                "support",
+                "--metadata",
+                '{"category":"help"}',
+                *common,
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["source_count"] == 1
+    assert main(["knowledge", "base", "status", "support", *common]) == 0
+    assert json.loads(capsys.readouterr().out)["knowledge_base"] == "support"
+    assert main(["knowledge", "base", "search", "support", "password reset", *common]) == 0
+    assert json.loads(capsys.readouterr().out)["results"]
+
+    assert main(["knowledge", "base", "delete", "support", "guide.md", *common]) == 0
+    assert json.loads(capsys.readouterr().out)["deleted_documents"] > 0
+    assert main(["knowledge", "base", "forget", "support", *common]) == 0
+    assert json.loads(capsys.readouterr().out)["data_deleted"] is False
+    assert (source / "guide.md").is_file()
+    assert database.is_file()
 
 
 class _FakeAgent:
