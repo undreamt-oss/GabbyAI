@@ -94,16 +94,25 @@ def test_autorag_summary_preserves_strings_and_rejects_malformed_csv(
         autorag_cli.read_autorag_summary(path)
 
 
-def test_autorag_summary_rejects_symlink_and_size_limits(
+def test_autorag_summary_rejects_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "target.csv"
+    target.write_text("metric\nvalue\n", encoding="utf-8")
+    link = tmp_path / "link.csv"
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+        raise
+    with pytest.raises(ConfigError, match="regular, non-symlink"):
+        autorag_cli.read_autorag_summary(link)
+
+
+def test_autorag_summary_rejects_oversized_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "target.csv"
     target.write_text("metric\nvalue\n", encoding="utf-8")
-    link = tmp_path / "link.csv"
-    link.symlink_to(target)
-    with pytest.raises(ConfigError, match="regular, non-symlink"):
-        autorag_cli.read_autorag_summary(link)
-
     monkeypatch.setattr(autorag_cli, "MAX_AUTORAG_SUMMARY_BYTES", 2)
     with pytest.raises(ConfigError, match="10 MiB size limit"):
         autorag_cli.read_autorag_summary(target)

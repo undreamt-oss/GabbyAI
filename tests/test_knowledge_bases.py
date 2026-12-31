@@ -31,6 +31,15 @@ from gabby.knowledge_bases import (
 )
 
 
+def _symlink_or_skip(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Symlinks unavailable (enable Developer Mode or run elevated)")
+        raise
+
+
 def test_catalog_create_load_list_and_forget_preserves_source_and_database(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
@@ -170,7 +179,7 @@ def test_catalog_rejects_symlinks_mismatched_names_and_missing_entries(tmp_path:
         list_knowledge_bases(catalog_dir=catalog)
     (catalog / "different.json").rename(entry)
 
-    (catalog / "link.json").symlink_to(catalog / "missing.json")
+    _symlink_or_skip(catalog / "link.json", catalog / "missing.json")
     with pytest.raises(KnowledgeBaseError, match="not a regular file"):
         list_knowledge_bases(catalog_dir=catalog)
 
@@ -203,7 +212,7 @@ def test_forget_reports_missing_entry_and_catalog_creation_refuses_symlink(tmp_p
     target = tmp_path / "real-catalog"
     target.mkdir()
     link = tmp_path / "catalog-link"
-    link.symlink_to(target)
+    _symlink_or_skip(link, target)
     with pytest.raises(KnowledgeBaseError, match="symbolic link"):
         create_knowledge_base("entry", source, catalog_dir=link)
 
@@ -300,7 +309,7 @@ def test_catalog_rejects_duplicate_names_databases_and_symlink_databases(tmp_pat
     target = tmp_path / "target.db"
     target.write_bytes(b"db")
     link = tmp_path / "link.db"
-    link.symlink_to(target)
+    _symlink_or_skip(link, target)
     with pytest.raises(KnowledgeBaseError, match="database path must not be a symbolic link"):
         create_knowledge_base("linked", source, link, catalog_dir=tmp_path / "other-catalog")
 

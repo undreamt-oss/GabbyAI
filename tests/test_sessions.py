@@ -63,10 +63,14 @@ async def test_sqlite_session_store_reports_corrupt_payload_and_missing_versione
     database = tmp_path / "invalid-session.sqlite3"
     store = SQLiteSessionStore(database)
     record = await SessionManager(store).create(session_id="corrupt")
-    with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute(
-            "UPDATE gabby_sessions SET payload = ? WHERE session_id = ?", ("{bad", "corrupt")
-        )
+
+    def corrupt_payload() -> None:
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute(
+                "UPDATE gabby_sessions SET payload = ? WHERE session_id = ?", ("{bad", "corrupt")
+            )
+
+    await asyncio.to_thread(corrupt_payload)
     with pytest.raises(SessionStoreError, match="invalid"):
         await store.get("corrupt")
     with pytest.raises(SessionNotFoundError):

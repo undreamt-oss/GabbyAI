@@ -32,6 +32,7 @@ from gabby.specialist_packages import (
     _resolve_local_file,
     _safe_member_name,
     _safe_relative,
+    _specialist_manifest_candidates,
     inspect_specialist_package,
     pack_specialist,
     resolve_specialist,
@@ -169,6 +170,26 @@ def test_local_package_file_containment_uses_canonical_root(tmp_path: Path) -> N
     aliased_root = tmp_path / "alias-component" / ".." / "package"
 
     assert _resolve_local_file(aliased_root, "agent.yaml", "agent") == target.resolve()
+
+
+def test_manifest_discovery_skips_directories_and_bounds_yaml_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(specialist_module, "_MAX_MANIFEST_BYTES", 64)
+    root = tmp_path / "package"
+    root.mkdir()
+    (root / "data.yaml").mkdir()
+    (root / "data.yaml" / "cases.jsonl").write_text("{}", encoding="utf-8")
+    (root / "agent.yaml").write_text("name: " + "x" * 256, encoding="utf-8")
+    manifest = root / "specialist.yaml"
+    manifest.write_text("format: gabby-specialist\nformat_version: 1\n", encoding="utf-8")
+    oversized = root / "large.yaml"
+    oversized.write_text(
+        "format: gabby-specialist\nformat_version: 1\npayload: " + "x" * 512,
+        encoding="utf-8",
+    )
+
+    assert _specialist_manifest_candidates(root) == [manifest]
 
 
 @pytest.mark.parametrize(

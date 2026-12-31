@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -28,8 +29,10 @@ from gabby.retrieval_evaluation import RetrievalEvaluationCase
 async def test_optimize_chunking_uses_isolated_candidates_and_returns_ranked_report(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "guide.md").write_text(
-        "Reset a password through the account settings page.", encoding="utf-8"
+    await asyncio.to_thread(
+        (tmp_path / "guide.md").write_text,
+        "Reset a password through the account settings page.",
+        encoding="utf-8",
     )
     cases = (RetrievalEvaluationCase("password", "reset a password", ("guide.md",)),)
 
@@ -73,7 +76,7 @@ async def test_optimize_chunking_uses_isolated_candidates_and_returns_ranked_rep
 async def test_optimize_chunking_validates_grid_and_strategy(
     tmp_path: Path, kwargs: dict[str, object], message: str
 ) -> None:
-    (tmp_path / "guide.md").write_text("Guidance.", encoding="utf-8")
+    await asyncio.to_thread((tmp_path / "guide.md").write_text, "Guidance.", encoding="utf-8")
     case = RetrievalEvaluationCase("case", "query", ("guide.md",))
     with pytest.raises(ValueError, match=message):
         await optimize_chunking(tmp_path, (case,), **kwargs)  # type: ignore[arg-type]
@@ -85,6 +88,6 @@ async def test_optimize_chunking_rejects_empty_case_sets_and_empty_corpora(tmp_p
     with pytest.raises(ValueError, match="at least one retrieval evaluation case"):
         await optimize_chunking(tmp_path, ())
 
-    (tmp_path / "unsupported.bin").write_bytes(b"no supported document")
+    await asyncio.to_thread((tmp_path / "unsupported.bin").write_bytes, b"no supported document")
     with pytest.raises(ValueError, match="contains no supported files"):
         await optimize_chunking(tmp_path, (case,))

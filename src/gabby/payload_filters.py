@@ -83,10 +83,22 @@ def _contains_direct_instruction_override(value: Any) -> bool:
         candidate = pending.pop()
         if isinstance(candidate, str):
             normalized = unicodedata.normalize("NFKC", candidate)
-            normalized = "".join(
+            without_format_controls = "".join(
                 character for character in normalized if unicodedata.category(character) != "Cf"
             )
-            if _INJECTION.search(normalized):
+            with_format_controls_as_spaces = "".join(
+                " " if unicodedata.category(character) == "Cf" else character
+                for character in normalized
+            )
+            if any(
+                _INJECTION.search(text)
+                for text in (
+                    candidate,
+                    normalized,
+                    with_format_controls_as_spaces,
+                    without_format_controls,
+                )
+            ):
                 return True
         elif isinstance(candidate, Mapping):
             pending.extend(candidate.values())

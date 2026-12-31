@@ -48,16 +48,18 @@ async def test_comparison_cli_runs_variants_and_writes_comparison_report(
     import gabby.cli as cli_module
 
     dataset = tmp_path / "cases.jsonl"
-    dataset.write_text(
+    await asyncio.to_thread(
+        dataset.write_text,
         '{"id":"case","input":"question","expected_output":"answer"}\n',
         encoding="utf-8",
     )
     first = tmp_path / "first.yaml"
     second = tmp_path / "second.yaml"
-    first.write_text("fixture", encoding="utf-8")
-    second.write_text("fixture", encoding="utf-8")
+    await asyncio.to_thread(first.write_text, "fixture", encoding="utf-8")
+    await asyncio.to_thread(second.write_text, "fixture", encoding="utf-8")
     manifest = tmp_path / "comparison.yaml"
-    manifest.write_text(
+    await asyncio.to_thread(
+        manifest.write_text,
         "format: gabby-evaluation-comparison/v1\n"
         "dataset: cases.jsonl\n"
         "repeat: 2\n"
@@ -95,17 +97,17 @@ async def test_comparison_cli_runs_variants_and_writes_comparison_report(
         seen.append((agent.model["model"], len(cases), repeat))
         return next(reports)
 
-    monkeypatch.setattr(cli_module, "load_agent", lambda _: FakeAgent("fixture-model"))
+    monkeypatch.setattr(cli_module, "load_agent", lambda path: FakeAgent(Path(path).stem))
     monkeypatch.setattr(cli_module, "_cli_agent_from_args", fake_agent)
     monkeypatch.setattr(cli_module, "evaluate_agent", evaluate)
     output = tmp_path / "report.json"
     args = argparse.Namespace(config=manifest, trusted_key=[], trusted_key_dir=None, output=output)
 
     assert await cli_module._run_comparison_command(args) == 1
-    payload = json.loads(output.read_text(encoding="utf-8"))
+    payload = json.loads(await asyncio.to_thread(output.read_text, encoding="utf-8"))
     assert payload["reference_variant"] == "baseline"
     assert payload["variants"][1]["pass_rate_delta_vs_first"] == -1.0
-    assert all(item[1:] == (1, 2) for item in seen)
+    assert seen == [("first", 1, 2), ("second", 1, 2)]
 
     args.output = None
     reports = iter(
@@ -115,6 +117,12 @@ async def test_comparison_cli_runs_variants_and_writes_comparison_report(
         ]
     )
     assert await cli_module._run_comparison_command(args) == 0
+    assert seen == [
+        ("first", 1, 2),
+        ("second", 1, 2),
+        ("first", 1, 2),
+        ("second", 1, 2),
+    ]
     assert '"format": "gabby-evaluation-comparison-report/v1"' in capsys.readouterr().out
 
 
@@ -176,12 +184,13 @@ async def test_comparison_cli_rejects_invalid_manifests(
     import gabby.cli as cli_module
 
     monkeypatch.setattr(cli_module, "load_agent", lambda _path: SimpleNamespace(model={}))
-    (tmp_path / "cases.jsonl").write_text(
+    await asyncio.to_thread(
+        (tmp_path / "cases.jsonl").write_text,
         '{"id":"case","input":"question","expected_output":"answer"}\n',
         encoding="utf-8",
     )
     manifest = tmp_path / "comparison.yaml"
-    manifest.write_text(contents, encoding="utf-8")
+    await asyncio.to_thread(manifest.write_text, contents, encoding="utf-8")
     with pytest.raises(ConfigError, match=message):
         await cli_module._run_comparison_command(
             argparse.Namespace(config=manifest, trusted_key=[], trusted_key_dir=None, output=None)

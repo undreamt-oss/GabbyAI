@@ -699,10 +699,17 @@ def _extract_verified_package(raw: bytes, destination: Path) -> Path:
 def _specialist_manifest_candidates(directory: Path) -> list[Path]:
     candidates: list[Path] = []
     for child in directory.iterdir():
-        if child.suffix not in {".yaml", ".yml"}:
+        if not child.is_file() or child.suffix not in {".yaml", ".yml"}:
             continue
         try:
-            manifest = _load_yaml(child.read_bytes(), "specialist manifest")
+            if child.stat().st_size > _MAX_MANIFEST_BYTES:
+                if child.name != "agent.yaml":
+                    continue
+                with child.open("rb") as stream:
+                    raw = stream.read(_MAX_MANIFEST_BYTES + 1)
+            else:
+                raw = child.read_bytes()
+            manifest = _load_yaml(raw, "specialist manifest")
         except SpecialistPackageError:
             continue
         if manifest.get("format") == _FORMAT and manifest.get("format_version") == _FORMAT_VERSION:
