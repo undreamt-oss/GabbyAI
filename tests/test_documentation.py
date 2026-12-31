@@ -15,6 +15,7 @@
 """Tests for repository documentation policy checks."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -40,6 +41,25 @@ def test_repository_homepages_keep_h1_inside_their_layout_wrappers() -> None:
         errors = markdown_errors(document)
 
         assert not any("must begin with an H1 heading" in error for error in errors)
+
+
+def test_markdown_files_only_include_tracked_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tracked = tmp_path / "docs" / "guide.md"
+    untracked = tmp_path / ".agents" / "skills" / "local.md"
+    tracked.parent.mkdir(parents=True)
+    untracked.parent.mkdir(parents=True)
+    tracked.touch()
+    untracked.touch()
+    monkeypatch.setattr(check_documentation, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        check_documentation.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(stdout=b"docs/guide.md\0"),
+    )
+
+    assert check_documentation.markdown_files() == [tracked]
 
 
 def test_vitepress_home_requires_a_nonempty_hero_title(

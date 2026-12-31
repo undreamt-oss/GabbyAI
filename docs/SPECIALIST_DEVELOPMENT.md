@@ -442,7 +442,7 @@ authentication are not provided.
 
 ## Current support and planned integrations
 
-| Goal area | Available today | Not yet supplied as a first-party workflow |
+| Capability area | Available in GabbyAI | Not provided |
 | --- | --- | --- |
 | Knowledge integration | Bounded local file ingestion, named independent SQLite FTS5 knowledge bases, per-base LlamaIndex sentence chunking, pluggable retrievers/vector stores, embedding providers, retrieval evaluation | LlamaIndex connector/catalog integration and managed lifecycle for remote/vector-store knowledge bases |
 | RAG optimization | Retrieval and embedding evaluation, measured local chunk-size/overlap/top-k sweeps, and an optional upstream AutoRAG CLI bridge for configured search-space evaluation and best-config export | A unified Gabby-native search-space schema across local and remote providers |
