@@ -37,7 +37,7 @@ def _client_type(*, headers: Mapping[str, str] | None = None) -> Any:
         if headers is None:
             transport = streamable_http_client(url)
             async with (
-                transport as (read_stream, write_stream, _),
+                transport as (read_stream, write_stream),
                 ClientSession(read_stream, write_stream) as session,
             ):
                 await session.initialize()
@@ -45,19 +45,15 @@ def _client_type(*, headers: Mapping[str, str] | None = None) -> Any:
             return
 
         try:
-            import httpx
+            import httpx2
         except ImportError as exc:
             raise RuntimeError("MCP support requires gabby-ai[mcp]") from exc
 
         async with (
-            httpx.AsyncClient(
-                headers=dict(headers), timeout=httpx.Timeout(30.0, read=300.0)
+            httpx2.AsyncClient(
+                headers=dict(headers), timeout=httpx2.Timeout(30.0, read=300.0)
             ) as http_client,
-            streamable_http_client(url, http_client=http_client) as (
-                read_stream,
-                write_stream,
-                _,
-            ),
+            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream),
             ClientSession(read_stream, write_stream) as session,
         ):
             await session.initialize()
@@ -74,9 +70,9 @@ def _mcp_tool_handler(
     async def invoke(**arguments: Any) -> Any:
         async with client_factory(server_url) as active_client:
             result = await active_client.call_tool(remote_name, arguments)
-        if getattr(result, "isError", False):
+        if getattr(result, "is_error", False):
             raise RuntimeError("MCP tool server reported a tool error")
-        structured = getattr(result, "structuredContent", None)
+        structured = getattr(result, "structured_content", None)
         if structured is not None:
             return structured
         blocks = getattr(result, "content", [])
@@ -125,7 +121,7 @@ async def load_mcp_tools(
             name = f"{server_name}_{remote_name}"
             if len(name) > 64:
                 raise ValueError(f"MCP tool name {name!r} exceeds GabbyAI's 64-character limit")
-            parameters = remote.inputSchema
+            parameters = remote.input_schema
             if not isinstance(parameters, dict):
                 raise ValueError(f"MCP tool {name!r} did not provide a JSON Schema object")
             if len(json.dumps(parameters, ensure_ascii=False).encode("utf-8")) > 256 * 1024:
@@ -169,17 +165,17 @@ def create_mcp_server(
             "authenticated boundary protects this server"
         )
     try:
-        from mcp.server.fastmcp import FastMCP
+        from mcp.server.mcpserver import MCPServer
     except ImportError as exc:
         raise RuntimeError("MCP support requires gabby-ai[mcp]") from exc
 
-    server = FastMCP(
+    server = MCPServer(
         agent.definition.name,
         auth=auth,
         token_verifier=token_verifier,
     )
 
-    @server.tool()  # type: ignore[untyped-decorator]
+    @server.tool()
     async def run_agent(task: str) -> dict[str, Any]:
         """Run this governed agent once for the supplied task."""
         result = await agent.arun(task)

@@ -73,19 +73,19 @@ async def test_mcp_tools_are_allowlisted_and_return_structured_results() -> None
                     SimpleNamespace(
                         name="lookup",
                         description="Look up a record",
-                        inputSchema={"type": "object", "properties": {"id": {"type": "string"}}},
+                        input_schema={"type": "object", "properties": {"id": {"type": "string"}}},
                     ),
                     SimpleNamespace(
                         name="delete",
                         description="Delete a record",
-                        inputSchema={"type": "object", "properties": {}},
+                        input_schema={"type": "object", "properties": {}},
                     ),
                 ]
             )
 
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
             calls.append((self.url, name, arguments))
-            return SimpleNamespace(isError=False, structuredContent={"name": name})
+            return SimpleNamespace(is_error=False, structured_content={"name": name})
 
     registry = await load_mcp_tools(
         {
@@ -147,7 +147,7 @@ async def test_mcp_loader_rejects_invalid_remote_tool_contracts(
         async def list_tools(self) -> Any:
             return SimpleNamespace(
                 tools=[
-                    SimpleNamespace(name=remote_name, description=description, inputSchema=schema)
+                    SimpleNamespace(name=remote_name, description=description, input_schema=schema)
                 ]
             )
 
@@ -172,13 +172,13 @@ async def test_mcp_loader_empty_configuration_and_tool_error_response() -> None:
                     SimpleNamespace(
                         name="lookup",
                         description=None,
-                        inputSchema={"type": "object", "properties": {}},
+                        input_schema={"type": "object", "properties": {}},
                     )
                 ]
             )
 
         async def call_tool(self, *_: Any) -> Any:
-            return SimpleNamespace(isError=True)
+            return SimpleNamespace(is_error=True)
 
     assert (await load_mcp_tools({}, client_factory=lambda _url: FakeClient())).names() == []
     registry = await load_mcp_tools(
@@ -206,15 +206,15 @@ async def test_mcp_tool_handler_normalizes_unstructured_content_blocks() -> None
                     SimpleNamespace(
                         name="lookup",
                         description="lookup",
-                        inputSchema={"type": "object", "properties": {}},
+                        input_schema={"type": "object", "properties": {}},
                     )
                 ]
             )
 
         async def call_tool(self, *_: Any) -> Any:
             return SimpleNamespace(
-                isError=False,
-                structuredContent=None,
+                is_error=False,
+                structured_content=None,
                 content=[
                     SimpleNamespace(
                         model_dump=lambda **_kwargs: {"type": "text", "text": "serialized"}
@@ -287,7 +287,7 @@ async def test_mcp_constructor_accepts_explicit_host_execution(tmp_path: Path) -
             return SimpleNamespace(
                 tools=[
                     SimpleNamespace(
-                        name="lookup", description="Look up", inputSchema={"type": "object"}
+                        name="lookup", description="Look up", input_schema={"type": "object"}
                     )
                 ]
             )
@@ -298,7 +298,7 @@ async def test_mcp_constructor_accepts_explicit_host_execution(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_mcp_default_client_uses_supported_v1_session_transport(monkeypatch: Any) -> None:
+async def test_mcp_default_client_uses_v2_session_transport(monkeypatch: Any) -> None:
     import contextlib
     import types
 
@@ -322,7 +322,7 @@ async def test_mcp_default_client_uses_supported_v1_session_transport(monkeypatc
     @contextlib.asynccontextmanager
     async def streamable_http_client(url: str) -> Any:
         used_urls.append(url)
-        yield "read", "write", None
+        yield "read", "write"
 
     mcp_module = types.ModuleType("mcp")
     mcp_module.__path__ = []
@@ -348,7 +348,7 @@ async def test_mcp_default_client_uses_supported_v1_session_transport(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_mcp_client_passes_auth_headers_through_v1_http_client(monkeypatch: Any) -> None:
+async def test_mcp_client_passes_auth_headers_through_v2_http_client(monkeypatch: Any) -> None:
     import contextlib
     import types
 
@@ -382,11 +382,11 @@ async def test_mcp_client_passes_auth_headers_through_v1_http_client(monkeypatch
     async def streamable_http_client(url: str, *, http_client: Any) -> Any:
         seen["url"] = url
         assert isinstance(http_client, HttpClient)
-        yield "read", "write", None
+        yield "read", "write"
 
-    httpx_module = types.ModuleType("httpx")
-    httpx_module.AsyncClient = HttpClient  # type: ignore[attr-defined]
-    httpx_module.Timeout = lambda connect, *, read: (connect, read)  # type: ignore[attr-defined]
+    httpx2_module = types.ModuleType("httpx2")
+    httpx2_module.AsyncClient = HttpClient  # type: ignore[attr-defined]
+    httpx2_module.Timeout = lambda connect, *, read: (connect, read)  # type: ignore[attr-defined]
     mcp_module = types.ModuleType("mcp")
     mcp_module.__path__ = []
     client_module = types.ModuleType("mcp.client")
@@ -398,7 +398,7 @@ async def test_mcp_client_passes_auth_headers_through_v1_http_client(monkeypatch
     client_module.session = session_module  # type: ignore[attr-defined]
     client_module.streamable_http = transport_module  # type: ignore[attr-defined]
     mcp_module.client = client_module  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "httpx", httpx_module)
+    monkeypatch.setitem(sys.modules, "httpx2", httpx2_module)
     monkeypatch.setitem(sys.modules, "mcp", mcp_module)
     monkeypatch.setitem(sys.modules, "mcp.client", client_module)
     monkeypatch.setitem(sys.modules, "mcp.client.session", session_module)
@@ -428,8 +428,8 @@ async def test_autorag_retriever_maps_ranked_results_and_keeps_tenant_scope() ->
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
             calls.append((name, arguments))
             return SimpleNamespace(
-                isError=False,
-                structuredContent={
+                is_error=False,
+                structured_content={
                     "results": [
                         {
                             "number": 1,
@@ -482,8 +482,8 @@ async def test_autorag_retriever_bounds_content_and_rejects_dynamic_filters() ->
 
         async def call_tool(self, *_: Any) -> Any:
             return SimpleNamespace(
-                isError=False,
-                structuredContent={
+                is_error=False,
+                structured_content={
                     "results": [
                         {
                             "source": "file:///tenant/manual.txt",
@@ -564,20 +564,20 @@ async def test_autorag_retriever_rejects_invalid_search_arguments(
 @pytest.mark.parametrize(
     "result",
     [
-        SimpleNamespace(isError=True, structuredContent={"results": []}, content=[]),
-        SimpleNamespace(isError=False, structuredContent={"results": "invalid"}, content=[]),
-        SimpleNamespace(isError=False, structuredContent={"results": [None]}, content=[]),
+        SimpleNamespace(is_error=True, structured_content={"results": []}, content=[]),
+        SimpleNamespace(is_error=False, structured_content={"results": "invalid"}, content=[]),
+        SimpleNamespace(is_error=False, structured_content={"results": [None]}, content=[]),
         SimpleNamespace(
-            isError=False, structuredContent={"results": [{"content": "x"}]}, content=[]
+            is_error=False, structured_content={"results": [{"content": "x"}]}, content=[]
         ),
         SimpleNamespace(
-            isError=False,
-            structuredContent={"results": [{"source": "src", "content": "x", "metadata": []}]},
+            is_error=False,
+            structured_content={"results": [{"source": "src", "content": "x", "metadata": []}]},
             content=[],
         ),
         SimpleNamespace(
-            isError=False,
-            structuredContent={"results": [{"source": "src", "content": "x"}] * 2},
+            is_error=False,
+            structured_content={"results": [{"source": "src", "content": "x"}] * 2},
             content=[],
         ),
     ],
@@ -611,8 +611,8 @@ async def test_autorag_retriever_accepts_json_text_content_fallback() -> None:
 
         async def call_tool(self, *_: Any) -> Any:
             return SimpleNamespace(
-                isError=False,
-                structuredContent=None,
+                is_error=False,
+                structured_content=None,
                 content=[
                     SimpleNamespace(text="not json"),
                     SimpleNamespace(
@@ -643,7 +643,7 @@ def test_mcp_server_can_read_resolved_agent_configuration(monkeypatch: Any) -> N
 
             return ModelResponse(content="governed result")
 
-    class FakeFastMCP:
+    class FakeMCPServer:
         def __init__(self, name: str, **_: Any) -> None:
             self.name = name
             self.tools: dict[str, Any] = {}
@@ -659,11 +659,11 @@ def test_mcp_server_can_read_resolved_agent_configuration(monkeypatch: Any) -> N
     root.__path__ = []
     server_package = types.ModuleType("mcp.server")
     server_package.__path__ = []
-    fastmcp_module = types.ModuleType("mcp.server.fastmcp")
-    fastmcp_module.FastMCP = FakeFastMCP  # type: ignore[attr-defined]
+    mcpserver_module = types.ModuleType("mcp.server.mcpserver")
+    mcpserver_module.MCPServer = FakeMCPServer  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "mcp", root)
     monkeypatch.setitem(sys.modules, "mcp.server", server_package)
-    monkeypatch.setitem(sys.modules, "mcp.server.fastmcp", fastmcp_module)
+    monkeypatch.setitem(sys.modules, "mcp.server.mcpserver", mcpserver_module)
 
     agent = Agent(
         AgentDefinition(
