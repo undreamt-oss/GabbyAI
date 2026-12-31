@@ -22,7 +22,7 @@ import json
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import jwt
@@ -123,7 +123,9 @@ def _token(private_key: Any, *, key_id: str = "test-key", **overrides: Any) -> s
         "exp": now + 300,
     }
     claims.update(overrides)
-    return jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": key_id})
+    return cast(
+        str, jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": key_id})
+    )
 
 
 @pytest.mark.parametrize(
