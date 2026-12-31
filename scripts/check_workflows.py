@@ -556,7 +556,7 @@ def main() -> int:
         security = security_path.read_text(encoding="utf-8")
         for required in (
             "permissions: read-all",
-            "ossf/scorecard-action@2d1146689b8cda280b9bc96326124645441f03bc",
+            "ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5",
             "github/codeql-action/upload-sarif@",
             "publish_results: true",
         ):

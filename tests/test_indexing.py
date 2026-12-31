@@ -44,9 +44,14 @@ class Embeddings:
         return [(float(len(text)), 1.0) for text in texts]
 
 
-class SlowEmbeddings(Embeddings):
+class GatedEmbeddings(Embeddings):
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
     async def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
-        await asyncio.sleep(2.5)
+        self.started.set()
+        await self.release.wait()
         return await super().embed(texts)
 
 
@@ -715,16 +720,45 @@ async def test_process_crash_is_recovered(tmp_path: Path, crash_point: str) -> N
 
 
 @pytest.mark.asyncio
-async def test_coordinator_renews_lease_during_slow_embedding(tmp_path: Path) -> None:
+async def test_coordinator_renews_lease_during_slow_embedding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    embeddings = GatedEmbeddings()
     coordinator = HybridIndexCoordinator(
         SQLiteFTS5Store(tmp_path / "lexical.db"),
-        SlowEmbeddings(),
+        embeddings,
         Vectors(),
         SQLiteGenerationManifestStore(tmp_path / "manifest.db"),
         lease_ttl_seconds=2,
     )
+    renewed = asyncio.Event()
+    original_renew = coordinator.manifest.renew_lease
 
-    await coordinator.replace_source("guide.md", [Document("slow embedded text", "guide.md")])
+    async def record_renewal(
+        source: str,
+        generation: str,
+        owner_id: str,
+        fencing_token: int,
+        lease_ttl_seconds: float,
+    ) -> bool:
+        result = await original_renew(
+            source, generation, owner_id, fencing_token, lease_ttl_seconds
+        )
+        if result:
+            renewed.set()
+        return result
+
+    monkeypatch.setattr(coordinator.manifest, "renew_lease", record_renewal)
+    replacement = asyncio.create_task(
+        coordinator.replace_source("guide.md", [Document("slow embedded text", "guide.md")])
+    )
+
+    try:
+        await asyncio.wait_for(embeddings.started.wait(), timeout=5)
+        await asyncio.wait_for(renewed.wait(), timeout=5)
+    finally:
+        embeddings.release.set()
+    await replacement
 
     assert await coordinator.manifest.active_document_count("guide.md") == 1
 
