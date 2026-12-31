@@ -125,6 +125,7 @@ def test_preflight_helpers_return_none_on_unsupported_host_queries(
         cast(Any, finetuning_preflight).os,
         "sysconf",
         lambda _name: (_ for _ in ()).throw(OSError()),
+        raising=False,
     )
     assert finetuning_preflight._host_memory_bytes() is None
     monkeypatch.setattr(

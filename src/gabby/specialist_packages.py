@@ -585,10 +585,11 @@ def _validate_manifest(value: dict[str, Any]) -> tuple[str, str]:
 
 
 def _resolve_local_file(root: Path, relative: str, label: str) -> Path:
-    candidate = root.joinpath(*_safe_relative(relative).parts)
     try:
+        resolved_root = root.resolve(strict=True)
+        candidate = resolved_root.joinpath(*_safe_relative(relative).parts)
         resolved = candidate.resolve(strict=True)
-        resolved.relative_to(root)
+        resolved.relative_to(resolved_root)
     except (OSError, ValueError):
         raise SpecialistPackageError(
             f"{label} path is missing or escapes the project directory"

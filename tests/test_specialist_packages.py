@@ -29,6 +29,7 @@ from gabby.knowledge import Document
 from gabby.specialist_packages import (
     SpecialistPackageError,
     _load_json_index,
+    _resolve_local_file,
     _safe_member_name,
     _safe_relative,
     inspect_specialist_package,
@@ -157,6 +158,17 @@ def test_package_inspection_rejects_path_traversal_and_checksum_mismatch(tmp_pat
             target.writestr(item, contents)
     with pytest.raises(SpecialistPackageError, match="checksum mismatch"):
         inspect_specialist_package(tampered)
+
+
+def test_local_package_file_containment_uses_canonical_root(tmp_path: Path) -> None:
+    root = tmp_path / "package"
+    (tmp_path / "alias-component").mkdir(parents=True)
+    root.mkdir()
+    target = root / "agent.yaml"
+    target.write_text("format: gabby-agent/v1\n", encoding="utf-8")
+    aliased_root = tmp_path / "alias-component" / ".." / "package"
+
+    assert _resolve_local_file(aliased_root, "agent.yaml", "agent") == target.resolve()
 
 
 @pytest.mark.parametrize(

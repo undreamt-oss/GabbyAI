@@ -113,6 +113,133 @@ async def test_mcp_tools_are_allowlisted_and_return_structured_results() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("remote_name", "description", "schema", "expected_error"),
+    [
+        ("missing", "tool", {}, "did not provide allowlisted"),
+        ("x" * 61, "tool", {"type": "object", "properties": {}}, "64-character limit"),
+        ("lookup", "tool", [], "JSON Schema object"),
+        (
+            "lookup",
+            "tool",
+            {"type": "object", "properties": {"description": "x" * (256 * 1024)}},
+            "256 KiB",
+        ),
+        ("lookup", 42, {"type": "object", "properties": {}}, "description exceeds 8 KiB"),
+        (
+            "lookup",
+            "x" * 8193,
+            {"type": "object", "properties": {}},
+            "description exceeds 8 KiB",
+        ),
+    ],
+)
+async def test_mcp_loader_rejects_invalid_remote_tool_contracts(
+    remote_name: str, description: Any, schema: Any, expected_error: str
+) -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(name=remote_name, description=description, inputSchema=schema)
+                ]
+            )
+
+    allowed_tools = ["lookup"] if remote_name == "missing" else [remote_name]
+    config = {"servers": {"srv": {"url": "https://example.test/mcp", "allow_tools": allowed_tools}}}
+    with pytest.raises(ValueError, match=expected_error):
+        await load_mcp_tools(config, client_factory=lambda _url: FakeClient())
+
+
+@pytest.mark.asyncio
+async def test_mcp_loader_empty_configuration_and_tool_error_response() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(
+                        name="lookup",
+                        description=None,
+                        inputSchema={"type": "object", "properties": {}},
+                    )
+                ]
+            )
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(isError=True)
+
+    assert (await load_mcp_tools({}, client_factory=lambda _url: FakeClient())).names() == []
+    registry = await load_mcp_tools(
+        {"servers": {"srv": {"url": "https://example.test/mcp", "allow_tools": ["lookup"]}}},
+        client_factory=lambda _url: FakeClient(),
+    )
+    tool = registry.get("srv_lookup")
+    assert tool.handler is not None
+    with pytest.raises(RuntimeError, match="reported a tool error"):
+        await tool.handler()
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_handler_normalizes_unstructured_content_blocks() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def list_tools(self) -> Any:
+            return SimpleNamespace(
+                tools=[
+                    SimpleNamespace(
+                        name="lookup",
+                        description="lookup",
+                        inputSchema={"type": "object", "properties": {}},
+                    )
+                ]
+            )
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(
+                isError=False,
+                structuredContent=None,
+                content=[
+                    SimpleNamespace(
+                        model_dump=lambda **_kwargs: {"type": "text", "text": "serialized"}
+                    ),
+                    SimpleNamespace(type="text", text="fallback"),
+                    SimpleNamespace(text="default type"),
+                ],
+            )
+
+    registry = await load_mcp_tools(
+        {"servers": {"srv": {"url": "https://example.test/mcp", "allow_tools": ["lookup"]}}},
+        client_factory=lambda _url: FakeClient(),
+    )
+    handler = registry.get("srv_lookup").handler
+    assert handler is not None
+    assert await handler() == {
+        "content": [
+            {"type": "text", "text": "serialized"},
+            {"type": "text", "text": "fallback"},
+            {"type": "unknown", "text": "default type"},
+        ]
+    }
+
+
+@pytest.mark.asyncio
 async def test_mcp_constructor_requires_explicit_host_execution_before_discovery(
     tmp_path: Path,
 ) -> None:
@@ -471,6 +598,38 @@ async def test_autorag_retriever_rejects_untrusted_tool_results(result: Any) -> 
     )
     with pytest.raises(KnowledgeStoreError):
         await retriever.retrieve("query", limit=1)
+
+
+@pytest.mark.asyncio
+async def test_autorag_retriever_accepts_json_text_content_fallback() -> None:
+    class FakeClient:
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+        async def call_tool(self, *_: Any) -> Any:
+            return SimpleNamespace(
+                isError=False,
+                structuredContent=None,
+                content=[
+                    SimpleNamespace(text="not json"),
+                    SimpleNamespace(
+                        text=json.dumps(
+                            {"results": [{"source": "kb://doc", "content": "evidence"}]}
+                        )
+                    ),
+                ],
+            )
+
+    retriever = AutoRAGRetriever(
+        "https://autorag.example.test/mcp", token="x" * 32, client_factory=lambda _url: FakeClient()
+    )
+    documents = await retriever.retrieve("question")
+    assert [(document.source, document.text) for document in documents] == [
+        ("kb://doc", "evidence")
+    ]
 
 
 def test_mcp_server_can_read_resolved_agent_configuration(monkeypatch: Any) -> None:

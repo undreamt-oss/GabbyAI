@@ -133,21 +133,74 @@ async def test_comparison_cli_runs_variants_and_writes_comparison_report(
             "format: gabby-evaluation-comparison/v1\ndataset: data.jsonl\nvariants: [a]\n",
             "between 2 and 8 variants",
         ),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: cases.jsonl\n"
+            "variants: [null, {id: second, agent: other.yaml}]\n",
+            "variant 1 has unknown fields or is not an object",
+        ),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: cases.jsonl\n"
+            "variants: [{id: first, agent: one.yaml, unexpected: true}, "
+            "{id: second, agent: two.yaml}]\n",
+            "variant 1 has unknown fields or is not an object",
+        ),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: cases.jsonl\n"
+            "variants: [{id: 'bad id', agent: one.yaml}, {id: second, agent: two.yaml}]\n",
+            "id must be a short identifier",
+        ),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: cases.jsonl\n"
+            "variants: [{id: same, agent: one.yaml}, {id: same, agent: two.yaml}]\n",
+            "id 'same' is repeated",
+        ),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: cases.jsonl\n"
+            "variants: [{id: first, agent: one.yaml, knowledge_db: db.sqlite, "
+            "knowledge_base: named}, {id: second, agent: two.yaml}]\n",
+            "must choose knowledge_db or knowledge_base",
+        ),
+        (
+            "format: gabby-evaluation-comparison/v1\ndataset: cases.jsonl\n"
+            "variants: [{id: first, agent: one.yaml, knowledge_base: 3}, "
+            "{id: second, agent: two.yaml}]\n",
+            "knowledge_base must be a name",
+        ),
     ],
 )
 async def test_comparison_cli_rejects_invalid_manifests(
-    tmp_path: Path, contents: str, message: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: str, message: str
 ) -> None:
     import argparse
 
     import gabby.cli as cli_module
 
+    monkeypatch.setattr(cli_module, "load_agent", lambda _path: SimpleNamespace(model={}))
+    (tmp_path / "cases.jsonl").write_text(
+        '{"id":"case","input":"question","expected_output":"answer"}\n',
+        encoding="utf-8",
+    )
     manifest = tmp_path / "comparison.yaml"
     manifest.write_text(contents, encoding="utf-8")
     with pytest.raises(ConfigError, match=message):
         await cli_module._run_comparison_command(
             argparse.Namespace(config=manifest, trusted_key=[], trusted_key_dir=None, output=None)
         )
+
+
+@pytest.mark.parametrize(
+    "contents",
+    ["not json", "{}", '{"pass_rate":true}', '{"score":"0.7"}', '{"score":NaN}'],
+)
+def test_evaluation_baseline_rejects_invalid_or_non_finite_scores(
+    tmp_path: Path, contents: str
+) -> None:
+    from gabby.cli import _load_evaluation_baseline
+
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(contents, encoding="utf-8")
+    with pytest.raises(ValueError):
+        _load_evaluation_baseline(baseline)
 
 
 def test_cli_typer_help_lists_guided_and_existing_commands(
