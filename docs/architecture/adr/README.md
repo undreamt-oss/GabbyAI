@@ -110,6 +110,7 @@ decisions and do not imply that their specialized parsers remain in the runtime.
 - [Validated structured agent output](0086-validated-structured-agent-output.md)
 - [Shared skill revocation store contract](0087-shared-skill-revocation-store-contract.md)
 - [Superseded: Bounded Jupyter Notebook ingestion](0088-bounded-jupyter-notebook-ingestion.md)
+- [Optional local Hugging Face PEFT adapter inference](0089-local-peft-adapter-inference.md)
 - [Native Anthropic Messages provider](0090-anthropic-messages-provider.md)
 - [Bounded parallel tool dispatch](0091-bounded-parallel-tool-dispatch.md)
 - [Reusable SQLite approval audit adapter](0093-reusable-sqlite-approval-audit.md)

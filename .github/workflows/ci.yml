@@ -48,7 +48,9 @@ jobs:
       - if: runner.os == 'Windows'
         run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --extra windows-sandbox --python '${{ matrix.python-version }}'
       - if: runner.os == 'Linux'
-        run: uv run --no-sync pytest tests --cov=gabby --cov-report=term-missing --junitxml=pytest-results.xml
+        run: uv run --no-sync pytest tests --cov=gabby --cov-report=term-missing --cov-report=json:coverage.json --junitxml=pytest-results.xml
+      - if: runner.os == 'Linux'
+        run: uv run --no-sync python scripts/check_coverage.py coverage.json
       - if: runner.os != 'Linux'
         run: uv run --no-sync pytest tests --junitxml=pytest-results.xml
       - name: Upload platform test results
@@ -118,7 +120,6 @@ jobs:
       - run: uv run --no-sync mypy --python-version '${{ matrix.python-version }}' src/gabby tests scripts examples
       - run: uv run --no-sync python scripts/check_license_headers.py
       - run: uv run --no-sync python scripts/check_workflows.py
-      - run: uv run --no-sync python scripts/check_scorecard.py
       - run: uv run --no-sync python scripts/check_documentation.py
       - run: uv run --no-sync pytest
       - run: uv build --out-dir dist

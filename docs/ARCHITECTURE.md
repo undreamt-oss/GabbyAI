@@ -15,7 +15,11 @@ Copyright 2026-present Gabby Contributors.
 
 # GabbyAI: Governed Agent Execution Runtime
 
-**Status:** living architecture document for the unpublished v0.1.0b7 beta candidate. Accepted decisions and known limitations are recorded in the ADRs, [capability classification](FEATURES.md#capability-classification), roadmap, and [project scorecard](PROJECT_SCORECARD.md). The declared package version in this tree is `0.1.0b7`; public extension contracts may change before v1.0. See the [v0.1.x policy](API_STABILITY.md) and [extension API policy](EXTENSIONS.md).
+This document describes the runtime boundary and current architecture. Design decisions are recorded
+in the [architecture decision records](architecture/adr/README.md); supported and experimental
+capabilities are classified in the [feature catalog](FEATURES.md#capability-classification). Public
+extension contracts follow the [v0.1.x API stability policy](API_STABILITY.md) and
+[extension policy](EXTENSIONS.md).
 
 ## Product boundary
 
@@ -51,9 +55,10 @@ and how separate users or tenants are isolated.
 Agent instructions, skills, and host-provided preferences or reference material shape the model's
 response. GabbyAI carries this context into the run and enforces configured controls over tools and
 execution. Optional output and persona verifiers can reject responses that fail their configured
-checks. The model still generates the content; GabbyAI does not train models, modify model weights, or
-load model adapters. A container isolates execution; it does not by itself make agent development
-reproducible or reversible.
+checks. The model still generates the content. Training is outside the request runtime; the separate
+[specialist workflow](SPECIALIST_DEVELOPMENT.md) supports local SFT LoRA/QLoRA training and
+text-only inference with compatible adapters. A container isolates execution; it does not by itself
+make agent development reproducible or reversible.
 
 ## Proposed component model
 
@@ -270,7 +275,10 @@ Sandboxed runs add a best-effort final `sandbox_resource_usage` trace event when
 
 Provider interface: complete/stream with structured messages, tool calls, usage, cancellation, and timeout. Built-in OpenAI-compatible, Ollama, Hugging Face, Anthropic, and Gemini adapters require HTTPS for remote endpoints and permit HTTP only on loopback; custom providers own their transport security. Anthropic uses the native Messages API, translates system and tool-result messages, and normalizes streamed text and tool-input events. Gemini uses GenerateContent REST, translates function calling, and round-trips provider IDs and thought signatures needed by stateless multi-step calls. Mock transport tests cover provider contracts; live compatibility with Ollama, hosted providers, and individual model/provider combinations remains unverified. Tool interface: validated arguments, structured result/error, cancellation, and execution limits. Host-trusted handlers can opt into request-scoped `ToolContext`, with a construction-validated allowlist of environment resources and a cooperative cancellation token, both excluded from model arguments; see [ADR 0030](architecture/adr/0030-scoped-tool-context.md) and [ADR 0037](architecture/adr/0037-cooperative-tool-cancellation.md). Tools marked `requires_approval=True` pause at an injectable host-owned async approval handler; without a handler they are denied. The consumer owns approval UX and persistence. Approval runs within the execution deadline and emits stream and trace events. Verifiers implement the typed `Verifier` protocol and return `VerificationResult` values, which are validated and recorded in response metadata and traces; see [ADR 0010](architecture/adr/0010-typed-verifier-contract.md). An optional injected `Planner` can return a bounded structured plan that is passed as advisory context; the existing reactive tool loop remains the default and enforces all policies. `Agent` also accepts an optional async `Tracer` that receives ordered event snapshots; the existing run trace remains in the result, and exporter failures are bounded and fail-open. The host owns telemetry credentials, transport, retention, and deletion. See [ADR 0023](architecture/adr/0023-injectable-event-tracer.md). Other replaceable interfaces: environment, skill resolver/selector, tool registry, retriever, reranker, policy engine, sandbox, and storage.
 
-GabbyAI does not train models, modify model weights, or load model adapters. Character instructions guide the model response; runtime policies enforce tool access and execution boundaries. The former adapter-loading decision is recorded as superseded in the [ADR index](architecture/adr/README.md).
+The request runtime does not train models during execution. The separate specialist workflow supports
+optional local adapter training and text-only inference. Character instructions guide model
+responses; runtime policies enforce tool access and execution boundaries. The earlier adapter-loading
+decision is recorded as superseded in the [ADR index](architecture/adr/README.md).
 
 Use explicit capability checks and stable error types. The `/v1` OpenAPI contract has typed greeting, run request, result, trace-event, and execution-error schemas. Authentication errors still use FastAPI's standard HTTP error envelope. Avoid passing arbitrary dictionaries between core modules when a public type can make the contract clear. Public extension compatibility follows the pre-1.0 policy in [ADR 0009](architecture/adr/0009-pre-1-0-extension-api-policy.md) and [the extension guide](EXTENSIONS.md).
 
@@ -316,13 +324,13 @@ responses by default. HTTP callers can set `include_trace: true` to include the 
 keeping the trace ID; this does not disable an injected host tracer. Text model calls pass through a
 default payload filter that redacts common email, phone, and token patterns from outbound requests
 and user-facing response text and blocks simple direct instruction-override attempts in user or
-tool content. Plain-text stream fragments are redacted without parsing each fragment as a complete
-JSON document. JSON-shaped streamed responses are buffered and filtered once complete so JSON keys
-and structure are handled consistently. Plain-text patterns split across deltas may evade
-redaction. Host-supplied response filters run on the complete response before text or tool arguments
-are emitted. These heuristics do not guarantee PII
-removal or detect every prompt injection, and do not replace data classification or provider
-controls. Ordinary built-in events record metadata such as input length, context keys, skill and
+tool content. The default filter retains trailing text candidates and phone-like runs across
+provider deltas, redacting them only once complete; structured JSON responses are buffered and
+filtered as complete values. This can delay the final word or a phone-like run, but ordinary safe
+text continues to stream. Host-supplied response filters run on the complete response before text
+or tool arguments are emitted. These heuristics do not guarantee PII removal or detect every prompt
+injection, and do not replace data classification or provider controls. Ordinary built-in events
+record metadata such as input length, context keys, skill and
 tool names, argument keys, retrieval source identifiers, timing, and usage, rather than raw prompts,
 context values, tool arguments, or tool results. When planning is enabled, the trace includes each
 structured plan and plan revision.
@@ -351,10 +359,11 @@ default.
 
 ## Current limitations
 
-GabbyAI is pre-1.0 and is not certified for production use. The [roadmap](ROADMAP_DETAILS.md) and
-[project scorecard](PROJECT_SCORECARD.md) track current evidence and known gaps. Cross-platform live
-sandbox enforcement has been verified only on Linux with Docker and Podman; Windows and macOS
-acceptance remains outstanding. Live model and reranking provider checks are also outstanding.
+GabbyAI is pre-1.0 beta software. The host must validate its own deployment, including provider
+behavior, identity and tenant boundaries, network controls, persistence, and observability. The
+repository's automated checks cover only the environments and cases they execute. See the
+[operations guide](OPERATIONS.md), [threat model](THREAT_MODEL.md), and
+[release validation guide](CI.md) for responsibilities and validation scope.
 
 The design has concrete limits that hosts must account for: arbitrary injected Python handlers are
 host-trusted; sync callbacks already running in worker threads cannot be forcibly stopped; the API

@@ -62,6 +62,20 @@ the `application/json` media type; error responses retain their structured error
 The Python client exposes the same unauthenticated health check through `ahealth()` and `health()`;
 both return a typed `HealthResult`.
 
+## Choose a client by host environment
+
+These packages call a Gabby service; they do not host the Python runtime. Choose the SDK used by the
+trusted application that owns credentials and tenant mapping.
+
+| SDK | Recommended fit | Native integration pattern | Important boundary |
+|---|---|---|---|
+| TypeScript / Node.js | A Node backend-for-frontend, web application server, or JavaScript tool host | Consume SSE with async iteration and cancel requests with `AbortSignal` | Keep service tokens in the trusted server, not browser-delivered code |
+| Go | A backend service, worker, or operational integration | Propagate deadlines and shutdown through `context.Context`; configure the standard `http.Client` | The host chooses retry behavior and interprets structured errors |
+| Rust | An async native service, CLI, or systems host | Configure `reqwest` transport and handle typed errors and async SSE events | This crate is not currently `no_std`, embedded, or WebAssembly compatible |
+
+The host remains responsible for end-user authorization, tenant mapping, credential storage,
+approvals, and retry policy. The clients do not enforce the Python runtime's tool policy.
+
 The TypeScript, Go, and Rust clients support tenant-bound routes for run and stream requests. The
 Python client supports the same operations. Use the authenticated tenant ID and route name issued by
 the host; the SDK does not authenticate users or choose tenant identity. A configured model alias is
@@ -108,7 +122,10 @@ const tenantClient = new GabbyClient({
 const tenantResult = await tenantClient.run({ input: "Triage this ticket" });
 console.log(tenantResult.output);
 
-for await (const event of client.stream({ input: "Summarize this report" })) {
+for await (const event of client.stream(
+  { input: "Summarize this report" },
+  { signal: AbortSignal.timeout(60_000) },
+)) {
   if (event.type === "text_delta") process.stdout.write(String(event.data.text ?? ""));
 }
 
@@ -128,19 +145,22 @@ client, err := gabby.New("https://agents.example.com", "support-agent")
 if err != nil { panic(err) }
 client.Token = os.Getenv("GABBY_API_TOKEN")
 client.MaxResponseBytes = 8 << 20
-health, err := client.Health(ctx)
+health, err := client.Health(context.Background())
 if err != nil { return err }
 fmt.Println(health.Status)
-greeting, err := client.Greeting(ctx)
+greeting, err := client.Greeting(context.Background())
 if err != nil { return err }
 if greeting != nil { fmt.Println(*greeting) }
-result, err := client.Run(ctx, gabby.Request{Input: "Triage this ticket"})
+runCtx, cancelRun := context.WithTimeout(context.Background(), 30*time.Second)
+result, err := client.Run(runCtx, gabby.Request{Input: "Triage this ticket"})
+cancelRun()
 if err != nil { return err }
 fmt.Println(result.Output)
 
-events, streamErrors, err := client.Stream(ctx,
+streamCtx, cancelStream := context.WithTimeout(context.Background(), 30*time.Second)
+events, streamErrors, err := client.Stream(streamCtx,
 	gabby.Request{Input: "Summarize this report"}, "request-42", "")
-if err != nil { return err }
+if err != nil { cancelStream(); return err }
 var lastEventID string
 for events != nil || streamErrors != nil {
 	select {
@@ -151,21 +171,33 @@ for events != nil || streamErrors != nil {
 		if !ok { streamErrors = nil; continue }
 		if streamErr != nil {
 			// Reconnect with the same request and key, and lastEventID.
+			cancelStream()
 			return streamErr
 		}
 	}
 }
-resumedEvents, resumedErrors, err := client.Stream(ctx,
+cancelStream()
+resumeCtx, cancelResume := context.WithTimeout(context.Background(), 30*time.Second)
+resumedEvents, resumedErrors, err := client.Stream(resumeCtx,
 	gabby.Request{Input: "Summarize this report"}, "request-42", lastEventID)
-if err != nil { return err }
-_ = resumedEvents
-_ = resumedErrors
+if err != nil { cancelResume(); return err }
+for resumedEvents != nil || resumedErrors != nil {
+	select {
+	case event, ok := <-resumedEvents:
+		if !ok { resumedEvents = nil; continue }
+		lastEventID = event.ID
+	case streamErr, ok := <-resumedErrors:
+		if !ok { resumedErrors = nil; continue }
+		if streamErr != nil { cancelResume(); return streamErr }
+	}
+}
+cancelResume()
 
 tenantClient, err := gabby.NewForRoute("https://agents.example.com", "team-7", "support")
 if err != nil { return err }
 tenantClient.ModelAlias = "fast"
 tenantClient.Token = os.Getenv("GABBY_API_TOKEN")
-tenantResult, err := tenantClient.Run(ctx, gabby.Request{Input: "Triage this ticket"})
+tenantResult, err := tenantClient.Run(context.Background(), gabby.Request{Input: "Triage this ticket"})
 if err != nil { return err }
 fmt.Println(tenantResult.Output)
 ```

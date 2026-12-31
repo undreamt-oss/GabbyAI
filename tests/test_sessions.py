@@ -35,6 +35,53 @@ from gabby import (
 )
 
 
+@pytest.mark.parametrize(
+    "path,timeout",
+    [
+        ("", 5.0),
+        (":memory:", 5.0),
+        ("sessions.sqlite3", 0),
+        ("sessions.sqlite3", 31),
+        ("sessions.sqlite3", True),
+        ("sessions.sqlite3", float("nan")),
+    ],
+)
+def test_sqlite_session_store_rejects_invalid_configuration(path: str, timeout: Any) -> None:
+    with pytest.raises(ValueError):
+        SQLiteSessionStore(path, busy_timeout_seconds=timeout)
+
+
+@pytest.mark.asyncio
+async def test_sqlite_session_store_reports_corrupt_payload_and_missing_versioned_rows(
+    tmp_path: Any,
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from gabby.sessions import SessionNotFoundError, SessionStoreError
+
+    database = tmp_path / "invalid-session.sqlite3"
+    store = SQLiteSessionStore(database)
+    record = await SessionManager(store).create(session_id="corrupt")
+
+    def corrupt_payload() -> None:
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute(
+                "UPDATE gabby_sessions SET payload = ? WHERE session_id = ?", ("{bad", "corrupt")
+            )
+
+    await asyncio.to_thread(corrupt_payload)
+    with pytest.raises(SessionStoreError, match="invalid"):
+        await store.get("corrupt")
+    with pytest.raises(SessionNotFoundError):
+        await store.delete("missing", expected_version=1)
+    with pytest.raises(SessionNotFoundError):
+        await store.update(
+            record.model_copy(update={"session_id": "missing", "version": 2}),
+            expected_version=1,
+        )
+
+
 @pytest.mark.asyncio
 async def test_session_lifecycle_persists_bounded_history_and_state(tmp_path: Any) -> None:
     database = tmp_path / "sessions.sqlite3"

@@ -141,6 +141,7 @@ _BUILTIN_MODEL_PROVIDERS = frozenset(
         "openai_compatible",
         "ollama",
         "huggingface",
+        "huggingface_peft",
         "anthropic",
         "gemini",
     }
@@ -174,7 +175,40 @@ def validate_model_credentials(model: Mapping[str, Any], *, provider: str | None
     removed_adapter_fields = sorted({"adapter_id", "adapter_revision"}.intersection(model))
     if removed_adapter_fields:
         names = ", ".join(f"model.{name}" for name in removed_adapter_fields)
-        raise ConfigError(f"{names} are unsupported; GabbyAI does not load or apply model adapters")
+        raise ConfigError(
+            f"{names} are unsupported; use model.adapter_path with provider 'huggingface_peft'"
+        )
+    adapter_path = model.get("adapter_path")
+    if selected_provider == "huggingface_peft":
+        unsupported_local_options = sorted({"base_url", "headers"}.intersection(model))
+        if unsupported_local_options:
+            names = ", ".join(f"model.{name}" for name in unsupported_local_options)
+            raise ConfigError(f"{names} do not apply to the local 'huggingface_peft' provider")
+        if not isinstance(adapter_path, str) or not adapter_path.strip():
+            raise ConfigError("'model.adapter_path' is required for provider 'huggingface_peft'")
+        revision = model.get("revision")
+        if revision is not None and (not isinstance(revision, str) or not revision.strip()):
+            raise ConfigError("'model.revision' must be a non-empty string when provided")
+        device_map = model.get("device_map", "auto")
+        if not isinstance(device_map, str) or not device_map.strip():
+            raise ConfigError("'model.device_map' must be a non-empty string")
+        dtype = model.get("dtype", "auto")
+        if not isinstance(dtype, str) or dtype not in {
+            "auto",
+            "float16",
+            "bfloat16",
+            "float32",
+        }:
+            raise ConfigError("'model.dtype' must be auto, float16, bfloat16, or float32")
+        max_new_tokens = model.get("max_new_tokens", 512)
+        if (
+            isinstance(max_new_tokens, bool)
+            or not isinstance(max_new_tokens, int)
+            or not 1 <= max_new_tokens <= 8192
+        ):
+            raise ConfigError("'model.max_new_tokens' must be an integer from 1 through 8192")
+    elif adapter_path is not None:
+        raise ConfigError("'model.adapter_path' is supported only by provider 'huggingface_peft'")
     if selected_provider == "anthropic" and "max_tokens" in model:
         max_tokens = model["max_tokens"]
         if (

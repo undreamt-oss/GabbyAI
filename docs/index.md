@@ -52,17 +52,18 @@ limitations under the License.
 Copyright 2026-present Gabby Contributors.
 -->
 
-## Project status
+## Release and compatibility
 
-::: warning Unpublished v0.1.0b7 beta candidate
-This tree declares `0.1.0b7` as a beta candidate; the stable version has not been tagged or published.
-Public extension APIs may change before 1.0. Tests and static checks cover only the behaviors they
-exercise. Review the [API stability policy](/API_STABILITY), [threat model](/THREAT_MODEL) and
-[readiness scorecard](/PROJECT_SCORECARD) when evaluating GabbyAI for a deployment.
-:::
+GabbyAI is pre-1.0 beta software. The source version is declared in `pyproject.toml`; check the
+[release notes](/CHANGELOG) for the exact version and changes. The [API stability policy](/API_STABILITY)
+identifies beta-supported interfaces and separates them from experimental extensions. Automated
+validation is scoped to documented checks and does not certify a deployment. Review the
+[threat model](/THREAT_MODEL), [operations guide](/OPERATIONS), and [release validation](/CI) before
+deployment.
 
 ## More to explore
 
+- [Specialist development workflow](/SPECIALIST_DEVELOPMENT)
 - [Knowledge and evaluation](/FEATURES#knowledge-retrieval-and-evaluation), [examples](/EXAMPLES), and [starter bundles](/STARTER_BUNDLES)
 - [Runtime integrations](/INTEGRATIONS), [language SDKs](https://github.com/undreamt-oss/gabby/tree/main/sdks), and [host-orchestrated pipelines](/HOST_ORCHESTRATED_PIPELINES)
 - [Contributing guide](/CONTRIBUTING) and [architecture decisions](/architecture/adr/README)

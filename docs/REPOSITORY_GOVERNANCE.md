@@ -27,29 +27,24 @@ and OIDC-backed PyPI Trusted Publishing. Project-specific workflows can add chec
 GabbyAI's agent, sandbox, and provider boundaries. They should preserve least-privilege permissions,
 review, supply-chain, and release controls.
 
-## Recommended default-branch rules
+## Default-branch protection
 
-Protect the default branch with an active ruleset and keep its bypass list empty during normal
-operation. Limit emergency bypass access to maintainers and document each use in the related
-incident or release record.
+Use an active ruleset for the default branch and keep its bypass list empty during normal operation.
+Limit emergency bypass access to maintainers and document each use in the relevant incident or
+release record. The ruleset should:
 
-| Rule | Policy | Reason |
-| --- | --- | --- |
-| Require a pull request | Enabled | Changes receive review and automated evidence before merging. |
-| Require status checks | Enabled after CI reports stable check names | Each change must pass the Python/platform matrix and quality gates. |
-| Block force pushes and deletion | Enabled | Reviewed history and release references remain auditable. |
-| Require linear history | Enable if squash or rebase merging is the project norm | Keeps the public history straightforward to review. |
-| Require code-owner review | Require review from the GabbyAI maintainers named in `.github/CODEOWNERS` | Keeps review ownership with this repository's maintainers. |
-| Require signed commits | Adopt progressively | Signing adds provenance but needs a documented contributor setup. |
-| Require deployments or merge queue | Disabled until a real environment or queue is maintained | Do not require checks that have no reproducible service behind them. |
+- require pull requests and review from a maintainer or designated code owner;
+- require the stable CI checks reported by GitHub, including the supported-Python matrix and quality
+  jobs;
+- block force pushes and branch deletion;
+- require linear history when it matches the repository's merge strategy; and
+- require signed commits, deployments, or a merge queue only when contributor instructions and the
+  corresponding verification service are maintained.
 
-After CI is installed, open a successful pull request and select the exact status-check names shown
-by GitHub. Do not guess check names. Require the Python 3.11, 3.12, 3.13, and 3.14 quality jobs;
-enable CodeQL and Scorecard as merge checks only after their pull-request results are reliable.
-Repository settings cannot be enforced by workflow files alone. Confirm each configured code owner
-(user or team) exists and has the required repository access before making code-owner approval a
-required rule.
-Track this and other repository-owned controls in the [maintainer handoff](HANDOFF.md).
+Use the exact job names reported by GitHub after a successful pull request. Require CodeQL and
+OpenSSF Scorecard only when their pull-request results are reliable. Workflow files do not enforce
+repository rulesets; verify branch protection, code-owner access, and release-environment policies
+in GitHub settings.
 
 ## Workflow and supply-chain policy
 

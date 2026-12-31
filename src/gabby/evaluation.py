@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -37,6 +38,8 @@ MAX_EVALUATION_EXPECTATIONS = 10_000
 MAX_REPORTED_TOOL_CALLS = 20
 MAX_REPORTED_TOOL_NAME_CHARS = 64
 MAX_EVALUATION_REPEATS = 100
+MAX_EXPECTED_CITATIONS_PER_CASE = 100
+_SOURCE_CITATION = re.compile(r"\[source:([^\]\r\n]{1,256})\]")
 _NO_STRUCTURED_EXPECTATION = object()
 _CASE_FIELDS = frozenset(
     {
@@ -54,6 +57,7 @@ _CASE_FIELDS = frozenset(
         "expected_recovery_success",
         "expected_structured_output",
         "expected_contains",
+        "expected_citations",
         "required_tools",
         "forbidden_tools",
     }
@@ -75,6 +79,7 @@ class EvaluationCase:
     metadata: dict[str, Any] = field(default_factory=dict)
     expected_output: str | None = None
     expected_contains: tuple[str, ...] = ()
+    expected_citations: tuple[str, ...] | None = None
     required_tools: tuple[str, ...] = ()
     forbidden_tools: tuple[str, ...] = ()
     expected_structured_output: Any = field(default=_NO_STRUCTURED_EXPECTATION, repr=False)
@@ -163,6 +168,26 @@ class EvaluationCase:
                 not isinstance(value, str) or not value for value in values
             ):
                 raise EvaluationError(f"{name} must be a tuple of non-empty strings")
+        if self.expected_citations is not None:
+            if not isinstance(self.expected_citations, tuple) or any(
+                not isinstance(value, str)
+                or not value.strip()
+                or len(value) > 256
+                or "]" in value
+                or "\n" in value
+                or "\r" in value
+                for value in self.expected_citations
+            ):
+                raise EvaluationError(
+                    "expected_citations must be a tuple of source labels without closing brackets"
+                )
+            if len(self.expected_citations) > MAX_EXPECTED_CITATIONS_PER_CASE:
+                raise EvaluationError(
+                    "expected_citations may contain at most "
+                    f"{MAX_EXPECTED_CITATIONS_PER_CASE} labels"
+                )
+            if len(set(self.expected_citations)) != len(self.expected_citations):
+                raise EvaluationError("expected_citations must not repeat source labels")
         if not (
             self.expected_output is not None
             or self.expected_error_type is not None
@@ -172,6 +197,7 @@ class EvaluationCase:
             or self.expected_escalation_triggered is not None
             or self.expected_recovery_success is not None
             or self.expected_contains
+            or self.expected_citations is not None
             or self.expected_structured_output is not _NO_STRUCTURED_EXPECTATION
             or self.required_tools
             or self.forbidden_tools
@@ -187,6 +213,7 @@ class EvaluationCase:
             + int(self.expected_recovery_success is not None)
             + int(self.expected_structured_output is not _NO_STRUCTURED_EXPECTATION)
             + len(self.expected_contains)
+            + (len(self.expected_citations) if self.expected_citations is not None else 0)
             + len(self.required_tools)
             + len(self.forbidden_tools)
         )
@@ -238,6 +265,10 @@ class EvaluationCaseResult:
     expected_recovery_success: bool | None = None
     recovery_succeeded: bool | None = None
     expected_escalation_triggered: bool | None = None
+    expected_citation_count: int | None = None
+    cited_citation_count: int | None = None
+    retrieved_source_count: int | None = None
+    supported_citation_count: int | None = None
 
     @property
     def passed(self) -> bool:
@@ -278,6 +309,27 @@ class EvaluationCaseResult:
             "tier2_violation_detected": self.tier2_violation_detected,
             "expected_recovery_success": self.expected_recovery_success,
             "recovery_succeeded": self.recovery_succeeded,
+            "citation_support": (
+                {
+                    "expected_source_count": self.expected_citation_count,
+                    "cited_source_count": self.cited_citation_count,
+                    "retrieved_source_count": self.retrieved_source_count,
+                    "supported_citation_count": self.supported_citation_count,
+                    "citation_recall": (
+                        self.supported_citation_count / self.expected_citation_count
+                        if self.expected_citation_count
+                        and self.supported_citation_count is not None
+                        else (1.0 if self.expected_citation_count == 0 else None)
+                    ),
+                    "citation_precision": (
+                        self.supported_citation_count / self.cited_citation_count
+                        if self.cited_citation_count and self.supported_citation_count is not None
+                        else (1.0 if self.cited_citation_count == 0 else None)
+                    ),
+                }
+                if self.expected_citation_count is not None
+                else None
+            ),
         }
 
 
@@ -416,6 +468,22 @@ class EvaluationReport:
             "success_rate": successful / len(outcomes) if outcomes else None,
         }
 
+    @property
+    def citation_support_metrics(self) -> dict[str, float | int | None]:
+        """Score human-labeled expected citations against emitted and retrieved sources."""
+        assessed = [result for result in self.results if result.expected_citation_count is not None]
+        expected = sum(result.expected_citation_count or 0 for result in assessed)
+        cited = sum(result.cited_citation_count or 0 for result in assessed)
+        supported = sum(result.supported_citation_count or 0 for result in assessed)
+        return {
+            "assessed_runs": len(assessed),
+            "expected_sources": expected,
+            "emitted_sources": cited,
+            "supported_sources": supported,
+            "citation_recall": supported / expected if expected else (1.0 if assessed else None),
+            "citation_precision": supported / cited if cited else (1.0 if assessed else None),
+        }
+
     def as_dict(self) -> dict[str, Any]:
         """Return aggregate metrics and per-case checks as JSON-ready data."""
         return {
@@ -432,6 +500,7 @@ class EvaluationReport:
             "escalation_metrics": self.escalation_metrics,
             "verification_metrics": self.verification_metrics,
             "recovery_metrics": self.recovery_metrics,
+            "citation_support": self.citation_support_metrics,
             "repeat_count": self.repeat_count,
             "model_id": self.model_id,
             "configuration_versions": list(self.configuration_versions),
@@ -537,6 +606,11 @@ def load_evaluation_dataset(path: str | Path) -> tuple[EvaluationCase, ...]:
                 expected_contains=_string_tuple(
                     value.get("expected_contains", []), "expected_contains"
                 ),
+                expected_citations=(
+                    _string_tuple(value["expected_citations"], "expected_citations")
+                    if "expected_citations" in value
+                    else None
+                ),
                 required_tools=_string_tuple(value.get("required_tools", []), "required_tools"),
                 forbidden_tools=_string_tuple(value.get("forbidden_tools", []), "forbidden_tools"),
             )
@@ -592,6 +666,7 @@ async def evaluate_agent(
             + int(case.expected_recovery_success is not None)
             + int(case.expected_structured_output is not _NO_STRUCTURED_EXPECTATION)
             + len(case.expected_contains)
+            + (len(case.expected_citations) if case.expected_citations is not None else 0)
             + len(case.required_tools)
             + len(case.forbidden_tools)
         )
@@ -648,6 +723,14 @@ async def evaluate_agent(
                         expected_fallback_applied=case.expected_fallback_applied,
                         expected_escalation_triggered=case.expected_escalation_triggered,
                         expected_recovery_success=case.expected_recovery_success,
+                        expected_citation_count=(
+                            len(case.expected_citations)
+                            if case.expected_citations is not None
+                            else None
+                        ),
+                        cited_citation_count=0 if case.expected_citations is not None else None,
+                        retrieved_source_count=0 if case.expected_citations is not None else None,
+                        supported_citation_count=0 if case.expected_citations is not None else None,
                         repetition=repetition,
                     )
                 )
@@ -665,6 +748,8 @@ async def evaluate_agent(
             tier2_violation_detected = _tier2_violation_detected(result.trace.events)
             fallback_applied = _has_event(result.trace.events, "verification_fallback")
             recovery_succeeded = _recovery_succeeded(result.trace.events)
+            retrieved_sources = _retrieved_source_labels(result.trace.events)
+            cited_sources = _cited_source_labels(result.output)
             checks: list[EvaluationCheck] = []
             if case.expected_error_type is not None:
                 checks.append(EvaluationCheck("expected_error_type", False))
@@ -722,6 +807,24 @@ async def evaluate_agent(
                 EvaluationCheck(f"contains:{index}", expected in result.output)
                 for index, expected in enumerate(case.expected_contains)
             )
+            if case.expected_citations is not None:
+                expected_sources = set(case.expected_citations)
+                checks.extend(
+                    (
+                        EvaluationCheck(
+                            "expected_citations_emitted",
+                            expected_sources.issubset(cited_sources),
+                        ),
+                        EvaluationCheck(
+                            "citations_match_human_labels",
+                            cited_sources.issubset(expected_sources),
+                        ),
+                        EvaluationCheck(
+                            "citations_were_retrieved",
+                            cited_sources.issubset(retrieved_sources),
+                        ),
+                    )
+                )
             checks.extend(
                 EvaluationCheck(f"required_tool:{index}", name in all_tool_calls)
                 for index, name in enumerate(case.required_tools)
@@ -776,6 +879,22 @@ async def evaluate_agent(
                     tier1_violation_detected=tier1_violation_detected,
                     tier2_violation_detected=tier2_violation_detected,
                     recovery_succeeded=recovery_succeeded,
+                    expected_citation_count=(
+                        len(case.expected_citations)
+                        if case.expected_citations is not None
+                        else None
+                    ),
+                    cited_citation_count=(
+                        len(cited_sources) if case.expected_citations is not None else None
+                    ),
+                    retrieved_source_count=(
+                        len(retrieved_sources) if case.expected_citations is not None else None
+                    ),
+                    supported_citation_count=(
+                        len(set(case.expected_citations) & cited_sources & retrieved_sources)
+                        if case.expected_citations is not None
+                        else None
+                    ),
                 )
             )
     configured_model = agent.definition.model.get("model") if isinstance(agent, Agent) else None
@@ -849,6 +968,25 @@ def _event_duration(events: Sequence[Any], kinds: set[str]) -> float | None:
 
 def _has_event(events: Sequence[Any], kind: str) -> bool:
     return any(event.kind == kind for event in events)
+
+
+def _retrieved_source_labels(events: Sequence[Any]) -> set[str]:
+    """Return bounded source labels recorded by the runtime retrieval trace."""
+    sources: set[str] = set()
+    for event in events:
+        if event.kind != "retrieval":
+            continue
+        values = event.details.get("sources")
+        if isinstance(values, list):
+            sources.update(
+                value for value in values if isinstance(value, str) and 0 < len(value) <= 256
+            )
+    return sources
+
+
+def _cited_source_labels(output: str) -> set[str]:
+    """Read distinct source labels from the explicit ``[source:LABEL]`` citation syntax."""
+    return {match.group(1) for match in _SOURCE_CITATION.finditer(output)}
 
 
 def _tier1_violation_detected(events: Sequence[Any]) -> bool:
@@ -1011,6 +1149,11 @@ def _case_size(case: EvaluationCase) -> int:
                         else {}
                     ),
                     "expected_contains": case.expected_contains,
+                    **(
+                        {"expected_citations": case.expected_citations}
+                        if case.expected_citations is not None
+                        else {}
+                    ),
                     "required_tools": case.required_tools,
                     "forbidden_tools": case.forbidden_tools,
                 },

@@ -30,8 +30,9 @@ product boundary.
   identity, tenant-specific resources, quotas, and workflow orchestration. See the
   [multi-tenant routing guide](MULTI_TENANT_ROUTING.md).
 - Hosted model integrations for OpenAI-compatible endpoints, Ollama, Hugging Face Inference
-  Providers, Anthropic Messages, and Gemini GenerateContent. GabbyAI does not train models, change
-  model weights, or load model adapters.
+  Providers, Anthropic Messages, and Gemini GenerateContent, plus optional local SFT LoRA/QLoRA
+  training and text-only inference for compatible PEFT adapters. Training applies to one existing
+  foundation model per run; it does not train a model from scratch.
 - Agent definitions and reusable skill packages, with deterministic or optional model-based skill
   selection, optional bounded planning, typed tool contracts, structured output validation, and
   explicit runtime policies.
@@ -55,10 +56,13 @@ The [feature catalog](FEATURES.md#capability-classification) classifies these as
 experimental, or host-owned. Availability in the repository is separate from the v0.1.x
 compatibility promise and from deployment acceptance.
 
-## Current boundaries
+## Product boundaries
 
-- GabbyAI does not provide model training, fine-tuning, PEFT adapters, or other model-weight
-  manipulation.
+- Fine-tuning workflows target one existing foundation model per run. GabbyAI provides bounded SFT
+  dataset preparation and validation, optional local LoRA/QLoRA training, adapter inspection, and
+  local text inference for compatible adapters. It does not train foundation models from scratch or
+  change their architecture. Knowledge stores remain independent of model providers and can be
+  connected to any compatible agent through the host's configured retrieval integration.
 - Built-in file ingestion accepts `.txt`, `.log`, `.md`, and `.markdown`. It does not include PDF,
   OCR, office-document, email, archive, or structured-data parsers. See
   [ADR 0125](architecture/adr/0125-plain-text-markdown-ingestion.md).
@@ -77,15 +81,14 @@ compatibility promise and from deployment acceptance.
   signing job runs with a publisher key. The warm pool and generated client APIs remain experimental.
   Repository code and release workflow configuration do not establish production acceptance.
 
-## Work to prioritize
+## Areas for future development
 
-1. Complete v0.1.0 release notes and operational guidance against the named v0.1.x compatibility
-   contract and the current supported-platform evidence.
-2. Run the configured cross-platform, SDK, live-sandbox, Compose, ingress, and release-publishing
-   gates; record the actual results and any unsupported combinations.
-3. Validate deployment-specific identity, tenant isolation, retrieval scoping, secrets, persistence,
-   and observability with the host application.
-4. Keep contract tests, examples, dependencies, and public claims aligned as fixes land.
+The project prioritizes improvements to the supported runtime, provider and knowledge integrations,
+deployment references, and developer experience. Compatibility, security, and operational changes
+are documented with the interfaces they affect. Integrations that require external services or
+platform-specific guarantees remain optional until their behavior is validated in the target
+environment. The roadmap is directional; release notes and API policies define what is available in
+each version.
 
 New capabilities should state their owner, trust boundary, lifecycle, limits, and failure behavior.
 Update the relevant user guide and architecture decision record whenever a change alters a public

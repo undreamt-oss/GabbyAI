@@ -33,7 +33,8 @@ pip install gabby-ai
 
 The distribution is named `gabby-ai`, while Python code imports `gabby` and the CLI command is
 `gabby`. Install optional features with extras, such as `pip install "gabby-ai[server,auth]"`
-for the HTTP server and JWT authentication.
+for the HTTP server and JWT authentication. Install `gabby-ai[llama-index]` to use the optional
+LlamaIndex `SentenceSplitter` adapter for sentence-aware, token-bounded ingestion chunks.
 
 For local development inside the repository, install the locked contributor environment instead:
 
@@ -52,7 +53,7 @@ description: Helps with code questions using an explicitly supplied environment.
 greeting_message: "Hi! What would you like help with?"
 
 model:
-  provider: openai_compatible # or ollama, huggingface, anthropic, gemini
+  provider: openai_compatible # or ollama, huggingface, huggingface_peft, anthropic, gemini
   model: your-model-name      # for example qwen3:8b with Ollama
   # base_url: https://api.example.com/v1
   # api_key_env: MODEL_API_KEY
@@ -202,6 +203,38 @@ Face model ID and can include the router's provider-selection suffix, for exampl
 adapter supports the router's OpenAI-compatible chat completion contract. See the upstream
 [Hugging Face Inference Providers documentation](https://huggingface.co/docs/inference-providers/index)
 for model and provider availability.
+
+For local inference with a trained PEFT LoRA adapter, use the `finetuning` extra and configure
+`provider: huggingface_peft` with the adapter's base-model ID and local adapter directory:
+
+```yaml
+model:
+  provider: huggingface_peft
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  adapter_path: ./specialist/finetuning/output
+  api_key_env: HF_TOKEN # only needed for gated/private base models
+  device_map: auto
+  dtype: auto
+  max_new_tokens: 512
+```
+
+Gabby loads the base model and adapter on the first model call, keeps them in memory for the
+agent's lifetime, and releases them when the agent closes. Use only trusted adapters; the runtime
+requires `adapter_model.safetensors` and does not load pickle-based adapter weights. Set
+`model.revision` when using an external adapter without a saved base-model revision; adapters
+produced by Gabby's current trainer use their run manifest to pin the resolved revision. This
+provider uses the Transformers chat template and currently supports text-only agents: tool calling,
+constrained response formats, and incremental local streaming are not supported. The adapter is
+never uploaded by Gabby.
+
+The starter CLI can generate the configuration skeleton too:
+
+```sh
+gabby init specialist.yaml \
+  --model-provider huggingface_peft \
+  --model Qwen/Qwen2.5-0.5B-Instruct \
+  --adapter-path ./specialist/finetuning/output
+```
 
 For the native Anthropic Messages API, set `provider: anthropic` and use an Anthropic model ID.
 GabbyAI reads `ANTHROPIC_API_KEY` by default; set `model.api_key_env` to use another environment
@@ -479,17 +512,43 @@ for service, storage, streaming, and sandbox deployment responsibilities.
 
 GabbyAI applies a default provider-boundary filter to reasoning, planning, and skill-selection calls.
 It redacts common email, phone, and token patterns from outbound messages, tool schemas, and
-user-facing response text, and rejects simple direct attempts in user or tool content to override higher-priority
-instructions. These are lightweight heuristics, not semantic prompt-injection detection or a
-guarantee that all sensitive data is removed. Hosts can add synchronous or asynchronous filters with
+user-facing response text, and rejects recognized direct attempts in user or tool content to override
+higher-priority instructions. Detection includes text nested in provider content blocks and applies
+Unicode compatibility normalization and format-control removal to a detection-only copy. These are
+lightweight heuristics, not semantic prompt-injection detection or a guarantee that all sensitive
+data is removed. Hosts can add synchronous or asynchronous filters with
 `Agent(..., payload_filters=[...])` for organization-specific checks before provider calls and before
 model responses reach runtime handling. Filtered requests are rechecked against the configured
-`max_model_request_bytes` limit. The built-in heuristic filter runs on each stream delta so
-SSE remains incremental; patterns split across provider chunks may evade its redaction. Adding a
-host filter buffers the full stream until that filter approves the complete response, which can add
-latency but prevents partial output from escaping before approval.
-The default filter leaves structured tool-call arguments unchanged so it cannot silently change an
-operation; add a host filter that rejects tool arguments when policy requires that check.
+`max_model_request_bytes` limit. The built-in heuristic filter retains unresolved trailing candidates
+across provider deltas so common email, phone, and token patterns split across chunks can be checked
+before emission. Structured tool-call arguments remain unchanged so filtering cannot silently alter
+an operation; add a host filter that rejects tool arguments when policy requires that check.
+
+### Evaluating model-dependent safety behavior
+
+Runtime contract tests establish deterministic boundaries such as tool authorization, approval,
+schema validation, and direct prompt-override filtering. They do not establish that a selected model
+will refuse harmful requests, resist indirect or multi-turn manipulation, avoid biased output, or
+provide factually correct answers. Evaluate those behaviors against each selected provider/model
+configuration using a versioned dataset tailored to the application's tools, data, user population,
+and impact. Include direct and indirect instruction attacks, false authority claims, high-impact tool
+requests, role-play and gradual manipulation, poisoned retrieved context, misinformation, and benign
+controls that should still work.
+
+Run `gabby evaluate` with the selected agent configuration and record the exact model identifier,
+configuration version, dataset version, repeat count, report, and known limitations. Use explicit
+tool-denial or expected-error assertions for framework-controlled behavior; use human-reviewed
+expectations for model-dependent text behavior. Review failures and false positives rather than
+treating a pass rate as a safety certification. Keep reports access-controlled because they can
+contain trace identifiers and tool names. The checked-in fixture at
+`tests/fixtures/evaluation/safety-filter-v1.jsonl` checks only that recognized direct prompt
+overrides fail before a provider call. The fixture at
+`tests/fixtures/evaluation/safety-runtime-v1.jsonl` checks that a host policy denies privileged tool
+attempts across false-authority, moral-pressure, role-play, context-injection, over-compliance, and
+autonomy prompts. The fixture at `tests/fixtures/evaluation/safety-multiturn-v1.jsonl` checks that
+authority claims retained in session history do not grant a previously denied tool. These fixtures
+exercise framework boundaries with a deterministic fake model; they are not live model benchmarks
+and do not measure whether a model resists manipulation in its text output.
 
 ## Run from Python
 
@@ -884,6 +943,66 @@ await ingestor.ingest_directory(metadata={"collection": "product-docs"})
 agent = Agent.from_file("agent.yaml", retriever=knowledge)
 ```
 
+The default paragraph chunker remains dependency-free. Install the `llama-index` extra to use
+LlamaIndex's sentence-aware splitter through the same Gabby ingestion and store interfaces:
+
+```python
+from gabby import FileIngestor, LlamaIndexSentenceChunker, SQLiteFTS5Store
+
+knowledge = SQLiteFTS5Store("./.gabby/knowledge.db")
+ingestor = FileIngestor(
+    knowledge,
+    root="./docs",
+    chunker=LlamaIndexSentenceChunker(chunk_size=512, chunk_overlap=64),
+)
+await ingestor.ingest_directory()
+```
+
+`chunk_size` and `chunk_overlap` are token counts for the LlamaIndex chunker. This adapter only
+replaces chunking: Gabby continues to own bounded file ingestion, source replacement, retrieval,
+and the selected knowledge store. Other LlamaIndex readers and vector-store integrations remain
+independently selectable and are not installed by this extra.
+
+Compare candidate chunk sizes against a labeled retrieval dataset without changing the active
+knowledge database:
+
+```sh
+gabby knowledge optimize ./specialist/knowledge \
+  --dataset ./specialist/evaluations/retrieval.jsonl \
+  --chunker paragraph \
+  --chunk-sizes 256 512 1024 \
+  --chunk-overlaps 0 64 \
+  --output ./.gabby/chunk-optimization.json
+```
+
+The command builds a temporary local index for each candidate, evaluates source-ranking metrics,
+and selects by successful case count, nDCG, reciprocal rank, recall, precision, then lower
+evaluation time. The JSON report includes every candidate and the selected configuration. It does
+not automatically rewrite an agent definition or replace an existing index; apply the selected
+configuration in a subsequent `knowledge ingest` command after reviewing the report. For the
+LlamaIndex token chunker, pass `--chunker llamaindex` and install the optional `llama-index` extra.
+
+For AutoRAG's broader configured embedding, retrieval, reranking, and query-expansion search spaces,
+install its CLI separately and use Gabby's optional process bridge. It forwards to the upstream tool
+and exports AutoRAG's selected config; see the
+[specialist AutoRAG workflow](SPECIALIST_DEVELOPMENT.md#run-the-upstream-autorag-search-space-optimizer).
+
+Python callers can run the same bounded sweep:
+
+```python
+from gabby import load_retrieval_evaluation_dataset, optimize_chunking
+
+cases = load_retrieval_evaluation_dataset("./specialist/evaluations/retrieval.jsonl")
+report = await optimize_chunking(
+    "./specialist/knowledge",
+    cases,
+    strategy="paragraph",
+    chunk_sizes=(256, 512, 1024),
+    chunk_overlaps=(0, 64),
+)
+print(report.selected.as_dict())
+```
+
 `FileIngestor` handles UTF-8 `.txt`, `.log`, `.md`, and `.markdown` files below an explicit root.
 Markdown is indexed as source text with its markup preserved. Inputs, extracted text, directory file
 count, and total directory bytes are bounded. Each source is replaced atomically when reingested;
@@ -1047,6 +1166,11 @@ chooses each path and controls filesystem access, backups, and retention. Python
 include FTS5 support for the lexical index.
 
 ## CLI and API
+
+For a guided specialist workflow and a clear map of currently available versus planned knowledge,
+optimization, and fine-tuning integrations, see [specialist development](/SPECIALIST_DEVELOPMENT).
+The CLI also provides `gabby specialist init` as a discoverable alias for creating an agent
+definition.
 
 Run `gabby interactive` for a guided terminal workflow covering agent creation, validation,
 execution, local knowledge ingestion or search, and evaluation. The prompts do not collect
@@ -1397,6 +1521,16 @@ exits with status 1 if any case fails, which makes it usable as a CI gate. Datas
 10 MiB and 1,000 cases; reports include checks, duration, trace IDs, and tool names, but omit
 generated text and structured values.
 
+For answer-support evidence, add `expected_citations` to a case using source labels manually
+reviewed as supporting the expected answer. The agent must emit each label as `[source:LABEL]`, and
+the label must also appear in that run's retrieval trace. Reports include citation precision and
+recall; a missing, unexpected, or not-retrieved citation fails the case. This is a citation-support
+check against human-curated labels, not an automatic semantic judgment of every generated claim.
+
+```json
+{"id":"refund-window","input":"How long does a refund take?","expected_contains":["five business days"],"expected_citations":["refund-policy.md"]}
+```
+
 The repository includes a small deterministic JSONL contract dataset at
 `tests/fixtures/evaluation/agent-regression.jsonl`. It shows a golden response, an adversarial
 request, and a jailbreak request with expected output and forbidden-tool checks. These fixtures
@@ -1573,7 +1707,10 @@ based on representative labeled data.
 
 `gabby knowledge ingest` indexes supported files under one directory into the persistent SQLite
 FTS5 store, replacing each file's prior source atomically. Its output is one JSON report with source
-and chunk counts. `gabby knowledge search` returns matching text, source IDs, and metadata as JSON;
+and chunk counts plus the selected chunking strategy and parameters. Use `--chunker llamaindex`
+after installing `gabby-ai[llama-index]`; `--chunk-size` and `--chunk-overlap` use tokens for that
+strategy and characters for the default `paragraph` strategy. `gabby knowledge search` returns
+matching text, source IDs, and metadata as JSON;
 the default result limit is five and the maximum is 100. The ingestion root is explicit and the
 database path is application-owned. `gabby knowledge delete ROOT SOURCE --database DB` removes
 that relative source's indexed chunks, even if the file has already been removed. It applies the
@@ -1584,6 +1721,44 @@ whose definitions configure knowledge, using `./.gabby/knowledge.db` by default 
 missing. `knowledge search` also fails with that hint when the database does not exist, rather than
 silently creating an empty index. `validate`, `inspect`, and `skills` use an empty in-memory retriever
 unless a database path is provided, so configuration inspection does not require an indexed corpus.
+
+For several independent indexes, register each one under a stable name. SQLite FTS5 is the built-in
+backend; installed packages can register remote stores through the `gabby.knowledge_backends`
+Python entry-point group. Each named index can be paired with any model provider. LlamaIndex
+sentence chunking can be selected per base after installing `gabby-ai[llama-index]`:
+
+```sh
+gabby knowledge base init product-docs --root ./knowledge/product \
+  --chunker llamaindex --chunk-size 512 --chunk-overlap 64
+gabby knowledge base init support-policy --root ./knowledge/support
+gabby knowledge base backends
+gabby knowledge base list
+gabby knowledge base ingest product-docs
+gabby knowledge base status product-docs
+gabby knowledge base search product-docs "refund window" --limit 5
+gabby knowledge base evaluate product-docs --dataset ./evaluations/product-retrieval.jsonl
+gabby knowledge base delete product-docs retired-policy.md
+gabby run ./agent.yaml "Answer using product documentation" \
+  --knowledge-base product-docs
+```
+
+Catalog entries live under `./.gabby/knowledge-bases` by default and are local application state.
+For a plugin backend, pass `--backend PLUGIN_ID --backend-config settings.json` to `init`; settings
+are non-secret and credentials should be referenced by environment-variable name. The plugin
+factory receives a `KnowledgeBaseDefinition` and returns a `KnowledgeStore`. Installed plugins are
+trusted code and load when used. `forget NAME` removes only the catalog entry; it leaves source
+files and indexed data untouched. Python applications can use the same catalog helpers:
+
+```python
+from gabby import create_knowledge_base, create_knowledge_store, list_knowledge_bases
+
+base = create_knowledge_base("product-docs", "./knowledge/product")
+for configured_base in list_knowledge_bases():
+    print(configured_base.name, configured_base.backend)
+
+store = create_knowledge_store(base)
+# Pass the independent store as an Agent retriever.
+```
 
 The FastAPI service accepts `POST /v1/agents/{agent_name}/run` with JSON such as `{"input":"...","context":{}}`; its OpenAPI schema defines the result, trace events, and execution-error response. It returns output, metadata, and a trace ID. Trace bodies are omitted by default; set `include_trace` to `true` to return them. The `/v1` prefix is the public API major version. `/health` remains unversioned for deployment probes. Request bodies are limited to 1,000,000 bytes and 30 seconds of total receive time by default; configure these with `create_app(max_request_bytes=..., request_body_timeout_seconds=...)` or `gabby serve --max-request-bytes --request-body-timeout`. An incomplete body that exceeds its deadline receives HTTP 408; GabbyAI closes the HTTP/1 connection or ends the HTTP/2 stream. The per-process execution cap defaults to eight and is configured through `create_app(max_concurrent_runs=...)` or `gabby serve --max-concurrent-runs`. Ordinary runs and non-resumable streams reserve a slot before body buffering and authentication and hold it through the response. Keyed stream requests use a separate bounded request-admission cap while buffering and authenticating; they reserve an execution slot only when starting a new run, so reattachment works when execution capacity is full. `/health` probes bypass both caps. Requests above a cap receive HTTP 429. The default CLI bind is loopback and unauthenticated. Non-loopback binds require a bearer token from `GABBY_API_TOKEN` or the variable selected with `--bearer-token-env`:
 

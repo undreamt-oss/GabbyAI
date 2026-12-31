@@ -23,11 +23,11 @@ deployment boundaries.
 
 For a guided setup, start with the [user guide](README_GUIDE.md). For implementation details, see
 the [architecture](ARCHITECTURE.md), [extension contracts](EXTENSION_CONTRACTS.md),
-[threat model](THREAT_MODEL.md), and [readiness scorecard](PROJECT_SCORECARD.md).
+[threat model](THREAT_MODEL.md), and [operations guide](OPERATIONS.md).
 
 ## Capability classification
 
-This is an ownership and maturity map for the v0.1.0 target. **Core** means implemented in GabbyAI;
+This is an ownership and maturity map for the v0.1.x beta line. **Core** means implemented in GabbyAI;
 it does not mean every public interface is covered by the [v0.1.x compatibility policy](API_STABILITY.md).
 **Optional** means an implemented capability that needs explicit configuration, an extra, or a host
 service. **Experimental** means implemented but outside that named compatibility promise or without
@@ -40,9 +40,9 @@ complete deployment evidence. Some optional capabilities also have experimental 
 | Experimental | Provider-specific adapters and model combinations; public extension, sandbox, registry, and routing interfaces outside the named beta-supported set; stream replay details; generated TypeScript/Go/Rust SDK APIs; source starter packs and optional signed release assets; warm pool and platform/engine combinations without live acceptance. |
 | Host-owned | Identity and tenant authorization; per-tenant tool/data isolation and retrieval scope; conversations, memory, and durable application state; model accounts and credentials; custom tool handlers, approval decisions, shared quotas and journals, publisher trust keys, deployment, TLS, monitoring, and evidence retention. |
 
-The sections below describe current behavior and prerequisites. An optional or experimental feature
-is not a production-readiness claim; check its guide and the [scorecard](PROJECT_SCORECARD.md) for
-the evidence and remaining deployment checks.
+The sections below describe current behavior and prerequisites. Optional and experimental features
+may require additional dependencies, host services, or deployment-specific validation. Follow each
+feature's guide and the [operations](OPERATIONS.md) and [threat model](THREAT_MODEL.md) guidance.
 
 ## Agents, personas, and host context
 
@@ -75,9 +75,11 @@ user guide](README_GUIDE.md#host-context-for-personalization), and the [stateles
 ## Models and execution
 
 - **Built-in chat providers:** OpenAI-compatible APIs (including the `openai` configuration alias),
-  Ollama, Hugging Face Inference Providers, Anthropic Messages, and Google Gemini. Built-in
-  providers support normalized tool calls; streaming is available through the runtime and HTTP
-  interfaces. Provider credentials come from the host environment or injected providers.
+  Ollama, Hugging Face Inference Providers, local Hugging Face PEFT adapters, Anthropic Messages,
+  and Google Gemini. Hosted providers support normalized tool calls; the local PEFT provider is
+  text-only and requires the optional `finetuning` dependencies. Streaming is available through the
+  runtime and HTTP interfaces for providers that implement it. Provider credentials come from the
+  host environment or injected providers.
 - **Model boundary controls:** built-in remote provider endpoints require HTTPS; loopback HTTP is
   allowed for local inference. Model request and response sizes are bounded. The default payload
   filter redacts common email, phone, token, and cloud-key patterns and blocks a small set of direct
@@ -183,9 +185,17 @@ the [bundle source directory](https://github.com/undreamt-oss/gabby/tree/main/bu
   and `.markdown` files, chunks them deterministically, and replaces each source atomically.
   Parsers and chunkers are replaceable; format-specific extraction beyond these built-ins belongs
   to a host-supplied parser.
+- **Named knowledge bases:** the CLI and Python API maintain independent indexes with SQLite FTS5
+  built in and remote stores available through installed `gabby.knowledge_backends` plugins. Each
+  base can be ingested, searched, inspected, source-deleted, and retrieval-evaluated independently
+  of the selected model; plugins can use their own remote connector clients.
+  Optional LlamaIndex sentence chunking can be configured per base.
 - **AutoRAG retrieval:** the optional `AutoRAGRetriever` uses AutoRAG's model-free MCP search for
   broader file formats and configured connected sources. Tenant-specific AutoRAG endpoints and
   indexes remain host-managed; see [runtime integrations](INTEGRATIONS.md#autorag-knowledge-retrieval).
+- **RAG optimization:** local chunking/top-k sweeps are available without external model calls.
+  An optional CLI bridge runs the upstream AutoRAG search-space evaluator, exports its selected
+  config, and reads its bounded summary without adding its dependencies to Gabby's core install.
 - **Evaluation:** the CLI and Python APIs support agent regression datasets, retrieval ranking
   evaluation (precision, recall, reciprocal rank, and nDCG), and embedding evaluation. These tools
   report measured behavior for the supplied dataset; they do not certify a model or production
@@ -280,7 +290,8 @@ The `gabby` command provides:
 
 - Agent initialization, validation, inspection, skill listing, local execution, and HTTP serving.
   `gabby init` includes generic, research, data-analysis, and customer-support templates.
-- Knowledge ingestion, deletion, search, and retrieval evaluation.
+- Knowledge ingestion, deletion, search, named-base lifecycle, retrieval evaluation, local
+  optimization, and optional upstream AutoRAG experiment commands.
 - Skill initialization, packaging, installation, signing, verification, inspection, audit,
   uninstall, remote search, version listing, signed fetch, and static catalog generation.
 - Agent regression evaluation and embedding evaluation.

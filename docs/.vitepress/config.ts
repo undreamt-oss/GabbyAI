@@ -51,6 +51,7 @@ const sections = [
       ['Multi-tenant model routing', 'MULTI_TENANT_ROUTING'], ['Build and preview this site', 'BUILDING_DOCS'],
       ['Examples', 'EXAMPLES'], ['Integration checks', 'INTEGRATION_TESTS'],
       ['Example source files', 'SOURCE_EXAMPLES'], ['Starter bundles', 'STARTER_BUNDLES'],
+      ['Specialist development', 'SPECIALIST_DEVELOPMENT'],
     ],
   },
   {
@@ -82,7 +83,6 @@ const sections = [
   {
     text: 'Project',
     items: [
-      ['Readiness scorecard', 'PROJECT_SCORECARD'], ['OpenSSF audit', 'OPENSSF_AUDIT'],
       ['Repository governance', 'REPOSITORY_GOVERNANCE'], ['AI usage', 'AI_USAGE'],
       ['Releasing', 'RELEASING'], ['Contributing', 'CONTRIBUTING'], ['Roadmap', 'ROADMAP'],
       ['Maintainer handoff', 'HANDOFF'], ['Security policy', 'SECURITY'],

@@ -477,6 +477,32 @@ class SQLiteFTS5Store:
 
         return await self._run(delete)
 
+    async def summary(self) -> dict[str, Any]:
+        """Return deterministic document and generation counts, grouped by source."""
+
+        def summarize(connection: sqlite3.Connection) -> dict[str, Any]:
+            rows = connection.execute(
+                """SELECT source, COUNT(*), COUNT(DISTINCT generation)
+                   FROM gabby_documents
+                   GROUP BY source
+                   ORDER BY source COLLATE BINARY"""
+            ).fetchall()
+            sources = [
+                {
+                    "source": str(row[0]),
+                    "document_count": int(row[1]),
+                    "generation_count": int(row[2]),
+                }
+                for row in rows
+            ]
+            return {
+                "document_count": sum(source["document_count"] for source in sources),
+                "source_count": len(sources),
+                "sources": sources,
+            }
+
+        return await self._run(summarize)
+
     async def retrieve(
         self,
         query: str,
