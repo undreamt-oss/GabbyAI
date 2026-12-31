@@ -20,9 +20,67 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestSharedCrossLanguageWireContract(t *testing.T) {
+	type fixture struct {
+		RunRequest  Request  `json:"run_request"`
+		RunResponse Response `json:"run_response"`
+		SSEBlock    string   `json:"sse_block"`
+	}
+	data, err := os.ReadFile("../fixtures/wire-contract.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract fixture
+	if err := json.Unmarshal(data, &contract); err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v1/agents/contract-agent/stream" {
+			writer.Header().Set("Content-Type", "text/event-stream")
+			_, _ = writer.Write([]byte(contract.SSEBlock))
+			return
+		}
+		var received Request
+		if err := json.NewDecoder(request.Body).Decode(&received); err != nil {
+			t.Errorf("decode shared run request: %v", err)
+		}
+		if !reflect.DeepEqual(received, contract.RunRequest) {
+			t.Errorf("run request = %#v, want %#v", received, contract.RunRequest)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(writer).Encode(contract.RunResponse); err != nil {
+			t.Errorf("encode shared run response: %v", err)
+		}
+	}))
+	defer server.Close()
+
+	client, err := New(server.URL, "contract-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Run(context.Background(), contract.RunRequest)
+	if err != nil || !reflect.DeepEqual(response, contract.RunResponse) {
+		t.Fatalf("Run() = %#v, %v; want %#v", response, err, contract.RunResponse)
+	}
+	events, streamErrors, err := client.Stream(context.Background(), contract.RunRequest, "contract-run", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := <-events
+	if event.ID != "7" || event.Type != "text_delta" || event.Data["text"] != "Ticket 42" {
+		t.Fatalf("shared SSE event = %#v", event)
+	}
+	if streamErr := <-streamErrors; streamErr != nil {
+		t.Fatal(streamErr)
+	}
+}
 
 func TestHealthUsesPublicServiceEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

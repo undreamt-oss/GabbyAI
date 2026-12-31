@@ -597,6 +597,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_cross_language_wire_contract_matches_public_types() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../fixtures/wire-contract.json"
+        ))
+        .expect("shared wire fixture is valid JSON");
+        let request = RunRequest {
+            input: fixture["run_request"]["input"]
+                .as_str()
+                .expect("fixture input is a string")
+                .to_owned(),
+            context: Some(fixture["run_request"]["context"].clone()),
+            memory: Some(fixture["run_request"]["memory"].clone()),
+            metadata: Some(fixture["run_request"]["metadata"].clone()),
+            host_context: Some(fixture["run_request"]["host_context"].clone()),
+            include_trace: fixture["run_request"]["include_trace"].as_bool(),
+        };
+
+        assert_eq!(
+            serde_json::to_value(request).expect("request serializes"),
+            fixture["run_request"]
+        );
+        let response = decode_run_response(fixture["run_response"].clone())
+            .expect("shared run response matches the public schema");
+        assert_eq!(response.output, "Ticket 42 is ready for review.");
+        assert_eq!(response.metadata["category"], "support");
+        assert_eq!(response.trace_id, "trace-42");
+        assert_eq!(response.trace.as_ref().expect("trace exists")["steps"], 2);
+
+        let sse_block = fixture["sse_block"].as_str().expect("SSE fixture is a string");
+        let event = parse_sse_block(sse_block.as_bytes())
+            .expect("shared SSE block parses")
+            .expect("shared SSE block contains data");
+        assert_eq!(event.event_type, "text_delta");
+        assert_eq!(event.data["text"], "Ticket 42");
+        assert_eq!(event.event_id.as_deref(), Some("7"));
+    }
+
+    #[test]
     fn health_uses_public_service_route() {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;

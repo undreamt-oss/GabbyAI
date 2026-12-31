@@ -1,0 +1,17 @@
+{
+  "run_request": {
+    "input": "Triage ticket 42",
+    "context": {"locale": "en-US"},
+    "memory": {"case_id": "case-42"},
+    "metadata": {"request_id": "req-42"},
+    "host_context": {"principal": "user-7"},
+    "include_trace": true
+  },
+  "run_response": {
+    "output": "Ticket 42 is ready for review.",
+    "metadata": {"category": "support"},
+    "trace_id": "trace-42",
+    "trace": {"steps": 2}
+  },
+  "sse_block": "id: 7\ndata: {\"type\":\"text_delta\",\"data\":{\"text\":\"Ticket 42\"}}\n\n"
+}
