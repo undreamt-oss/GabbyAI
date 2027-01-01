@@ -21,7 +21,9 @@ on:
       - ".github/workflows/clusterfuzzlite.yml"
       - "sdks/go/**"
 
-permissions: read-all
+permissions:
+  contents: read
+  pull-requests: read
 
 jobs:
   pull-request-fuzzing:
