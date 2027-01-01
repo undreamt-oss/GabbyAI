@@ -124,6 +124,9 @@ disable_error_code = ["import-untyped"]
 branch = true
 source = ["gabby"]
 
+[tool.uv]
+override-dependencies = ["json-repair>=0.60.1"]
+
 [tool.coverage.report]
 # CI enforces 90% statement (line) coverage separately; this remains the branch-inclusive floor.
 fail_under = 80

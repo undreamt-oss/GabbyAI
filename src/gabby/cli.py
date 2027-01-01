@@ -1741,9 +1741,9 @@ def _specialist_doctor(path: Path) -> int:
         ready = False
     if isinstance(credential_name, str):
         if os.environ.get(credential_name):
-            print(f"Credential: {credential_name} is set (value hidden)")
+            print("Credential environment variable is set (value hidden)")
         else:
-            print(f"Credential: {credential_name} is not set")
+            print("Credential environment variable is not set")
             ready = False
     else:
         print("Credential: no environment variable is configured")

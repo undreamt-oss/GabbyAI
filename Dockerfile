@@ -12,8 +12,8 @@
 #
 # Copyright 2026-present Gabby Contributors.
 
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.13-python3.14-trixie-slim
-ARG RUNTIME_IMAGE=python:3.14-slim-trixie
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.13-python3.14-trixie-slim@sha256:d2525beeae88affd18389bf69292abf9b5cbbb3f5c5242b6da3d20e304959b37
+ARG RUNTIME_IMAGE=python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 FROM ${UV_IMAGE} AS build
 
 WORKDIR /app
