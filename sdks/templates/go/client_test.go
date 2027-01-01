@@ -15,6 +15,7 @@
 package gabby
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,22 @@ import (
 	"strings"
 	"testing"
 )
+
+func FuzzDecodeError(f *testing.F) {
+	f.Add([]byte(`{"detail":"request failed"}`))
+	f.Add([]byte(`{"detail":{"error":"request failed","error_type":"BadRequest"}}`))
+	f.Add([]byte{0xff, 0x00, '{'})
+	f.Fuzz(func(t *testing.T, body []byte) {
+		response := &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Status:     "400 Bad Request",
+			Body:       io.NopCloser(bytes.NewReader(body)),
+		}
+		if err := decodeError(response, 1<<20); err == nil {
+			t.Fatal("decodeError returned nil for an error response")
+		}
+	})
+}
 
 func TestSharedCrossLanguageWireContract(t *testing.T) {
 	type fixture struct {
