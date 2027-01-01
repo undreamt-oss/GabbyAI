@@ -475,11 +475,14 @@ def test_cli_specialist_doctor_reports_model_and_credential_without_network(
     monkeypatch.setattr(cli_module, "load_agent", lambda _path: definition)
     monkeypatch.delenv("DOCTOR_TOKEN", raising=False)
     assert _specialist_doctor(tmp_path / "agent.yaml") == 1
-    assert "DOCTOR_TOKEN is not set" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Credential environment variable is not set" in output
+    assert "DOCTOR_TOKEN" not in output
     monkeypatch.setenv("DOCTOR_TOKEN", "secret-is-not-printed")
     assert _specialist_doctor(tmp_path / "agent.yaml") == 0
     output = capsys.readouterr().out
     assert "is set (value hidden)" in output
+    assert "DOCTOR_TOKEN" not in output
     assert "secret-is-not-printed" not in output
 
 
