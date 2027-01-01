@@ -54,9 +54,11 @@ jobs:
         working-directory: sdks/go
       - run: go test -run '^$' -fuzz '^FuzzDecodeError$' -fuzztime=30s
         working-directory: sdks/go
+      - run: go build -tags fuzz ./...
+        working-directory: sdks/go
       - run: go vet ./...
         working-directory: sdks/go
-      - run: test -z "$(gofmt -l client.go client_test.go)"
+      - run: test -z "$(gofmt -l client.go client_test.go fuzz_decode_error.go)"
         working-directory: sdks/go
 
   rust:
