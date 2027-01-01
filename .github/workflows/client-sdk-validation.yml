@@ -52,6 +52,8 @@ jobs:
           cache-dependency-path: sdks/go/go.mod
       - run: go test ./...
         working-directory: sdks/go
+      - run: go test -run '^$' -fuzz '^FuzzDecodeError$' -fuzztime=30s
+        working-directory: sdks/go
       - run: go vet ./...
         working-directory: sdks/go
       - run: test -z "$(gofmt -l client.go client_test.go)"
