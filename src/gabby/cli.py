@@ -1743,7 +1743,10 @@ def _specialist_doctor(path: Path) -> int:
         if os.environ.get(credential_name):
             print("Credential environment variable is set (value hidden)")
         else:
-            print("Credential environment variable is not set")
+            print(
+                "Credential environment variable is not set. "
+                f"Set the variable named by model.api_key_env in {path}."
+            )
             ready = False
     else:
         print("Credential: no environment variable is configured")

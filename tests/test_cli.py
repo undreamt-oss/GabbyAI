@@ -477,6 +477,8 @@ def test_cli_specialist_doctor_reports_model_and_credential_without_network(
     assert _specialist_doctor(tmp_path / "agent.yaml") == 1
     output = capsys.readouterr().out
     assert "Credential environment variable is not set" in output
+    assert "model.api_key_env" in output
+    assert str(tmp_path / "agent.yaml") in output
     assert "DOCTOR_TOKEN" not in output
     monkeypatch.setenv("DOCTOR_TOKEN", "secret-is-not-printed")
     assert _specialist_doctor(tmp_path / "agent.yaml") == 0
