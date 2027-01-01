@@ -42,7 +42,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python -m pip install uv==0.13.5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
       - run: uv sync --frozen --extra skill-signing
       - name: Build and verify signed starter bundles
         env:
@@ -71,7 +73,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install uv==0.13.5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
       - if: runner.os != 'Windows'
         run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --python '${{ matrix.python-version }}'
       - if: runner.os == 'Windows'
@@ -96,7 +100,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python -m pip install uv==0.13.5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
       - run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --python '3.14'
       - name: Start and verify Docker daemon
         run: |
@@ -128,7 +134,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install uv==0.13.5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
       - run: uv sync --frozen --group dev --extra server --extra auth --extra skill-signing --extra windows-sandbox --python '${{ matrix.python-version }}'
       - run: uv lock --check
       - run: uv run --no-sync ruff check src tests scripts examples
@@ -143,7 +151,15 @@ jobs:
       - run: uv run --no-sync python scripts/check_coverage.py coverage.json
       - run: uv build --out-dir dist
       - run: uv run --no-sync python scripts/check_package.py dist
-      - run: uv run --no-sync pip-audit --skip-editable --progress-spinner off
+      - name: Export dependencies for audit
+        run: >-
+          uv export --frozen --group dev --extra server --extra auth --extra skill-signing
+          --extra windows-sandbox --format requirements-txt --no-emit-project
+          --output-file "$RUNNER_TEMP/gabby-requirements.txt"
+      - name: Audit dependencies
+        run: >-
+          uvx --from pip-audit==2.10.1 pip-audit --progress-spinner off
+          --requirement "$RUNNER_TEMP/gabby-requirements.txt"
 
   build:
     needs: [platform, quality, sandbox-live, deployment-container, client-sdk-validation]
@@ -173,7 +189,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python -m pip install uv==0.13.5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
       - run: uv build --out-dir dist
       - name: Verify release archive contents and license
         run: python scripts/check_package.py dist
